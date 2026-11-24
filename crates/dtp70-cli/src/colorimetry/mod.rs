@@ -15,8 +15,6 @@ mod standard;
 mod tables;
 
 pub use standard::{CalibrationStandard, UnknownCalibrationStandard};
-use thiserror::Error;
-
 /// Bands of the instrument's spectrum.
 pub const BAND_COUNT: usize = 16;
 
@@ -51,80 +49,64 @@ const ILLUMINANT_LAST_NM: f64 = 830.0;
 /// The D50 table is 100 at 560 nm; this divides that out.
 const ILLUMINANT_NORM: f64 = 100.0;
 
-/// A spectrum has a value that is NaN or infinite.
-#[derive(Debug, Clone, Copy, PartialEq, Error)]
-#[error("the spectrum is not finite at {wavelength_nm} nm")]
-pub struct NotFiniteSpectrum {
-    /// The wavelength of the first bad band, nm.
-    pub wavelength_nm: f64,
-}
+/// The instrument's reflectance spectrum, as the driver gives it: 16 values
+/// as fractions (1.0 is a perfect diffuser), 400 nm first.
+pub use dtp70::Spectrum;
 
-/// A reflectance spectrum: 16 bands, 400 to 700 nm in 20 nm steps.
+/// The colour maths on a driver [`Spectrum`].
 ///
-/// Values are reflectance as a fraction (1.0 is a perfect diffuser), always
-/// finite. The values may be slightly negative or above 1 (noise, or the
-/// result of a calibration standard conversion); nothing clamps them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Spectrum {
-    fractions: [f64; BAND_COUNT],
-}
-
-impl Spectrum {
-    /// A spectrum from reflectance fractions, band 0 first.
-    ///
-    /// # Errors
-    ///
-    /// [`NotFiniteSpectrum`] if a value is NaN or infinite.
-    pub fn from_fractions(fractions: [f64; BAND_COUNT]) -> Result<Self, NotFiniteSpectrum> {
-        let wavelengths = band_wavelengths_nm();
-        match fractions.iter().zip(wavelengths).find(|(value, _)| !value.is_finite()) {
-            Some((_, wavelength)) => Err(NotFiniteSpectrum { wavelength_nm: wavelength }),
-            None => Ok(Self { fractions }),
-        }
-    }
-
-    /// A spectrum from reflectance in percent (100 is a perfect diffuser).
-    ///
-    /// # Errors
-    ///
-    /// [`NotFiniteSpectrum`] if a value is NaN or infinite.
-    pub fn from_percent(percent: [f64; BAND_COUNT]) -> Result<Self, NotFiniteSpectrum> {
-        Self::from_fractions(percent.map(|value| value / PERCENT_PER_FRACTION))
-    }
-
-    /// The reflectance fractions, band 0 (400 nm) first.
-    #[must_use]
-    pub fn fractions(&self) -> &[f64; BAND_COUNT] {
-        &self.fractions
-    }
-
+/// The driver's type holds what the instrument measured and does no colour
+/// science; this trait adds the conversion between calibration standards,
+/// the XYZ and the percent scale the files use.
+pub trait SpectrumExt {
     /// The reflectance in percent, band 0 (400 nm) first.
-    #[must_use]
-    pub fn percent(&self) -> [f64; BAND_COUNT] {
-        self.fractions.map(|value| value * PERCENT_PER_FRACTION)
-    }
+    fn percent(&self) -> [f64; BAND_COUNT];
+
+    /// Whether every value is finite. A spectrum from the instrument always
+    /// is; a value read from a file may not be.
+    fn is_finite(&self) -> bool;
 
     /// The same spectrum measured to another calibration standard.
     ///
     /// See [`CalibrationStandard`]. Converting a standard to itself gives
     /// the spectrum unchanged.
     #[must_use]
-    pub fn convert_standard(&self, from: CalibrationStandard, to: CalibrationStandard) -> Self {
-        Self { fractions: standard::convert(&self.fractions, from, to) }
-    }
+    fn convert_standard(&self, from: CalibrationStandard, to: CalibrationStandard) -> Spectrum;
 
     /// The D50 XYZ of the spectrum, 2 degree observer, in percent (Y = 100
     /// for a perfect diffuser), with negative components set to 0 as Argyll
     /// does for a `.ti3`.
     #[must_use]
-    pub fn to_xyz(&self) -> Xyz {
+    fn to_xyz(&self) -> Xyz {
         self.to_xyz_unclamped().clamped()
     }
 
-    /// The D50 XYZ of the spectrum as [`Spectrum::to_xyz`], but a negative
-    /// component stays negative.
+    /// The D50 XYZ of the spectrum as [`SpectrumExt::to_xyz`], but a
+    /// negative component stays negative.
     #[must_use]
-    pub fn to_xyz_unclamped(&self) -> Xyz {
+    fn to_xyz_unclamped(&self) -> Xyz;
+}
+
+/// A spectrum from reflectance in percent (100 is a perfect diffuser).
+#[must_use]
+pub fn spectrum_from_percent(percent: [f64; BAND_COUNT]) -> Spectrum {
+    Spectrum::new(percent.map(|value| value / PERCENT_PER_FRACTION))
+}
+
+impl SpectrumExt for Spectrum {
+    fn percent(&self) -> [f64; BAND_COUNT] {
+        self.as_array().map(|value| value * PERCENT_PER_FRACTION)
+    }
+
+    fn is_finite(&self) -> bool {
+        self.as_array().iter().all(|value| value.is_finite())
+    }
+
+    fn convert_standard(&self, from: CalibrationStandard, to: CalibrationStandard) -> Spectrum {
+        Spectrum::new(standard::convert(self.as_array(), from, to))
+    }
+
+    fn to_xyz_unclamped(&self) -> Xyz {
         let mut weighted_sum = [0.0_f64; 3];
         let mut white_sum = 0.0;
         let observer = tables::OBSERVER_X.iter().zip(&tables::OBSERVER_Y).zip(&tables::OBSERVER_Z);
@@ -136,7 +118,7 @@ impl Spectrum {
                 ILLUMINANT_LAST_NM,
                 wavelength_nm,
             ) / ILLUMINANT_NORM;
-            let sample = self.at_wavelength(wavelength_nm);
+            let sample = at_wavelength(self.as_array(), wavelength_nm);
             for (sum, bar) in weighted_sum.iter_mut().zip([x_bar, y_bar, z_bar]) {
                 *sum += illuminant * bar * sample;
             }
@@ -145,15 +127,15 @@ impl Spectrum {
         let [x, y, z] = weighted_sum.map(|sum| PERCENT_PER_FRACTION * sum / white_sum);
         Xyz { x, y, z }
     }
+}
 
-    /// The Lagrange cubic through the four bands around a wavelength; the
-    /// wavelength is held to 400..700 nm first, so the ends keep their value.
-    fn at_wavelength(&self, wavelength_nm: f64) -> f64 {
-        let wavelength_nm = wavelength_nm.clamp(FIRST_BAND_NM, LAST_BAND_NM);
-        let position = (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
-            * (BAND_COUNT as f64 - 1.0);
-        lagrange_cubic(&self.fractions, FIRST_BAND_NM, BAND_SPACING_NM, position, wavelength_nm)
-    }
+/// The Lagrange cubic through the four bands around a wavelength; the
+/// wavelength is held to 400..700 nm first, so the ends keep their value.
+fn at_wavelength(fractions: &[f64; BAND_COUNT], wavelength_nm: f64) -> f64 {
+    let wavelength_nm = wavelength_nm.clamp(FIRST_BAND_NM, LAST_BAND_NM);
+    let position =
+        (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM) * (BAND_COUNT as f64 - 1.0);
+    lagrange_cubic(fractions, FIRST_BAND_NM, BAND_SPACING_NM, position, wavelength_nm)
 }
 
 /// The whole number of bands at or below a position in band units; 0 for a

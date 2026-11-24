@@ -18,6 +18,7 @@
 
 use super::{Measurement, OutputError, spectral_field_names};
 use crate::chart::Chart;
+use crate::colorimetry::SpectrumExt;
 
 /// The result as CSV text.
 ///

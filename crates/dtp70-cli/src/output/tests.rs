@@ -16,7 +16,7 @@ fn provenance() -> Provenance {
 
 fn reading(level: f64) -> PatchReading {
     PatchReading::from_instrument(
-        &Spectrum::from_fractions([level; BAND_COUNT]).unwrap(),
+        &Spectrum::new([level; BAND_COUNT]),
         CalibrationStandard::Xrdi,
     )
 }

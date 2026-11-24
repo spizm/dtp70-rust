@@ -1,6 +1,8 @@
 //! Sheets: how a chart's patches are split over pages, and the grid each
 //! page is read with.
 
+use dtp70::{ChartGrid, ChartPoint};
+
 /// The grid of one sheet, as the instrument is asked to read it: a plain
 /// description of passes (columns across the feed), steps (rows along it) and
 /// where the first patch is.
@@ -38,6 +40,28 @@ impl SheetGrid {
     #[must_use]
     pub fn cell_of(&self, index: usize) -> Option<GridCell> {
         (self.steps > 0).then(|| GridCell { pass: index / self.steps, step: index % self.steps })
+    }
+}
+
+impl From<&SheetGrid> for ChartGrid {
+    /// The grid as the driver is asked to read it. The passes are not
+    /// staggered, so the pass offset is zero, as `chartread` passes it.
+    fn from(grid: &SheetGrid) -> Self {
+        Self {
+            passes: grid.passes,
+            steps: grid.steps,
+            patch_count: grid.patch_count,
+            origin: ChartPoint::new(grid.origin_x_mm, grid.origin_y_mm),
+            pass_increment: ChartPoint::new(grid.pass_increment_x_mm, grid.pass_increment_y_mm),
+            pass_offset: ChartPoint::new(0.0, 0.0),
+            step_increment: ChartPoint::new(grid.step_increment_x_mm, grid.step_increment_y_mm),
+        }
+    }
+}
+
+impl From<SheetGrid> for ChartGrid {
+    fn from(grid: SheetGrid) -> Self {
+        Self::from(&grid)
     }
 }
 
