@@ -208,7 +208,7 @@ impl FormError {
 }
 
 /// Largest `|dx|` or `|dy|` of an `MH` or `MS`, ticks: far beyond the X travel (950 ticks)
-/// and an A4 sheet (about 2800 Y ticks), and small enough that a position plus a move
+/// and the longest sheet, 381 mm (about 3610 Y ticks), and small enough that a position plus a move
 /// cannot overflow. A safety limit of the driver.
 pub const MAX_MOVE_TICKS: u32 = 100_000;
 
@@ -297,10 +297,11 @@ impl SampleRate {
     }
 }
 
-/// A fixed head location `ML` moves to. Y is unchanged. Location 4, the optics cleaning
-/// position (the head at the centre of the measurement path, where the operator can reach
-/// the optics glass, the UV filter lever and the calibration reference), has never been
-/// sent and does not exist here.
+/// The head X of the white plaque (`ML 01`) on the unit, ticks: also the nominal mapping
+/// before `ML 01` is read.
+pub const PLAQUE_NOMINAL_X: XTicks = XTicks::new(32);
+
+/// A fixed head location `ML` moves to. Y is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Location {
     /// 0: home or park, and measuring start, X 0.
@@ -311,6 +312,14 @@ pub enum Location {
     DarkReference,
     /// 3: the black/white backer test location, X 86 on the unit.
     Backer,
+    /// 4: the optics cleaning position: the head at the centre of the measurement path,
+    /// where the operator can reach the optics glass (from below), the UV filter lever and
+    /// the white calibration reference (behind the front cover). Never sent to the
+    /// instrument; documented by the vendor. Its head X on the unit is not known. The
+    /// guards allow it only with no sheet held, outside a sheet read and with the lamp
+    /// off, and allow nothing mechanical after it but `ML 00` and `ML 04` again
+    /// ([`Mechanism::check`](crate::mechanism::Mechanism::check)).
+    OpticsCleaning,
 }
 
 impl Location {
@@ -322,19 +331,35 @@ impl Location {
             Self::Plaque => 1,
             Self::DarkReference => 2,
             Self::Backer => 3,
+            Self::OpticsCleaning => 4,
         }
     }
 
-    /// The head X the location has on the unit, ticks (the plaque's is also the nominal
-    /// mapping before `ML 01` is read).
+    /// The head X the location has on the unit, ticks; `None` for
+    /// [`Location::OpticsCleaning`], whose X on the unit is not known.
     #[must_use]
-    pub const fn nominal_x(self) -> XTicks {
+    pub const fn nominal_x(self) -> Option<XTicks> {
         match self {
-            Self::Park => XTicks::new(0),
-            Self::Plaque => XTicks::new(32),
-            Self::DarkReference => XTicks::new(-2),
-            Self::Backer => XTicks::new(86),
+            Self::Park => Some(XTicks::new(0)),
+            Self::Plaque => Some(PLAQUE_NOMINAL_X),
+            Self::DarkReference => Some(XTicks::new(-2)),
+            Self::Backer => Some(XTicks::new(86)),
+            Self::OpticsCleaning => None,
         }
+    }
+}
+
+impl fmt::Display for Location {
+    /// Where the location is, in words, with its `ML` form.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::Park => "the park position",
+            Self::Plaque => "the white calibration plaque",
+            Self::DarkReference => "the dark reference",
+            Self::Backer => "the backer test location",
+            Self::OpticsCleaning => "the optics cleaning position",
+        };
+        write!(f, "{name} (ML {:02})", self.byte())
     }
 }
 
@@ -1371,7 +1396,8 @@ mod tests {
         table.insert(("SR".to_owned(), 2, false), range(100..=100));
         table.insert(("LM".to_owned(), 1, false), range(0..=1));
         table.insert(("LP".to_owned(), 1, false), range(0..=0));
-        table.insert(("ML".to_owned(), 1, false), range(0..=3));
+        // ML 04, the optics cleaning position, is the vendor's; never sent by this driver.
+        table.insert(("ML".to_owned(), 1, false), range(0..=4));
         table.insert(("MH".to_owned(), 8, false), None);
         table.insert(("CS".to_owned(), 2, true), range(1..=500));
         table.insert(("MS".to_owned(), 8, true), None);
@@ -1476,11 +1502,15 @@ mod tests {
             Command::GripSheet(_) => vec![GripSheet.into()],
             Command::EjectSheet(_) => vec![EjectSheet.into()],
             Command::Reset(_) => vec![Reset.into()],
-            Command::MoveToLocation(_) => {
-                [Location::Park, Location::Plaque, Location::DarkReference, Location::Backer]
-                    .map(|location| MoveToLocation(location).into())
-                    .to_vec()
-            }
+            Command::MoveToLocation(_) => [
+                Location::Park,
+                Location::Plaque,
+                Location::DarkReference,
+                Location::Backer,
+                Location::OpticsCleaning,
+            ]
+            .map(|location| MoveToLocation(location).into())
+            .to_vec(),
             Command::MoveHead(_) => MOVES
                 .map(|(dx, dy)| {
                     MoveHead(HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()).into()
@@ -1642,6 +1672,27 @@ mod tests {
     }
 
     #[test]
+    fn the_fixed_locations() {
+        let all = [
+            Location::Park,
+            Location::Plaque,
+            Location::DarkReference,
+            Location::Backer,
+            Location::OpticsCleaning,
+        ];
+        assert_eq!(all.map(Location::byte), [0, 1, 2, 3, 4]);
+        // The cleaning position's X on the unit is not known.
+        assert_eq!(
+            all.map(|location| location.nominal_x().map(XTicks::get)),
+            [Some(0), Some(32), Some(-2), Some(86), None]
+        );
+        assert_eq!(Location::Plaque.nominal_x(), Some(PLAQUE_NOMINAL_X));
+        let ml04 = Request::Command(MoveToLocation(Location::OpticsCleaning).into());
+        assert_eq!(ml04.to_string(), "ML 04");
+        assert_eq!(Location::OpticsCleaning.to_string(), "the optics cleaning position (ML 04)");
+    }
+
+    #[test]
     fn timeouts() {
         let command = |command: Command| command.reply_timeout();
         assert_eq!(command(ReadModelName.into()), Duration::from_secs(12));
@@ -1652,6 +1703,7 @@ mod tests {
             EjectSheet.into(),
             Reset.into(),
             MoveToLocation(Location::Plaque).into(),
+            MoveToLocation(Location::OpticsCleaning).into(),
         ] {
             assert_eq!(command(mechanical), Duration::from_secs(60));
         }

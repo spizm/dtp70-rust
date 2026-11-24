@@ -1,4 +1,4 @@
-//! `dtp70 info`, `list` and `eject` against the simulated instrument.
+//! `dtp70 info`, `list`, `eject` and `head` against the simulated instrument.
 
 #![allow(
     clippy::unwrap_used,
@@ -257,4 +257,100 @@ fn an_interrupt_while_the_session_starts_closes_it_and_ends_with_status_7() {
         assert!(sim.gripped_sheet().is_none(), "the start-up eject ran");
         assert_eq!(run.commands().last().map(String::as_str), Some("IS 0"));
     }
+}
+
+#[test]
+fn head_clean_moves_the_head_there_and_head_park_brings_it_back() {
+    use dtp70::protocol::command::Location;
+    use dtp70_cli::commands::{AT_CLEANING_POSITION, PARKED};
+    let sim = SimulatedInstrument::new();
+    let run = run_command(
+        &["head", "clean"],
+        SimConnect::with_instrument(sim.clone()),
+        ScriptedConsole::new(),
+    );
+    run.result.as_ref().unwrap();
+    assert_eq!(sim.state().location, Some(Location::OpticsCleaning));
+    assert!(!sim.state().lamp_on);
+    assert_eq!(run.said(), AT_CLEANING_POSITION);
+    assert!(run.said().contains("dtp70 head park"));
+    let commands = run.commands();
+    // The start-up as `eject` sends it, then ML 04 and nothing after it (the LED is idle).
+    let ep = commands.iter().position(|c| c == "EP").unwrap();
+    assert_eq!(commands[ep..], ["EP", "HS 1000", "LM 1", "SR 100", "IS 0", "ML 4"]);
+    for forbidden in ["GP", "MS", "CS", "AS", "MH", "LP", "MR"] {
+        assert!(!commands.iter().any(|c| c.starts_with(forbidden)), "{forbidden}");
+    }
+    assert!(sim.violations().is_empty() && sim.breaches_of_guards().is_empty());
+
+    let run = run_command(
+        &["head", "park"],
+        SimConnect::with_instrument(sim.clone()),
+        ScriptedConsole::new(),
+    );
+    run.result.as_ref().unwrap();
+    assert_eq!(sim.state().location, Some(Location::Park));
+    assert_eq!(run.said(), PARKED);
+    assert_eq!(run.commands().last().map(String::as_str), Some("ML 0"));
+    assert!(sim.violations().is_empty() && sim.breaches_of_guards().is_empty());
+}
+
+#[test]
+fn head_clean_is_refused_while_a_sheet_may_be_gripped() {
+    use dtp70::protocol::command::{Location, Mnemonic};
+    use dtp70::sim::{Injection, Trigger};
+    // Every EP of the start-up eject fails: a sheet may still be gripped. The close ejects
+    // it, so each run injects the failures again.
+    let sim = SimulatedInstrument::builder().gripped(Sheet::letter()).build();
+    for action in ["clean", "park"] {
+        sim.inject(
+            Trigger::next(Mnemonic::Ep).times(3),
+            Injection::Status { status: 0x01, performed: false },
+        );
+        let run = run_command(
+            &["head", action],
+            SimConnect::with_instrument(sim.clone()),
+            ScriptedConsole::new(),
+        );
+        assert!(
+            matches!(run.error(), CliError::Head(dtp70::Error::Refused(_))),
+            "{action}: {:?}",
+            run.error()
+        );
+        assert_eq!(run.error().status(), ExitStatus::InstrumentError);
+        assert!(
+            run.error().to_string().contains("a sheet is or may be gripped"),
+            "{}",
+            run.error()
+        );
+        assert!(!run.commands().iter().any(|c| c.starts_with("ML")), "{action}");
+        assert_ne!(sim.state().location, Some(Location::OpticsCleaning));
+        assert!(run.said().is_empty());
+        // The close ejected the sheet (the driver refuses the second run's move all the
+        // same: it cannot know that the failed EPs found the feeder empty).
+        assert!(sim.gripped_sheet().is_none(), "{action}");
+    }
+}
+
+#[test]
+fn head_help_says_the_move_is_not_verified() {
+    let mut command = Cli::command();
+    let head = command.find_subcommand_mut("head").unwrap();
+    let clean = head.find_subcommand_mut("clean").unwrap().render_long_help().to_string();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    for needed in [
+        "Not yet verified on the author's DTP70",
+        "`ML 04`",
+        "optics glass",
+        "UV filter lever",
+        "white calibration reference",
+        "Never move the head by hand",
+        "`dtp70 head park`",
+        "--no-led",
+    ] {
+        assert!(clean.contains(needed), "{needed}: {clean}");
+    }
+    let park = head.find_subcommand_mut("park").unwrap().render_long_help().to_string();
+    let park = park.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(park.contains("`ML 00`") && park.contains("not yet verified"), "{park}");
 }

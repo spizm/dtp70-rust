@@ -419,7 +419,9 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
         )
         | (b"GC", 4, false) => true,
         (b"VI" | b"IS", 1, false) => byte <= 2,
-        (b"SN" | b"ML", 1, false) => byte <= 3,
+        (b"SN", 1, false) => byte <= 3,
+        // ML 04, the optics cleaning position, is the vendor's; never sent to the unit.
+        (b"ML", 1, false) => byte <= 4,
         (b"FS" | b"LC" | b"LW", 2, false) => band(word(0)),
         (b"UR" | b"LM", 1, false) => byte <= 1,
         (b"GG" | b"LP", 1, false) => byte == 0,
@@ -448,6 +450,12 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
         _ => false,
     }
 }
+
+/// Head X after `ML 04`, the optics cleaning position, ticks. Assumed, not measured: the
+/// vendor puts the head at the centre of the measurement path, taken here as a sheet's
+/// centre line, 122 mm right of the plaque at X 32: (32 x 8198 / 32768 + 122) / (8198 /
+/// 32768) = 519.6.
+const OPTICS_CLEANING_X: i32 = 520;
 
 /// The band of a nominal wavelength, nm.
 fn band_of(wavelength_nm: u16) -> Option<usize> {
@@ -1194,7 +1202,7 @@ impl Unit {
             Some(Location::DarkReference) => [self.optics.dark_reference; Band::COUNT],
             Some(Location::Plaque) => self.optics.plaque,
             Some(Location::Backer) => [self.optics.backer; Band::COUNT],
-            Some(Location::Park) | None => self.aperture(x, y),
+            Some(Location::Park | Location::OpticsCleaning) | None => self.aperture(x, y),
         }
     }
 
@@ -1391,9 +1399,10 @@ impl Unit {
                     1 => Location::Plaque,
                     2 => Location::DarkReference,
                     3 => Location::Backer,
+                    4 => Location::OpticsCleaning,
                     _ => return None,
                 };
-                self.x = location.nominal_x().get();
+                self.x = location.nominal_x().map_or(OPTICS_CLEANING_X, XTicks::get);
                 self.location = Some(location);
                 return Some(Answer::reply(
                     ready.saturating_add(self.timing.location_move),
@@ -1649,7 +1658,9 @@ mod tests {
         assert!(!on_allow_list(2, *b"SN", b"\x00123456"));
         assert!(on_allow_list(2, *b"FS", &[0x02, 0xBC]));
         assert!(!on_allow_list(2, *b"FS", &[0x02, 0xBD]));
-        assert!(!on_allow_list(2, *b"ML", &[4]));
+        assert!(on_allow_list(2, *b"ML", &[4]));
+        assert!(!on_allow_list(2, *b"ML", &[5]));
+        assert!(!on_allow_list(2, *b"SN", &[4]));
         assert!(!on_allow_list(2, *b"LP", &[1]));
         assert!(!on_allow_list(2, *b"IS", &[]));
         assert!(!on_allow_list(2, *b"MH", &[0; 8]));

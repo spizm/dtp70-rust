@@ -23,7 +23,7 @@ use crate::output::partial::PartialError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExitStatus {
     /// The work was done: the result is written, or the instrument was
-    /// listed, described or ejected.
+    /// listed, described or ejected, or the head moved.
     Success,
     /// The program found a fault in itself ([`CliError::Internal`]).
     Failure,
@@ -38,7 +38,8 @@ pub enum ExitStatus {
     /// initialised.
     NoInstrument,
     /// An instrument or measurement error ended the read and the user gave
-    /// up after it, or the session of `info` or `eject` could not be closed.
+    /// up after it, or the session of `info` or `eject` could not be closed,
+    /// or `head` could not move the head.
     InstrumentError,
     /// The communication with the instrument failed: the session is dead and
     /// the instrument must be switched off and on again.
@@ -93,7 +94,7 @@ impl ExitStatus {
     pub const fn meaning(self) -> &'static str {
         match self {
             Self::Success => {
-                "done: the result is written, or the instrument was listed, described or ejected"
+                "done: the result is written, or the instrument was listed, described or ejected, or the head moved"
             }
             Self::Failure => "an internal error of the program (please report it)",
             Self::Usage => "bad command line, or an option value the driver refuses",
@@ -104,7 +105,7 @@ impl ExitStatus {
                 "no instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none"
             }
             Self::InstrumentError => {
-                "an instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed"
+                "an instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed; or `head` could not move the head"
             }
             Self::SessionDead => {
                 "communication with the instrument failed: switch it off and on again"
@@ -271,6 +272,10 @@ pub enum CliError {
     /// still be gripped, or the communication failed.
     #[error("the session with the instrument could not be closed: {0}")]
     Instrument(Error),
+    /// `head clean` or `head park` could not move the head: the move was
+    /// refused (nothing sent) or failed. The session was closed.
+    #[error("the head move was refused or failed: {0}")]
+    Head(Error),
     /// The user gave up, or an error ended the read and the user gave up
     /// after it. Already shown in the dialogue.
     #[error("stopped before the chart was complete")]
@@ -328,7 +333,7 @@ impl CliError {
             Self::Usage(_) => ExitStatus::Usage,
             Self::Input(_) => ExitStatus::Input,
             Self::NoInstrument(_) | Self::NoneAttached(_) => ExitStatus::NoInstrument,
-            Self::Instrument(error) => status_of(error),
+            Self::Instrument(error) | Self::Head(error) => status_of(error),
             Self::GaveUp { cause } => cause.as_ref().map_or(ExitStatus::UserAbort, status_of),
             Self::Interrupted { .. } => ExitStatus::UserAbort,
             Self::Incomplete => ExitStatus::Incomplete,
@@ -356,6 +361,85 @@ fn status_of(error: &Error) -> ExitStatus {
     }
 }
 
+/// Argyll's name for the class of an instrument status code. Every named code has
+/// its own arm; a code the driver does not name (and one a later driver may
+/// add) is a "Hardware Failure". Codes of the vendor's script commands and target
+/// definitions, which the driver never sends, are classed by what they say.
+#[must_use]
+#[expect(
+    clippy::match_same_arms,
+    reason = "the named hardware codes are listed apart from the wildcard of later codes"
+)]
+pub fn instrument_status_class(status: dtp70::InstrumentStatus) -> &'static str {
+    use dtp70::InstrumentStatus as S;
+    match status {
+        S::UserAbort | S::ScanCancelled => "User hit Abort Key",
+        S::NeedsCalibration => "Instrument needs calibration",
+        S::BackerUnknown => "Wrong Sensor Position",
+        S::BadCommand | S::MissingParameter | S::BlobPastEnd => "Communication protocol breakdown",
+        S::ParameterAdjusted
+        | S::BadParameters
+        | S::TargetDefinitionParse
+        | S::TargetDefinitionParameter
+        | S::TargetDefinitionFieldCount
+        | S::TargetDefinitionSetCount
+        | S::InvalidIndex
+        | S::InvalidSheetIndex
+        | S::InvalidGridIndex
+        | S::InvalidMarkIndex
+        | S::InvalidFieldIndex
+        | S::BadTolerance => "Bad Parameter Value",
+        S::NoScanBuffer
+        | S::ScanAlignment
+        | S::MaxOffset
+        | S::NoEdge
+        | S::AlignmentFailed
+        | S::MarkNotFound
+        | S::AlignOnMarkFailed
+        | S::AlignOnMarksFailed
+        | S::AlignOnPatchFailed
+        | S::AlignOnPatchesFailed
+        | S::ScanGridFailed
+        | S::ScanGridAlignFailed
+        | S::OrientationMismatch
+        | S::AlignmentDiagonal
+        | S::BarcodeReadFailed
+        | S::NotACheckMate
+        | S::CheckMateBarcode => "Measurement misread",
+        S::GridUndefined
+        | S::MarkUndefined
+        | S::BarcodeUndefined
+        | S::BackerVerify
+        | S::UvVerify
+        | S::HostFirmwareIncompatible
+        | S::BlobFormatTooNew
+        | S::CheckMateSheetMismatch
+        | S::CheckMateHistoryVersion
+        | S::CheckMateMeasurementCount
+        | S::CheckMateTargetAge => "Wrong or conflicting setup",
+        S::BlobProblem
+        | S::BlobNotInFileTable
+        | S::BlobWriteCheck
+        | S::LampLife
+        | S::LampDim
+        | S::BlobFull
+        | S::BlobInvalid
+        | S::FirmwareIdMismatch
+        | S::FirmwareBootIncompatible
+        | S::FirmwareCorrupt
+        | S::FirmwareRestart
+        | S::CheckMateDataInvalid
+        | S::LampDimWarning
+        | S::SensorChannel
+        | S::DarkReference
+        | S::ColourConversion
+        | S::CalibrationFailed
+        | S::Unlisted(_) => "Hardware Failure",
+        // The enum is non-exhaustive: a code a later driver names.
+        _ => "Hardware Failure",
+    }
+}
+
 /// Argyll's name for the class of an error, as `chartread` shows it in "Got
 /// 'class' (message) error."
 #[must_use]
@@ -363,25 +447,7 @@ pub fn error_class(error: &Error) -> &'static str {
     match error {
         Error::Transport(_) | Error::SessionDead(_) => "Communications failure",
         Error::Protocol(_) => "Communication protocol breakdown",
-        Error::Instrument { status, .. } => {
-            use dtp70::InstrumentStatus as S;
-            match status {
-                S::UserAbort | S::ScanCancelled => "User hit Abort Key",
-                S::NeedsCalibration => "Instrument needs calibration",
-                S::BackerUnknown => "Wrong Sensor Position",
-                S::BadCommand | S::MissingParameter | S::BlobPastEnd => {
-                    "Communication protocol breakdown"
-                }
-                S::ParameterAdjusted | S::BadParameters => "Bad Parameter Value",
-                S::NoScanBuffer
-                | S::ScanAlignment
-                | S::MaxOffset
-                | S::NoEdge
-                | S::AlignmentFailed
-                | S::MarkNotFound => "Measurement misread",
-                _ => "Hardware Failure",
-            }
-        }
+        Error::Instrument { status, .. } => instrument_status_class(*status),
         Error::Refused(_) | Error::Chart(_) | Error::Sheet(SheetError::AlreadyRead) => {
             "Wrong or conflicting setup"
         }
@@ -419,6 +485,41 @@ mod tests {
         assert_eq!(CliError::Incomplete.status(), ExitStatus::Incomplete);
         assert!(CliError::Incomplete.is_reported());
         assert!(!CliError::Usage("x".into()).is_reported());
+    }
+
+    #[test]
+    fn every_named_status_has_its_class() {
+        use dtp70::InstrumentStatus as S;
+        let expected = |status: S| match status.code() {
+            0x14 | 0x3C => "User hit Abort Key",
+            0x08 => "Instrument needs calibration",
+            0x0B => "Wrong Sensor Position",
+            0x01 | 0x02 | 0x06 => "Communication protocol breakdown",
+            0x03 | 0x04 | 0x28..=0x2B | 0x30..=0x34 | 0x49 => "Bad Parameter Value",
+            0x07 | 0x16 | 0x1C | 0x38..=0x3B | 0x3D | 0x40..=0x45 | 0x4A..=0x4C => {
+                "Measurement misread"
+            }
+            0x15 | 0x17 | 0x18 | 0x1A | 0x1B | 0x21 | 0x3E | 0x3F | 0x47 | 0x48 | 0x4D => {
+                "Wrong or conflicting setup"
+            }
+            0x05 | 0x09 | 0x0A | 0x0C..=0x13 | 0x19 | 0x1D..=0x20 | 0x46 => "Hardware Failure",
+            code => panic!("no class pinned for 0x{code:02X}"),
+        };
+        for status in S::NAMED {
+            assert_eq!(instrument_status_class(status), expected(status), "{status:?}");
+            let error =
+                Error::Instrument { command: dtp70::protocol::command::Mnemonic::Ms, status };
+            assert_eq!(error_class(&error), expected(status), "{status:?}");
+            // The exit status follows the class: an abort ends with 7, every other code
+            // with 5.
+            let exit = if expected(status) == "User hit Abort Key" {
+                ExitStatus::UserAbort
+            } else {
+                ExitStatus::InstrumentError
+            };
+            assert_eq!(status_of(&error), exit, "{status:?}");
+        }
+        assert_eq!(instrument_status_class(S::from_code(0x22)), "Hardware Failure");
     }
 
     #[test]

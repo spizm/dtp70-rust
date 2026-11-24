@@ -118,6 +118,11 @@ fn the_simulated_instrument_lists_and_describes_itself() {
     let eject = dtp70(&["--simulate", "eject"], "", &here());
     assert_eq!(eject.code, 0, "{}", eject.stderr);
     assert!(eject.stdout.contains("if any, has been ejected"), "{}", eject.stdout);
+    for (action, said) in [("clean", "optics cleaning position"), ("park", "parked")] {
+        let head = dtp70(&["--simulate", "head", action], "", &here());
+        assert_eq!(head.code, 0, "{}", head.stderr);
+        assert!(head.stdout.contains(said), "{}", head.stdout);
+    }
 }
 
 #[test]

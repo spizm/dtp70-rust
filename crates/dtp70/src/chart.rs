@@ -23,7 +23,7 @@
 use crate::error::ChartError;
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
-use crate::protocol::command::Location;
+use crate::protocol::command::PLAQUE_NOMINAL_X;
 use crate::units::{Millimetres, ScaleFactors, YTicks};
 
 /// Most rows (steps) of a chart.
@@ -51,12 +51,14 @@ pub const MIN_LEADER_MM: f64 = 30.5;
 /// and this is 0.15 mm more.
 pub const MIN_TRAILER_MM: f64 = 6.5;
 
-/// Farthest from the leading edge the grid bottom plus the trailer may be, mm: an A4
-/// sheet. A driver rule: the sheet length is not known to the driver, and without it a
-/// mistyped origin would make it feed paper far beyond any sheet. The instrument itself
-/// is documented to take sheets up to 381 mm long (320 mm for a target aligned once on a
-/// bar and scanned without alignment of each row).
-pub const MAX_SHEET_LENGTH_MM: f64 = 297.0;
+/// Farthest from the leading edge the grid bottom plus the trailer may be, mm: the
+/// longest sheet the instrument is documented to take (sheets are 139.7 to 381 mm long;
+/// the vendor's lower 320 mm figure is for a target aligned once on a bar and scanned
+/// without alignment of each row, which this driver never does). A guard: the sheet
+/// length is not known to the driver, and without a limit a mistyped origin would make it
+/// feed paper far beyond any sheet. Sheets longer than A4 (297 mm) have not been read on
+/// the unit by this driver.
+pub const MAX_SHEET_LENGTH_MM: f64 = 381.0;
 
 /// Farthest a bar's outer edge may be from the centre line, mm: half the widest sheet
 /// the instrument takes, 225 mm (the vendor's maximum sheet width; the minimum is
@@ -264,9 +266,10 @@ impl Chart {
             return Err(ChartError::LeaderTooShort { top: chart.top_y() });
         }
 
-        // 8. Grid bottom plus trailer within A4 (the sum the Y ceiling is taken from).
+        // 8. Grid bottom plus trailer within the longest sheet (the sum the Y ceiling is
+        // taken from).
         if chart.bottom_with_trailer_mm() > MAX_SHEET_LENGTH_MM {
-            return Err(ChartError::LongerThanA4 { end: chart.bottom_with_trailer() });
+            return Err(ChartError::LongerThanSheet { end: chart.bottom_with_trailer() });
         }
 
         // 9. Both bars' outer edges within half the widest sheet.
@@ -299,7 +302,7 @@ impl Chart {
         // 10. The bars' outer edges, at the nominal position (centre line at the plaque's
         // X plus 122 mm, the plaque at its nominal X), within the head's X range.
         if let Some(scale) = scale {
-            let centre_line_mm = nominal_centre_line_x(Location::Plaque.nominal_x(), scale).get();
+            let centre_line_mm = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale).get();
             let x_mm_per_tick = scale.x_mm_per_tick();
             let left_ticks = self.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
             let right_ticks = self.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
@@ -439,7 +442,7 @@ impl Chart {
     /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
     /// ticks, rounded down. No move or scan may end beyond it. Instrument Y reads 0.8 to
     /// 2.3 mm more than paper y, so it stays 4 mm or more inside the paper. At most about
-    /// 2800 ticks with the unit's scale, and about 5630 with the smallest accepted.
+    /// 3610 ticks with the unit's scale, and about 7220 with the smallest accepted.
     #[must_use]
     pub fn y_ceiling(&self, scale: &ScaleFactors) -> YTicks {
         let ticks = (self.bottom_with_trailer_mm() / scale.y_mm_per_tick()).floor();
@@ -589,8 +592,9 @@ mod tests {
         text[prefix.len()..].to_owned()
     }
 
-    const LONGER_THAN_A4: &str = "the grid bottom plus the 6.5 mm trailer is more than 297 mm \
-                                  from the leading edge (longer than an A4 sheet)";
+    const LONGER_THAN_SHEET: &str = "the grid bottom plus the 6.5 mm trailer is more than \
+                                     381 mm from the leading edge (longer than the longest \
+                                     sheet the DTP70 takes)";
 
     #[test]
     fn every_check_refuses() {
@@ -700,19 +704,19 @@ mod tests {
                 "a grid argument is not a finite number (NaN or infinite)",
             ),
             (
-                "grid bottom + 6.5 mm at 297.5 mm",
-                grid(14, 6, 84, -65.0, 236.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                LONGER_THAN_A4,
+                "grid bottom + 6.5 mm at 381.5 mm",
+                grid(14, 6, 84, -65.0, 320.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                LONGER_THAN_SHEET,
             ),
             (
                 "XY_ORIGIN y typed 1650",
                 grid(14, 6, 84, -65.0, 1650.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                LONGER_THAN_A4,
+                LONGER_THAN_SHEET,
             ),
             (
                 "40 rows of 10 mm from 30.5 mm",
                 grid(14, 40, 84, -65.0, 35.5, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                LONGER_THAN_A4,
+                LONGER_THAN_SHEET,
             ),
         ];
         for (what, grid, expected) in cases {
@@ -830,19 +834,36 @@ mod tests {
     }
 
     #[test]
-    fn the_a4_length_limit() {
-        // test_dtp70.c: grid bottom + 6.5 mm = 297.0 mm passes; 297.1 mm is refused.
+    fn the_sheet_length_limit() {
+        // Grid bottom + 6.5 mm = 381.0 mm, the longest sheet the instrument takes, passes;
+        // 381.1 mm is refused.
         let mut at_limit = letter();
-        at_limit.origin.y = Millimetres(235.5);
+        at_limit.origin.y = Millimetres(319.5);
         let chart = check(&at_limit).unwrap();
-        assert_eq!(chart.bottom_with_trailer(), Millimetres(297.0));
-        // The ceiling at the limit: 297 / 0.10556 = 2813.5 ticks.
-        assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(2813));
-        // About 5630 with the smallest Y scale accepted.
+        assert_eq!(chart.bottom_with_trailer(), Millimetres(381.0));
+        // The ceiling at the limit: 381 / (3459 / 32768) = 3609.3 ticks.
+        assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(3609));
+        // About 7220 with the smallest Y scale accepted: 381 / (1730 / 32768) = 7216.6.
         let smallest = ScaleFactors::from_raw(0x2006, 1730).unwrap();
-        assert_eq!(chart.y_ceiling(&smallest), YTicks::new(5625));
-        at_limit.origin.y = Millimetres(235.6);
-        assert!(matches!(check(&at_limit), Err(ChartError::LongerThanA4 { .. })));
+        assert_eq!(chart.y_ceiling(&smallest), YTicks::new(7216));
+        at_limit.origin.y = Millimetres(319.6);
+        assert!(matches!(check(&at_limit), Err(ChartError::LongerThanSheet { .. })));
+        // Just under and just over by a hundredth of a millimetre.
+        at_limit.origin.y = Millimetres(319.49);
+        assert!(check(&at_limit).is_ok());
+        at_limit.origin.y = Millimetres(319.51);
+        assert!(matches!(check(&at_limit), Err(ChartError::LongerThanSheet { .. })));
+    }
+
+    #[test]
+    fn longer_than_a4_is_accepted() {
+        // A chart whose paper must reach past A4 (297 mm) and Letter: printtarg's A4 layout
+        // with 33 rows instead of 25, grid top 32 mm, bottom plus trailer 368.5 mm.
+        let long = grid(17, 33, 17 * 33, -80.0, 37.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
+        let chart = check(&long).unwrap();
+        assert_eq!(chart.bottom_with_trailer(), Millimetres(368.5));
+        // 368.5 / (3459 / 32768) = 3490.9 ticks, beyond an A4 sheet's 2813.
+        assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(3490));
     }
 
     #[test]

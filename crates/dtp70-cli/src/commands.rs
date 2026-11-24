@@ -1,4 +1,4 @@
-//! `dtp70 info`, `list` and `eject`.
+//! `dtp70 info`, `list`, `eject` and `head`.
 
 use std::fmt::Write as _;
 
@@ -6,7 +6,7 @@ use dtp70::usb::{DeviceInfo, DeviceSelector, UsbError};
 use dtp70::{Clock, Dtp70, Error, Options, Transport, TriggerMode};
 use serde::Serialize;
 
-use crate::cli::{EjectArgs, InfoArgs, ListArgs};
+use crate::cli::{EjectArgs, HeadAction, InfoArgs, ListArgs};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::CliError;
@@ -131,6 +131,65 @@ pub fn eject<C: Connect, K: Console>(
         "The eject was sent and the session closed: a sheet the instrument held, if any, has been ejected.\n",
     );
     Ok(())
+}
+
+/// What `dtp70 head clean` prints once the head is at the cleaning position.
+pub const AT_CLEANING_POSITION: &str = "\
+The head is at the optics cleaning position (ML 04 sent; not yet verified on the author's DTP70).
+You may now clean the optics glass (from below: switch the instrument off and disconnect its power
+first, and leave the head where it is), change the UV filter lever, or clean the white calibration
+reference (behind the front cover). Never move the head by hand.
+Then run `dtp70 head park` before the next read: nothing else parks the head.
+";
+
+/// What `dtp70 head park` prints once the head is parked.
+pub const PARKED: &str = "The head is parked (ML 00 sent).\n";
+
+/// `dtp70 head clean` and `dtp70 head park`: starts a session (which
+/// ejects a sheet an earlier run left gripped), moves the head and ends the
+/// session. See the help of the commands for what is sent.
+///
+/// **Sends** what starting a session sends, then `ML 04` (clean: **moves
+/// the head** to the optics cleaning position, never sent to the instrument
+/// before) or `ML 00` (park: **moves the head** home), then the close's
+/// commands (none after a start-up that left the LED idle). The head move
+/// is refused, with nothing sent, if a sheet may still be gripped.
+///
+/// The result is printed even when an interrupt came during the move, so
+/// that the operator knows where the head is.
+///
+/// # Errors
+///
+/// [`CliError::NoInstrument`] if the instrument cannot be opened or
+/// initialised; [`CliError::Head`] if the move was refused or failed (the
+/// session is closed first); [`CliError::Instrument`] if the session cannot
+/// be closed after the move; [`CliError::Interrupted`] if the program was
+/// interrupted.
+pub fn head<C: Connect, K: Console>(
+    action: &HeadAction,
+    connect: &mut C,
+    console: &mut K,
+) -> Result<(), CliError> {
+    let args = action.args();
+    let options = dtp70::Options { use_led: !args.no_led, ..dtp70::Options::default() };
+    let mut session = open_session(connect, console, &args.device.selector(), options)?;
+    let (moved, done) = match action {
+        HeadAction::Clean(_) => {
+            (session.dtp70.move_head_to_cleaning_position(), AT_CLEANING_POSITION)
+        }
+        HeadAction::Park(_) => (session.dtp70.park_head(), PARKED),
+    };
+    let closed = close_session(session);
+    if let Err(error) = moved {
+        warn_on_close_error(console, closed);
+        return Err(CliError::Head(error));
+    }
+    console.say(done);
+    if console.interrupt_requested() {
+        warn_on_close_error(console, closed);
+        return Err(CliError::Interrupted { instrument_opened: true });
+    }
+    closed.map_err(CliError::Instrument)
 }
 
 /// One attached instrument, for `list --json`.

@@ -157,8 +157,8 @@ fn forms_off_the_allow_list_are_answered_and_noted() {
         exchange(&mut sim, &request(2, *b"MT", &[1])),
         with_event_6((2, 0, vec![0x01, 0xD9]))
     );
-    // ML 4 has never been sent: not modelled, refused.
-    assert_eq!(exchange(&mut sim, &request(2, *b"ML", &[4])), with_event_6((2, 0x04, vec![])));
+    // ML 5 is not a location: not modelled, refused.
+    assert_eq!(exchange(&mut sim, &request(2, *b"ML", &[5])), with_event_6((2, 0x04, vec![])));
     assert_eq!(sim.violations().len(), 3);
 }
 
