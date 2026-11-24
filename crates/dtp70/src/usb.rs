@@ -16,7 +16,7 @@
 //!
 //! # Timeouts and late packets
 //!
-//! nusb queues transfers on an [`Endpoint`](nusb::Endpoint). A blocking wait with a
+//! nusb queues transfers on an [`Endpoint`]. A blocking wait with a
 //! timeout does **not** cancel the transfer when the timeout passes. This module uses
 //! that:
 //!
