@@ -26,3 +26,16 @@ pub mod transport;
 pub mod units;
 #[cfg(feature = "usb")]
 pub mod usb;
+
+pub use error::{
+    AbortSource, AlignmentError, CalibrationError, ChartError, Error, FatalError, MeasurementError,
+    OptionError, ProtocolError, SheetError,
+};
+pub use mechanism::{Mechanism, Refusal, SheetAtStart};
+pub use operator::{Armed, Measuring, NoOperator, Operator};
+pub use options::{
+    Backer, Options, RequiredDetection, Tolerance, Tolerances, TriggerMode, UvIndex,
+};
+pub use protocol::status::InstrumentStatus;
+pub use transport::{Clock, SystemClock, Transport, TransportError};
+pub use units::{Band, Celsius, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
