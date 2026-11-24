@@ -75,6 +75,10 @@ fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
 }
 
 /// The truth of a sheet printed by [`printed_sheet`]: grey of the chart's expected lightness.
+///
+/// It takes the patches' order from the crate's own `sheet_patch_indexes`, as the simulated
+/// pages do, so it checks the flows, not the reading order: `tests/reading_order.rs` checks
+/// that against a truth derived from the locations alone.
 fn printed_truth(chart: &Chart) -> impl Fn(usize, usize) -> [f64; 16] + '_ {
     move |sheet, cell| {
         let patch = chart.sheet_patch_indexes(sheet)[cell];
