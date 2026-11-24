@@ -269,7 +269,7 @@ fn name_of(cell: &Cell) -> String {
 }
 
 /// The name of a device field? Not `SAMPLE_ID`, `SAMPLE_LOC`, `XYZ_*`, `LAB_*`.
-fn is_device_field(name: &str) -> bool {
+pub(crate) fn is_device_field(name: &str) -> bool {
     !(name == "SAMPLE_ID"
         || name == "SAMPLE_LOC"
         || name.starts_with("XYZ_")

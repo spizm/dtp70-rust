@@ -38,8 +38,10 @@ Exit status:
   0  done: the result is written, or the instrument was listed or described
   1  any other failure (the terminal, an internal check)
   2  bad command line, or an option value the driver refuses
-  3  the chart, the partial file or the output path cannot be used; the
-     instrument was not asked to do anything
+  3  the chart, the partial file or the output path cannot be used (an
+     OUTPUT.partial left without --resume included); nothing was read.
+     Found before the instrument is opened, except a sheet too wide for
+     the head's travel, which is found once the session has started
   4  no instrument could be opened or initialised (none attached, no
      permission, not a DTP70), or `list` found none
   5  an instrument or measurement error ended the read, and you gave up
@@ -48,7 +50,8 @@ Exit status:
   7  you gave up (q, Esc, Ctrl-C, or the instrument's button)
   8  the chart is not complete (a sheet was skipped, or --sheet left
      sheets out); the sheets read are in OUTPUT.partial
-  9  the chart was read but the result could not be written
+  9  sheets were read but the result or the partial file could not be
+     written; the message says where the readings were kept, if anywhere
 
 Environment:
   ARGYLL_XCALSTD  XRDI, XRGA or GMDI: the calibration standard of a read,
@@ -371,9 +374,12 @@ pub struct ReadArgs {
 
     /// Where to write the result
     ///
-    /// Written only when every sheet is in hand, to OUTPUT.tmp first and then
-    /// renamed, so it is never half a file. A read that stops early writes
-    /// the sheets it has to OUTPUT.partial (always a .ti3).
+    /// Written only when every sheet is in hand, to a temporary file next to
+    /// it first and then renamed, so it is never half a file. A read that
+    /// stops early writes the sheets it has to OUTPUT.partial (always a
+    /// .ti3); so does a read whose OUTPUT cannot be written at the end, and
+    /// if OUTPUT.partial cannot be written either, the readings go to a new
+    /// file in the current directory.
     #[arg(value_name = "OUTPUT")]
     pub output: PathBuf,
 
@@ -403,11 +409,20 @@ pub struct ReadArgs {
 
     /// Continue a read that stopped: take the sheets in OUTPUT.partial
     ///
-    /// The partial file must be of this chart and hold the same calibration
-    /// standard. When every sheet is in hand OUTPUT is written and the
-    /// partial file removed.
+    /// The partial file must be of this chart as it is now (same patches,
+    /// device values and layout) and hold the same calibration standard.
+    /// When every sheet is in hand OUTPUT is written and the partial file
+    /// removed. Without --resume, a read refuses to start while
+    /// OUTPUT.partial exists.
     #[arg(short, long, help_heading = "Sheets")]
     pub resume: bool,
+
+    /// Delete an existing OUTPUT.partial and read the chart from the start
+    ///
+    /// The file is deleted once the chart and OUTPUT have been checked, before
+    /// the instrument is opened.
+    #[arg(long, conflicts_with = "resume", help_heading = "Sheets")]
+    pub discard_partial: bool,
 
     /// How the driver is set.
     #[command(flatten)]

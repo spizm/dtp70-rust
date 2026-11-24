@@ -67,11 +67,26 @@ pub(crate) fn run_with_environment(
     connect: SimConnect,
     console: ScriptedConsole,
 ) -> Run {
+    run_configured(args, connect, console, |app| {
+        app.standard_variable = standard.map(str::to_owned);
+    })
+}
+
+/// Runs `dtp70 ARGS...` with an app `configure` has changed (after the fixed
+/// time and a rescue directory that does not exist are set).
+pub(crate) fn run_configured(
+    args: &[&str],
+    connect: SimConnect,
+    console: ScriptedConsole,
+    configure: impl FnOnce(&mut App<SimConnect, ScriptedConsole>),
+) -> Run {
     let cli = Cli::try_parse_from(std::iter::once("dtp70").chain(args.iter().copied()))
         .unwrap_or_else(|error| panic!("{error}"));
     let mut app = App::new(connect, console);
-    app.standard_variable = standard.map(str::to_owned);
     app.now = fixed_now;
+    // A test that wants rescued readings says where; none goes to the crate's directory.
+    app.rescue_dir = PathBuf::from("/nonexistent-dtp70-rescue-directory");
+    configure(&mut app);
     let result = run(&cli, &mut app);
     Run { result, console: app.console, connect: app.connect }
 }

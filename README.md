@@ -178,9 +178,11 @@ dtp70 read [options] CHART.ti2 OUTPUT
 What it does, in order:
 
 1. Reads the `.ti2` and derives the sheets. A chart it cannot read, an output
-   path it cannot create (it creates and removes `OUTPUT.tmp` to find out), a
-   `--resume` that does not fit and a sheet whose grid the driver refuses are
-   all reported before the instrument is opened (exit status 3).
+   path it cannot create (it creates and removes a new temporary file next to
+   `OUTPUT` to find out) or that is a directory, an `OUTPUT.partial` left by an
+   earlier read without `--resume` (or `--discard-partial`), a `--resume` that
+   does not fit and a sheet whose grid the driver refuses are all reported
+   before the instrument is opened (exit status 3).
 2. Opens the instrument and starts a session (see `eject` for what that sends).
 3. For each sheet, prints chartread's prompt and waits for the sheet to be
    started with the instrument's button or Return/space:
@@ -194,8 +196,13 @@ What it does, in order:
    Esc, `q` or Ctrl-C give up. The sheet is gripped, read (the head and the
    paper move, the lamp is lit) and ejected; "Sheet 1 of 3 read OK" follows.
 4. After the last sheet, "Please remove the last sheet from the instrument", the
-   session is closed (lamp off, LED idle) and `OUTPUT` is written, to
-   `OUTPUT.tmp` first and then renamed, so it is never half a file.
+   session is closed (lamp off, LED idle) and `OUTPUT` is written, to a new
+   temporary file next to it first (`OUTPUT.PID-N.tmp`, flushed to the disk)
+   and then renamed, so it is never half a file. If `OUTPUT` cannot be written
+   then, the readings are kept in `OUTPUT.partial` (a later `--resume` writes
+   `OUTPUT` without reading anything), or, if that cannot be written either,
+   in a new file `OUTPUT.rescued.ti3` in the current directory; the message
+   says where (exit status 9).
 
 An example, against the simulated instrument:
 
@@ -243,11 +250,25 @@ The check needs the `.ti2`'s `XYZ_` fields, which `printtarg` writes.
 complete (you gave up, you skipped a sheet, or `--sheet` left sheets out) writes
 no `OUTPUT`. If it read at least one sheet, the complete sheets in hand go to
 `OUTPUT.partial` (always a `.ti3`). `--resume` takes the sheets in
-`OUTPUT.partial`, matched to the chart by `SAMPLE_LOC`, and reads the others;
-when every sheet is in hand `OUTPUT` is written and the partial file removed.
-`--sheet N` starts at sheet N (the sheets from N on are read even if the partial
-file holds them). The partial file must hold the same calibration standard as the
-run.
+`OUTPUT.partial` and reads the others; when every sheet is in hand `OUTPUT` is
+written and the partial file removed. `--sheet N` starts at sheet N (the sheets
+from N on are read even if the partial file holds them). While `OUTPUT.partial`
+exists, a read without `--resume` refuses to start (exit status 3), so that it
+cannot replace the sheets in it; `--discard-partial` deletes it (once the chart
+and `OUTPUT` have been checked, before the instrument is opened) and reads the
+chart from the start.
+
+The partial file must be of the chart as it is now. It carries the keyword
+`DTP70_CHART_FINGERPRINT`, `v1:` and 16 hexadecimal digits: a 64-bit FNV-1a hash
+of the chart's `COLOR_REP`, device field names, steps per pass, passes of each
+sheet, grid (`XY_` values), every patch's `SAMPLE_ID`, `SAMPLE_LOC` and device
+values (6 significant digits, as the `.ti3` writes them) and the reading order.
+`--resume` refuses a file whose fingerprint is not the chart's. A partial file
+without the keyword (written by `dtp70read`) is still checked: its `COLOR_REP`
+and device fields must be the chart's, and every patch, matched by
+`SAMPLE_LOC` with the same `SAMPLE_ID`, must have the chart's device values to
+the file's 6 significant digits. The partial file must also hold the same
+calibration standard as the run.
 
 **Options**
 
@@ -257,6 +278,7 @@ run.
 | `--calstd XRDI\|XRGA\|GMDI` | The calibration standard of the spectra and XYZ written. Default: `ARGYLL_XCALSTD` if it is exactly one of the three (anything else is ignored with a warning), else `XRDI`, the instrument's own, unconverted. The instrument is taken to measure to XRDI (assumed, not verified) |
 | `-s, --sheet N` | Start at sheet N |
 | `-r, --resume` | Take the sheets in `OUTPUT.partial` |
+| `--discard-partial` | Delete an existing `OUTPUT.partial` and read the chart from the start |
 | `--max-head-speed N` | Cap the row scan head speed, 50 to 1000 ticks/s. Default 659, the fastest row speed run on the instrument |
 | `--expected-reads N` | The tolerance `ExpectedReads`, 1 to 50 |
 | `--min-reads N` | The tolerance `MinReads`, a whole number from 1 to 50 |
@@ -365,13 +387,13 @@ matters.
 | 0 | Done: the result is written, or the instrument was listed or described |
 | 1 | Any other failure (the terminal, an internal check) |
 | 2 | Bad command line, or an option value the driver refuses |
-| 3 | The chart, the partial file or the output path cannot be used; the instrument was not asked to do anything |
+| 3 | The chart, the partial file or the output path cannot be used (an `OUTPUT.partial` left without `--resume` included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started |
 | 4 | No instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none |
 | 5 | An instrument or measurement error ended the read, and you gave up after it |
 | 6 | Communication with the instrument failed: switch it off and on again |
 | 7 | You gave up (`q`, Esc, Ctrl-C, or the instrument's button) |
 | 8 | The chart is not complete (a sheet was skipped, or `--sheet` left sheets out); the sheets read are in `OUTPUT.partial` |
-| 9 | The chart was read but the result could not be written |
+| 9 | Sheets were read but the result or the partial file could not be written; the message says where the readings were kept, if anywhere |
 
 Errors are printed on standard error as `dtp70: message`. What the operator was
 already told in the dialogue (giving up, an incomplete chart) is not repeated.

@@ -233,6 +233,7 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
         "--calstd",
         "--sheet",
         "--resume",
+        "--discard-partial",
         "--max-head-speed",
         "--expected-reads",
         "--min-reads",

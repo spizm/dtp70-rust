@@ -113,6 +113,15 @@ pub struct NameError {
     pub name: String,
 }
 
+/// Refuses a keyword or field name that would make the written file
+/// unreadable: empty, or holding white space, a quote or `#`.
+fn check_name(name: &str) -> Result<(), NameError> {
+    if name.is_empty() || name.chars().any(|c| c.is_ascii_whitespace() || c == '"' || c == '#') {
+        return Err(NameError { name: name.to_owned() });
+    }
+    Ok(())
+}
+
 /// A table: keywords, field names and rows.
 ///
 /// Every row has one cell per field; [`Table::push_row`] keeps that true.
@@ -131,15 +140,24 @@ impl Table {
     /// [`NameError`] if a keyword or field name is empty or holds white
     /// space, a quote or `#`, which would make the written file unreadable.
     pub fn new(keywords: Vec<Keyword>, fields: Vec<String>) -> Result<Self, NameError> {
-        let names = keywords.iter().map(|k| &k.name).chain(&fields);
-        for name in names {
-            if name.is_empty()
-                || name.chars().any(|c| c.is_ascii_whitespace() || c == '"' || c == '#')
-            {
-                return Err(NameError { name: name.clone() });
-            }
-        }
+        keywords
+            .iter()
+            .map(|k| k.name.as_str())
+            .chain(fields.iter().map(String::as_str))
+            .try_for_each(check_name)?;
         Ok(Self { keywords, fields, rows: Vec::new() })
+    }
+
+    /// Appends a keyword after the others.
+    ///
+    /// # Errors
+    ///
+    /// [`NameError`] if its name is empty or holds white space, a quote or
+    /// `#`.
+    pub fn push_keyword(&mut self, keyword: Keyword) -> Result<(), NameError> {
+        check_name(&keyword.name)?;
+        self.keywords.push(keyword);
+        Ok(())
     }
 
     /// Appends a row.
