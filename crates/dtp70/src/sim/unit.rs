@@ -697,8 +697,9 @@ impl Unit {
     // -----------------------------------------------------------------------------------
     // The transport
 
-    /// The host writes `bytes` (one frame, from the driver).
-    pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<usize, TransportError> {
+    /// The host writes `bytes` (one frame, from the driver). A short write (injected)
+    /// delivers all but the last byte and is reported as [`TransportError::ShortWrite`].
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> Result<(), TransportError> {
         self.run_happenings(self.now);
         let letters = [bytes.get(5).copied().unwrap_or(0), bytes.get(6).copied().unwrap_or(0)];
         let payload = bytes.get(7..bytes.len().saturating_sub(1)).unwrap_or_default();
@@ -740,7 +741,13 @@ impl Unit {
             });
         }
         self.receive(received, fired, short);
-        Ok(received.len())
+        if short {
+            return Err(TransportError::ShortWrite {
+                written: received.len(),
+                length: bytes.len(),
+            });
+        }
+        Ok(())
     }
 
     /// The host reads one packet, waiting at most `timeout` of virtual time.

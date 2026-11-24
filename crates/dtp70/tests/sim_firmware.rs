@@ -27,7 +27,7 @@ fn request(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> Vec<u8> {
 /// Writes `bytes`, then reads until a read times out: every frame that came, as
 /// (reply id, status, payload).
 fn exchange(sim: &mut SimulatedInstrument, bytes: &[u8]) -> Vec<(u8, u8, Vec<u8>)> {
-    assert_eq!(sim.write(bytes, Duration::from_secs(2)).unwrap(), bytes.len());
+    sim.write(bytes, Duration::from_secs(2)).unwrap();
     read_all(sim)
 }
 
@@ -235,7 +235,7 @@ fn a_hold_answers_the_pending_command_late_then_0x14_for_the_period() {
         },
     );
     let sent_at = sim.now();
-    assert_eq!(sim.write(&request(2, *b"XY", &[]), Duration::from_secs(2)).unwrap(), 8);
+    sim.write(&request(2, *b"XY", &[]), Duration::from_secs(2)).unwrap();
     let mut packet = [0; 64];
     // Nothing for 4.8 s: a 3 s read times out; then everything comes at once.
     assert_eq!(sim.read_packet(&mut packet, Duration::from_secs(3)), Err(TransportError::Timeout));

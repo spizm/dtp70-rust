@@ -15,7 +15,7 @@ use dtp70::sim::{
     Trigger, UserAbortPeriod,
 };
 use dtp70::{
-    Error, HeadSpeed, Instrument, InstrumentStatus, ProtocolError, Refusal, SheetAtStart,
+    Error, HeadSpeed, Instrument, InstrumentStatus, IoError, ProtocolError, Refusal, SheetAtStart,
     TransportError, XTicks, YTicks,
 };
 
@@ -86,7 +86,10 @@ fn a_short_write_kills_the_session_and_leaves_the_firmware_waiting() {
 #[test]
 fn a_failed_read() {
     let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::next(Mnemonic::Sf), Injection::FailRead(TransportError::Io("pipe".into())));
+    sim.inject(
+        Trigger::next(Mnemonic::Sf),
+        Injection::FailRead(TransportError::Io(IoError::described("pipe"))),
+    );
     let mut instrument = session(&sim);
     assert!(instrument.scale_factors().unwrap_err().is_session_dead());
 }

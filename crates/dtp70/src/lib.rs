@@ -106,7 +106,7 @@ pub use scan::{
 };
 pub use session::Identity;
 pub use spectral::Spectrum;
-pub use transport::{Clock, SystemClock, Transport, TransportError};
+pub use transport::{Clock, IoError, SystemClock, Transport, TransportError};
 pub use units::{Band, Celsius, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 #[cfg(feature = "usb")]
 pub use usb::{DeviceInfo, DeviceSelector, UsbError, UsbTransport, list_devices};

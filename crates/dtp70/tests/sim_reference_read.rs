@@ -86,7 +86,7 @@ fn first_page() -> Vec<Line> {
 /// Writes a frame and reads until its reply (or its stream's end) and whatever came with
 /// it, as the driver does, without waiting for more.
 fn exchange(sim: &mut SimulatedInstrument, frame: &[u8], stream: bool) -> Vec<ReceivedFrame> {
-    assert_eq!(sim.write(frame, Duration::from_secs(2)).unwrap(), frame.len());
+    sim.write(frame, Duration::from_secs(2)).unwrap();
     let mut reassembler = Reassembler::new();
     let mut frames = Vec::new();
     let mut packet = [0; 64];

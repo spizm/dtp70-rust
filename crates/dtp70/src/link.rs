@@ -442,14 +442,10 @@ impl<T: Transport, C: Clock> Link<T, C> {
         debug!("dtp70: sending {request} [{}]", Hex(&frame));
         self.frames_sent = self.frames_sent.saturating_add(1);
         match self.transport.write(&frame, WRITE_TIMEOUT) {
-            Ok(written) if written == frame.len() => {
-                trace!("dtp70: wrote {written} bytes to ep 0x01");
+            Ok(()) => {
+                trace!("dtp70: wrote {} bytes to ep 0x01", frame.len());
                 Ok(())
             }
-            Ok(written) => Err(self.kill(FatalError::Transport(TransportError::ShortWrite {
-                written,
-                length: frame.len(),
-            }))),
             Err(error) => Err(self.kill(FatalError::Transport(error))),
         }
     }
@@ -640,6 +636,7 @@ mod tests {
     use crate::error::ProtocolError;
     use crate::protocol::command::{GripSheet, ReadHeadPosition, ReadModelName, ReadingCount};
     use crate::test_support::{Script, ScriptedClock, ScriptedTransport, event, frame, reply};
+    use crate::transport::IoError;
 
     type TestLink = Link<ScriptedTransport, ScriptedClock>;
 
@@ -760,15 +757,13 @@ mod tests {
     fn a_failed_write_kills_the_session() {
         let script = Script::new();
         let mut link = script.link();
-        script.next_write(Err(TransportError::Io("pipe error".to_owned())));
+        let pipe = || TransportError::Io(IoError::described("pipe error"));
+        script.next_write(Err(pipe()));
         let error = exchange(&mut link, xy()).unwrap_err();
-        assert_eq!(error, Error::Transport(TransportError::Io("pipe error".to_owned())));
+        assert_eq!(error, Error::Transport(pipe()));
         assert!(error.is_session_dead());
         assert_dead(&script, &mut link);
-        assert_eq!(
-            link.death(),
-            Some(&FatalError::Transport(TransportError::Io("pipe error".to_owned())))
-        );
+        assert_eq!(link.death(), Some(&FatalError::Transport(pipe())));
     }
 
     #[test]
@@ -776,7 +771,7 @@ mod tests {
         // test_core.c: a short write kills the session; then nothing is sent.
         let script = Script::new();
         let mut link = script.link();
-        script.next_write(Ok(3));
+        script.next_write(Err(TransportError::ShortWrite { written: 3, length: 8 }));
         let error = exchange(&mut link, xy()).unwrap_err();
         assert_eq!(error, Error::Transport(TransportError::ShortWrite { written: 3, length: 8 }));
         assert_dead(&script, &mut link);

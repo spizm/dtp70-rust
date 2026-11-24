@@ -287,7 +287,7 @@ impl SimulatedInstrument {
 }
 
 impl Transport for SimulatedInstrument {
-    fn write(&mut self, frame: &[u8], _timeout: Duration) -> Result<usize, TransportError> {
+    fn write(&mut self, frame: &[u8], _timeout: Duration) -> Result<(), TransportError> {
         self.with_mut(|unit| unit.write(frame))
     }
 
