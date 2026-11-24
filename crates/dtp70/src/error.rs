@@ -304,14 +304,15 @@ pub enum ChartError {
         /// The grid's top edge.
         top: Millimetres,
     },
-    /// Check 8: the grid bottom plus the 6.5 mm trailer is beyond 297 mm.
+    /// Check 8: the grid bottom plus the 6.5 mm trailer is beyond 381 mm, the longest
+    /// sheet the instrument takes.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the grid bottom plus the \
-         6.5 mm trailer is more than 297 mm from the leading edge (longer than an A4 sheet); \
-         it is {:.1} mm",
+         6.5 mm trailer is more than 381 mm from the leading edge (longer than the longest \
+         sheet the DTP70 takes); it is {:.1} mm",
         .end.get()
     )]
-    LongerThanA4 {
+    LongerThanSheet {
         /// The grid bottom plus the trailer.
         end: Millimetres,
     },

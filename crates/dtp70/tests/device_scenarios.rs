@@ -141,6 +141,32 @@ fn an_a4_chart_over_two_pages() {
 }
 
 #[test]
+fn a_chart_longer_than_a4() {
+    // A sheet of 381 mm, the longest the instrument takes, with a grid of 6 x 33 patches
+    // of 10 mm from 32 mm: the last row ends at 362 mm, past an A4 sheet's 297 mm, and the
+    // grid bottom plus trailer is 368.5 mm. Sheets this long have not been read on the
+    // unit by this driver; this is the simulated instrument only.
+    let placement = Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 };
+    let sheet = Sheet::new(dtp70::sim::A4_WIDTH_MM, 381.0)
+        .with_chart(PrintedChart::grid(6, 33).top_left_mm(-30.0, 32.0).synthetic_patches(0))
+        .placed(placement);
+    let sim = SimulatedInstrument::builder().sheet(sheet).build();
+    let mut dtp70 = start(&sim, Options::default());
+    let chart = dtp70.check_chart(&grid(6, 33, 6 * 33, 10.0, -30.0, 32.0)).unwrap();
+    assert!(chart.bottom_with_trailer().get() > 297.0);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert_eq!((reading.rows(), reading.cols()), (33, 6));
+    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE, "{}", patch_error(&reading, 0));
+    let ceiling = chart.y_ceiling(&dtp70.constants().scale.clone().unwrap());
+    let max_y = sim.extremes().max_y.unwrap();
+    assert!(max_y.get() <= ceiling.get(), "{max_y} beyond {ceiling}");
+    // The head went past where an A4 sheet ends (297 mm is about 2813 Y ticks).
+    assert!(max_y.get() > 2813, "{max_y}");
+    dtp70.close().unwrap();
+    assert_clean(&sim);
+}
+
+#[test]
 fn the_head_speed_options() {
     // test_dtp70.c, test_vendor_paths: ExpectedReads 5 gives HS 412 and 4 to 6 readings
     // per patch; the cap at 300 gives HS 300; ExpectedReads 6 under a cap of 400, 356;

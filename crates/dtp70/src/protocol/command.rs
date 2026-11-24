@@ -208,7 +208,7 @@ impl FormError {
 }
 
 /// Largest `|dx|` or `|dy|` of an `MH` or `MS`, ticks: far beyond the X travel (950 ticks)
-/// and an A4 sheet (about 2800 Y ticks), and small enough that a position plus a move
+/// and the longest sheet, 381 mm (about 3610 Y ticks), and small enough that a position plus a move
 /// cannot overflow. A safety limit of the driver.
 pub const MAX_MOVE_TICKS: u32 = 100_000;
 

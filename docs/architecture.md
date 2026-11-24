@@ -48,9 +48,11 @@ tokens, the parameters of the fixed locations, gauges and versions, the date
 codes of the version strings, and the limits of a sheet and a chart. The
 driver takes names, messages and documentation from them. Where they give a
 different figure from one the unit was run with (the 3.2 mm spot against the
-3.4 mm aperture of the numerics, the 381 mm sheet against the 297 mm rule),
-the figure that was run stays until the owner decides, and the comment at the
-constant gives both. The manuals are X-Rite's property and are not in this
+3.4 mm aperture of the numerics), the figure that was run stays until the
+owner decides, and the comment at the constant gives both. Where the owner
+has decided for the vendor's figure (the 381 mm longest sheet, which replaced
+a 297 mm rule), the comment says that the figure has not been run on the
+unit. The manuals are X-Rite's property and are not in this
 repository.
 
 ## 2. Crates

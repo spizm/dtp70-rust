@@ -342,8 +342,10 @@ recommended) above the first row, so that the instrument keeps its grip on the
 sheet while it scans it, and at least 6.35 mm on the other three sides.
 Patches are at least 6 mm square; patches under 10 mm need an alignment column
 on both sides of the grid, black and white alternating with the top one black,
-as `printtarg -i 70` lays out. The driver itself accepts sheets up to A4 length
-(297 mm) and patches of 6 to 20 mm. The instrument works at 10 to 35 C.
+as `printtarg -i 70` lays out. The driver accepts a chart whose last row plus
+6.5 mm reaches at most 381 mm from the leading edge, the longest sheet the
+instrument takes, and patches of 6 to 20 mm. Sheets longer than A4 (297 mm)
+have not yet been read with this driver. The instrument works at 10 to 35 C.
 
 **Loading.** Put the sheet in the centre of the tray, patches up, and push it
 in until it stops against the feed rollers. Thick stock may need a little
