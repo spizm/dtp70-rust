@@ -15,6 +15,7 @@
 
 mod constants;
 mod full;
+mod oracle;
 mod replay;
 mod stream;
 mod update;

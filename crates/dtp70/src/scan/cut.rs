@@ -78,7 +78,7 @@ pub(crate) struct Run {
 
 impl Run {
     /// The triangular weight of a sample at chart x `x_mm`.
-    fn weight(&self, x_mm: f64) -> f64 {
+    pub(crate) fn weight(&self, x_mm: f64) -> f64 {
         self.half_width_mm - (x_mm - self.centre_mm).abs()
     }
 }
