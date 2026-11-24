@@ -12,6 +12,8 @@ categories.workspace = true
 [[bin]]
 name = "dtp70"
 path = "src/main.rs"
+# The library `dtp70` owns that documentation name.
+doc = false
 
 [dependencies]
 csv = "1.4"
