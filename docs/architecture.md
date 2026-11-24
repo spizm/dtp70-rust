@@ -168,6 +168,18 @@ for context on file and argument errors; the CLI library has its own
 
 ## 6. Conventions
 
+- The latest stable Rust (the workspace's `rust-version` is the current
+  stable, 1.100, and moves with it; there is no older compiler to support).
+  Use what the language and standard library now offer instead of the older
+  idiom or a helper crate: let chains and `if let` guards, `let ... else`,
+  const generics and `const fn`, inline `const` blocks, `impl Trait` in
+  argument and return position, return-position `impl Trait` in traits,
+  `async`-free blocking code, array and slice methods (`as_chunks`,
+  `split_first_chunk`, `array::from_fn`, `iter::zip`, `array_windows` where
+  stable), `std::sync::LazyLock`, `core::error::Error`, `#[expect]` with a
+  reason, `#[diagnostic]` attributes, checked and strict integer arithmetic,
+  `f64::midpoint`/`clamp`/`total_cmp`. When unsure whether something is
+  stable, try it: the compiler says.
 - Rust 2024, `cargo fmt` (100 columns), `cargo clippy --all-targets
   --all-features` clean under the workspace lints (pedantic, plus the
   no-panic lints) with no warnings. An `#[allow]`/`#[expect]` is local to one

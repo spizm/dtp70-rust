@@ -5,7 +5,7 @@ members = ["crates/dtp70", "crates/dtp70-cli"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100"
 license = "GPL-2.0-or-later"
 authors = ["Michael Spiz"]
 keywords = ["spectrophotometer", "color", "usb", "x-rite", "dtp70"]

@@ -13,6 +13,8 @@ crates, the module layers, the design rules and the conventions.
   (simulated instrument only). The built `dtp70` binary talks to the device:
   only `--help` and `--version` are safe to run unasked. Ask before anything
   is sent to the real unit.
+- Latest stable Rust only (`rust-version` tracks it): use current language
+  and standard-library features, not older idioms kept for old compilers.
 - No C-isms: no status-code integers, sentinels, out-parameters or callback
   tables. Make illegal states unrepresentable; the set of commands that can
   be sent is defined by the types in `protocol::command`.

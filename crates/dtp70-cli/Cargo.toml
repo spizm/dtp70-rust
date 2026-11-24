@@ -14,8 +14,6 @@ name = "dtp70"
 path = "src/main.rs"
 
 [dependencies]
-log.workspace = true
-thiserror.workspace = true
 
 [lints]
 workspace = true
