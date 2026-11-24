@@ -1,0 +1,66 @@
+//! Sheets: how a chart's patches are split over pages, and the grid each
+//! page is read with.
+
+/// The grid of one sheet, as the instrument is asked to read it: a plain
+/// description of passes (columns across the feed), steps (rows along it) and
+/// where the first patch is.
+///
+/// All lengths are in mm in the device frame of `docs/chart-format.md`: `x`
+/// from the centre line of the sheet as fed (positive to the right), `y` from
+/// the leading edge. Patch `i` of a sheet is the cell of row `i % steps` and
+/// column `i / steps` (pass major).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetGrid {
+    /// Passes (columns) on the sheet.
+    pub passes: usize,
+    /// Steps (rows) in every pass.
+    pub steps: usize,
+    /// Real patches: `passes * steps`, fewer on a part-filled last sheet. The
+    /// cells after them are padding.
+    pub patch_count: usize,
+    /// Centre of the first patch (pass 0, step 0), x, mm.
+    pub origin_x_mm: f64,
+    /// Centre of the first patch, y, mm.
+    pub origin_y_mm: f64,
+    /// Displacement from one pass to the next, x, mm.
+    pub pass_increment_x_mm: f64,
+    /// Displacement from one pass to the next, y, mm.
+    pub pass_increment_y_mm: f64,
+    /// Displacement from one step to the next, x, mm.
+    pub step_increment_x_mm: f64,
+    /// Displacement from one step to the next, y, mm.
+    pub step_increment_y_mm: f64,
+}
+
+impl SheetGrid {
+    /// The pass and step of the `index`th patch of the sheet. `None` if the
+    /// grid has no steps.
+    #[must_use]
+    pub fn cell_of(&self, index: usize) -> Option<GridCell> {
+        (self.steps > 0).then(|| GridCell { pass: index / self.steps, step: index % self.steps })
+    }
+}
+
+/// A cell of a sheet's grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridCell {
+    /// The pass (column), counted from 0.
+    pub pass: usize,
+    /// The step (row), counted from 0.
+    pub step: usize,
+}
+
+/// One sheet (one page) of a chart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sheet {
+    /// Passes (columns) on the sheet.
+    pub pass_count: usize,
+    /// Real patches on the sheet.
+    pub patch_count: usize,
+    /// Position in the chart's reading order of the sheet's first patch.
+    pub first_patch: usize,
+    /// Chart-wide index of the sheet's first pass.
+    pub first_pass: usize,
+    /// The grid the sheet is read with.
+    pub grid: SheetGrid,
+}
