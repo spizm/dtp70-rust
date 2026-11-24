@@ -2,29 +2,32 @@
 //!
 //! Tokens 1 and 2 come on the stream id 0x06 and delimit a measurement stream. Tokens 3
 //! to 6 come on the event id 0xFF and can arrive at any time: before, between or after
-//! the frames of a reply or a stream. Events are never acknowledged.
+//! the frames of a reply or a stream. Events are never acknowledged. Tokens 0x20 and above
+//! are documented as events of host software; none is expected from the instrument.
 
 use super::frame::EVENT_ID;
 
 /// The token of an event frame (its one payload byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Token {
-    /// 1, on the stream id: data frames follow.
+    /// 1, on the stream id: start of a measurement stream; data frames follow.
     StreamStart,
-    /// 2, on the stream id: the stream has ended.
+    /// 2, on the stream id: end of the measurement stream.
     StreamEnd,
     /// 3, on the event id: the front-panel button was pressed.
     ButtonPressed,
-    /// 4, on the event id: the button was held. The firmware has ejected the sheet,
-    /// switched the lamp off, put the head back and set the LED idle.
+    /// 4, on the event id: the button was held for at least three seconds, which starts
+    /// the press-and-hold reset. The firmware has ejected the sheet, switched the lamp
+    /// off, put the head back and set the LED idle.
     ButtonHeld,
-    /// 5, on the event id: the lamp went off (also after `LP 00` and during the
-    /// lamp-off dark reading). The meaning is inferred.
+    /// 5, on the event id: the instrument turned the lamp off (also after `LP 00` and
+    /// during the lamp-off dark reading).
     LampOff,
     /// 6, on the event id: sent after every reply (error replies included) and after a
     /// stream's end token. Meaning unknown; ignored.
     AfterReply,
-    /// Any other token; not seen on the unit.
+    /// Any other token; not seen on the unit. Tokens 0x20 and above belong to host
+    /// software.
     Other(u8),
 }
 
