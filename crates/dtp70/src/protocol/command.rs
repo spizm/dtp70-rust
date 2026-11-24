@@ -1033,7 +1033,7 @@ fn action(payload: &[u8]) -> Result<(), ReplyError> {
 impl Command {
     /// The payload, big endian, in the order the command reference gives.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match *self {
             Self::ReadModelName(_)
             | Self::ReadScaleFactors(_)
@@ -1047,44 +1047,46 @@ impl Command {
             | Self::ReadWhiteBaseline(_)
             | Self::GripSheet(_)
             | Self::EjectSheet(_)
-            | Self::Reset(_) => Vec::new(),
-            Self::ReadVersion(ReadVersion(id)) => vec![match id {
+            | Self::Reset(_) => Payload::new([]),
+            Self::ReadVersion(ReadVersion(id)) => Payload::new([match id {
                 VersionId::Boot => 0,
                 VersionId::Firmware => 1,
                 VersionId::Application => 2,
-            }],
-            Self::ReadSerialNumber(ReadSerialNumber(slot)) => vec![match slot {
+            }]),
+            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([match slot {
                 SerialSlot::Instrument => 0,
                 SerialSlot::DigitalBoard => 1,
                 SerialSlot::Optics => 2,
                 SerialSlot::Plaque => 3,
-            }],
+            }]),
             Self::ReadChannelWavelength(ReadChannelWavelength(band))
             | Self::ReadLampCompensation(ReadLampCompensation(band))
             | Self::ReadPlaqueReflectance(ReadPlaqueReflectance(band)) => {
-                band.wavelength_nm().to_be_bytes().to_vec()
+                Payload::new(band.wavelength_nm().to_be_bytes())
             }
-            Self::ReadUvRatio(ReadUvRatio(index)) => vec![match index {
+            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([match index {
                 UvRatioIndex::Zero => 0,
                 UvRatioIndex::One => 1,
-            }],
+            }]),
             Self::ReadBlob(ReadBlob { offset, length }) => {
-                [offset.to_be_bytes(), length.to_be_bytes()].concat()
+                let [offset_high, offset_low] = offset.to_be_bytes();
+                let [length_high, length_low] = length.to_be_bytes();
+                Payload::new([offset_high, offset_low, length_high, length_low])
             }
-            Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => vec![0],
-            Self::SetLed(SetLed(state)) => vec![match state {
+            Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => Payload::new([0]),
+            Self::SetLed(SetLed(state)) => Payload::new([match state {
                 LedState::Idle => 0,
                 LedState::Ready => 1,
                 LedState::Error => 2,
-            }],
+            }]),
             Self::SetHeadSpeed(SetHeadSpeed(speed)) => {
-                speed.ticks_per_second().to_be_bytes().to_vec()
+                Payload::new(speed.ticks_per_second().to_be_bytes())
             }
             Self::SetSampleRate(SetSampleRate(rate)) => {
-                rate.readings_per_second().to_be_bytes().to_vec()
+                Payload::new(rate.readings_per_second().to_be_bytes())
             }
-            Self::SetLampMode(SetLampMode(mode)) => vec![mode.byte()],
-            Self::MoveToLocation(MoveToLocation(location)) => vec![location.byte()],
+            Self::SetLampMode(SetLampMode(mode)) => Payload::new([mode.byte()]),
+            Self::MoveToLocation(MoveToLocation(location)) => Payload::new([location.byte()]),
             Self::MoveHead(MoveHead(head_move)) => move_payload(head_move.dx, head_move.dy),
         }
     }
@@ -1097,8 +1099,60 @@ impl Command {
 }
 
 /// The payload of `MH` and `MS`: i32 dx, then i32 dy.
-fn move_payload(dx: XTicks, dy: YTicks) -> Vec<u8> {
-    [dx.get().to_be_bytes(), dy.get().to_be_bytes()].concat()
+fn move_payload(dx: XTicks, dy: YTicks) -> Payload {
+    let [x0, x1, x2, x3] = dx.get().to_be_bytes();
+    let [y0, y1, y2, y3] = dy.get().to_be_bytes();
+    Payload::new([x0, x1, x2, x3, y0, y1, y2, y3])
+}
+
+/// Most payload bytes of a request: `MH` and `MS` carry 8.
+pub const MAX_REQUEST_PAYLOAD: usize = 8;
+
+/// A request's payload: at most [`MAX_REQUEST_PAYLOAD`] bytes, held inline. Its length is
+/// fixed when it is built, from an array whose size is checked at compile time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Payload {
+    bytes: [u8; MAX_REQUEST_PAYLOAD],
+    length: u8,
+}
+
+impl Payload {
+    /// The payload of `bytes`. An array longer than [`MAX_REQUEST_PAYLOAD`] does not
+    /// compile.
+    #[must_use]
+    pub fn new<const N: usize>(bytes: [u8; N]) -> Self {
+        #[expect(clippy::cast_possible_truncation, reason = "N is at most 8, checked first")]
+        let length = const {
+            assert!(N <= MAX_REQUEST_PAYLOAD, "a request payload has at most 8 bytes");
+            N as u8
+        };
+        let mut inline = [0; MAX_REQUEST_PAYLOAD];
+        for (slot, byte) in inline.iter_mut().zip(bytes) {
+            *slot = byte;
+        }
+        Self { bytes: inline, length }
+    }
+
+    /// The bytes.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        self.bytes.get(..usize::from(self.length)).unwrap_or_default()
+    }
+
+    /// The number of bytes, as the frame's size field carries it.
+    #[must_use]
+    pub const fn size(&self) -> u32 {
+        // Lossless: at most 8.
+        self.length as u32
+    }
+}
+
+impl std::ops::Deref for Payload {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1145,22 +1199,22 @@ impl StreamCommand {
 
     /// The payload, big endian.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match *self {
-            Self::Stationary(count) => count.get().to_be_bytes().to_vec(),
+            Self::Stationary(count) => Payload::new(count.get().to_be_bytes()),
             Self::Moving(scan) => move_payload(scan.dx, scan.dy),
             Self::Alignment(scan) => {
                 let [wavelength_high, wavelength_low] =
                     Band::ALIGNMENT.wavelength_nm().to_be_bytes();
                 let [steps_high, steps_low] = scan.steps.to_be_bytes();
-                vec![
+                Payload::new([
                     wavelength_high,
                     wavelength_low,
                     steps_high,
                     steps_low,
                     scan.direction.byte(),
                     AlignmentScan::WHOLE_STEPS,
-                ]
+                ])
             }
         }
     }
@@ -1227,7 +1281,7 @@ impl Request {
 
     /// The payload.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match self {
             Self::Command(command) => command.payload(),
             Self::Stream(stream) => stream.payload(),
@@ -1265,7 +1319,7 @@ impl From<StreamCommand> for Request {
 impl fmt::Display for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.mnemonic())?;
-        for byte in self.payload() {
+        for byte in self.payload().iter() {
             write!(f, " {byte:02x}")?;
         }
         Ok(())
@@ -1482,7 +1536,7 @@ mod tests {
         // endian; AS carries 540 nm (u16), the steps (u16), the direction byte and step
         // code 0, and nothing else.
         for request in every_encodable_request() {
-            let payload = request.payload();
+            let payload = request.payload().to_vec();
             match request {
                 Request::Command(Command::MoveHead(MoveHead(head_move))) => {
                     let expected =
@@ -1509,7 +1563,7 @@ mod tests {
         // The layout with the sign bits spelled out.
         let back = HeadMove::new(XTicks::new(-2), YTicks::new(189)).unwrap();
         assert_eq!(
-            Command::from(MoveHead(back)).payload(),
+            Command::from(MoveHead(back)).payload().as_slice(),
             [0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 0xBD]
         );
     }
