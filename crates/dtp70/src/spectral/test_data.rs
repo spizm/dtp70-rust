@@ -50,12 +50,12 @@ use crate::spectral::lamp_timer::{LampTime, Sample};
 use crate::spectral::{PerBand, Reading};
 
 /// Raw `FS` replies at the nominal wavelengths (400.00 to 700.00 nm).
-pub(crate) fn nominal_wavelengths_raw() -> [u32; 16] {
+fn nominal_wavelengths_raw() -> [u32; 16] {
     std::array::from_fn(|i| 40_000 + 2_000 * u32::try_from(i).unwrap_or(0))
 }
 
 /// The identity matrix as raw cross-talk entries.
-pub(crate) fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
+fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
     let mut raw = [[0_i32; 16]; 16];
     for (i, row) in raw.iter_mut().enumerate() {
         if let Some(entry) = row.get_mut(i) {

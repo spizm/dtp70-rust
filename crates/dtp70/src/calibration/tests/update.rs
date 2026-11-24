@@ -173,9 +173,12 @@ fn a_dim_lamp_fails_the_update() {
     let sent = script.sent().len();
     let unit = FakeUnit { factory_white_560: 25_000, ..FakeUnit::default() };
     unit.queue_update(&script, 216, 3_000);
+    let in_force = calibration.clone();
     let error = page
         .update_if_due(&mut instrument, &mut AbortAt::default(), &mut calibration, row_speed())
         .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::LampDim));
     assert_eq!(script.sent()[sent..], wire_all(&UPDATE_SEQUENCE[..13]));
+    // The calibration in force is unchanged: its state, its whites and its schedule.
+    assert_eq!(calibration, in_force);
 }

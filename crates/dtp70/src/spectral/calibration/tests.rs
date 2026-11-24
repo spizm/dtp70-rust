@@ -10,9 +10,7 @@
 
 use super::*;
 use crate::spectral::constants::{ChannelWavelengths, CrossTalk, PlaqueReflectance};
-use crate::spectral::test_data::{
-    flat_average, flat_constants, flat_sample, identity_cross_talk_raw, nominal_wavelengths_raw,
-};
+use crate::spectral::test_data::{flat_average, flat_constants, flat_sample};
 
 fn band(index: usize) -> Band {
     Band::from_index(index).unwrap()
@@ -267,8 +265,9 @@ fn an_update_chooses_the_lamp_indicator_by_lamp_on_time() {
 #[test]
 fn an_update_subtracts_the_new_dark_offset_from_the_new_white() {
     // Hand-computed: the full calibration (F 50, BR 60, W0 10050) then an update with the
-    // same BR and a white 1 % brighter. BA = 10, WA = 10000; span 9990 -> new span
-    // 10090.5 - 60 = 10030.5?? use W = 10150: span 10090/9990 = s.
+    // same BR and a brighter white W 10150, so the white's span over BR grows by
+    // s = (10150 - 60) / (10050 - 60), and the new dark offset is the mean of
+    // BR - s BA and W - s WA.
     let mut calibration = deque_calibration();
     let white = flat_average(10_150.0, 53_000.0, 500.0);
     calibration.update(&flat_average(60.0, 53_000.0, 500.0), &white);
@@ -383,12 +382,6 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
         let plaque = constants.plaque().fraction(band);
         assert!((value - plaque).abs() < 5e-3, "{band}: {value} against {plaque}");
     }
-}
-
-#[test]
-fn the_unused_constants_helpers_agree() {
-    assert_eq!(nominal_wavelengths_raw()[15], 70_000);
-    assert_eq!(identity_cross_talk_raw()[15][15], 10_000_000);
 }
 
 #[test]

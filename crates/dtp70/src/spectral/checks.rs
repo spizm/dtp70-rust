@@ -286,14 +286,13 @@ mod tests {
 
     #[test]
     fn the_failure_boundary_is_exclusive() {
-        // Hand-made: SS 20000 -> 0.65 SS = 13000 exactly; a white of 13000 does not fail
-        // (the rule is "SS * 0.65 > white"). SS * 0.65 is inexact in floating point, so
-        // use SS 10000: 6500.0000000000009? check with the same expression.
+        // The rule is "SS * 0.65 > white". With SS 10000 the product rounds to 6500.0
+        // exactly in f64, so a white of exactly 6500 counts does not fail and the next
+        // double below it does.
         let factory = 10_000_u16;
-        let limit = f64::from(factory) * LAMP_DIM_FAIL_FRACTION;
-        assert!(check_health(&white_with_560(limit), factory, 0).is_ok());
+        assert!(check_health(&white_with_560(6_500.0), factory, 0).is_ok());
         assert_eq!(
-            check_health(&white_with_560(limit.next_down()), factory, 0),
+            check_health(&white_with_560(6_500.0_f64.next_down()), factory, 0),
             Err(CalibrationError::LampDim)
         );
     }
