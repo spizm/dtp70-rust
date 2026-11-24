@@ -987,6 +987,17 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     let page = sent_since(&sim, before);
     assert_eq!(count(&page, "MS "), 2);
     assert_error_clean_up(&page);
+    // The diagnostics of the failed read: the alignment found, and the row 2 offset
+    // beyond its limit as in the C's read info.
+    let Error::Alignment(AlignmentError::RowOffsetExceeded { offset, .. }) = error else {
+        unreachable!()
+    };
+    let info = sheet.device().last_read_info().unwrap();
+    assert_eq!(info.top_edge_scans, [1, 1]);
+    assert_eq!(info.forward_offset_runout, Some(dtp70::XTicks::new(61)));
+    assert_eq!(info.row_info.len(), 3);
+    assert_eq!(info.row_info[2].offset_y, Some(offset));
+    assert!(info.row_info[1].offset_y.is_some());
     let before = sent_count(&sim);
     sheet.release().unwrap();
     assert_eq!(sent_since(&sim, before), ["IS 1"]);
@@ -1001,6 +1012,10 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     assert_eq!(count(&page, "AS 540 189 2 0"), 8);
     assert_eq!(count(&page, "AS 540 378 2 0"), 8);
     assert_error_clean_up(&page);
+    // test_dtp70.c: the read info counts the 16 scans of the left mark after "no edge".
+    let info = sheet.device().last_read_info().unwrap();
+    assert_eq!((info.top_edge_scans, info.chart_found), ([16, 0], None));
+    assert_eq!(info.forward_offset_runout, None);
     drop(sheet);
     sim.clear_injections();
     dtp70.close().unwrap();

@@ -210,20 +210,23 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.check_abort()?;
 
         // The page alignment.
-        let location = locate_chart(
+        let search = locate_chart(
             self.instrument,
             self.operator,
             self.chart,
             nominal,
             divisor,
             &self.options.tolerances,
-        )?;
+        );
+        self.info.top_edge_scans = search.progress.top_edge_scans;
+        self.info.forward_offset_runout = search.progress.forward_offset_runout;
+        let location = search.location?;
         self.info.chart_found = Some(ChartFound {
             offset: location.mapping.offset(),
             rotation_deg: location.mapping.rotation_deg(),
             forward_offset: location.forward_offset.offset,
             forward_offset_runout: location.forward_offset.runout,
-            top_edge_scans: location.top_edge_scans,
+            top_edge_scans: search.progress.top_edge_scans,
         });
         self.check_abort()?;
 
@@ -308,7 +311,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     ) -> Result<(), Error> {
         let pitch_y_mm = self.chart.pitch_y().get();
         state.next_edge_y_mm += pitch_y_mm;
-        let offsets = align_before_row(
+        let alignment = align_before_row(
             self.instrument,
             mapping,
             divisor,
@@ -316,11 +319,13 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             state.row,
             ChartPoint::new(state.start_x_mm, state.centre_y_mm),
             Millimetres(state.next_edge_y_mm),
-        )?;
+        );
+        // Recorded also when the alignment failed: an offset beyond its limit is kept.
         self.record_row(|row| {
-            row.offset_y = Some(offsets.y);
-            row.offset_x = offsets.x;
+            row.offset_y = alignment.offsets.y;
+            row.offset_x = alignment.offsets.x;
         });
+        alignment.result?;
         state.centre_y_mm += pitch_y_mm;
         Ok(())
     }
