@@ -37,7 +37,7 @@ use crate::transport::{Clock, Transport};
 /// Every method that sends anything refuses with [`Error::SessionDead`], sending nothing,
 /// once a communication failure has killed the session: the instrument must then be
 /// power-cycled and a new session started.
-pub struct Dtp70<T: Transport, C: Clock> {
+pub struct Dtp70<T, C> {
     instrument: Instrument<T, C>,
     options: Options,
     identity: Identity,
@@ -46,7 +46,7 @@ pub struct Dtp70<T: Transport, C: Clock> {
     last_read: Option<ReadInfo>,
 }
 
-impl<T: Transport, C: Clock> fmt::Debug for Dtp70<T, C> {
+impl<T, C> fmt::Debug for Dtp70<T, C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Dtp70")
             .field("instrument", &self.instrument)
@@ -255,7 +255,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
             info!("dtp70: sheet hold: LED ready, trigger, page start");
             start_page(&mut self.instrument, &self.options, operator, self.options.trigger)?;
         }
-        Ok(HeldSheet { device: self, released: false })
+        Ok(HeldSheet { device: self, on_drop: OnDrop::FinishPage })
     }
 
     /// Holds a sheet, reads `chart` on it and releases it: [`Dtp70::hold_sheet`],
@@ -363,10 +363,25 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
 ///
 /// [`read`](Self::read) reads a chart on it; [`release`](Self::release) switches the lamp
 /// off and ejects it. Dropped without a release, it does the same best-effort: lamp off
-/// and eject, with a failure only logged; nothing is sent on a dead session.
+/// and eject, with a failure only logged. Nothing is sent on a dead session, nor when the
+/// last read failed: its error exit has switched the lamp off and ejected (or tried to)
+/// already, and a sheet that may still be gripped is ejected by the next
+/// [`Dtp70::hold_sheet`] before it grips.
+// The bounds are on the struct because its `Drop` sends commands, and a `Drop` impl may
+// not be more bounded than its type.
 pub struct HeldSheet<'d, T: Transport, C: Clock> {
     device: &'d mut Dtp70<T, C>,
-    released: bool,
+    on_drop: OnDrop,
+}
+
+/// What dropping a [`HeldSheet`] sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnDrop {
+    /// Lamp off and eject, best-effort: the sheet is held, unread or read.
+    FinishPage,
+    /// Nothing: the sheet was released, or the last read failed and its error exit
+    /// cleaned the page up.
+    Nothing,
 }
 
 impl<T: Transport, C: Clock> fmt::Debug for HeldSheet<'_, T, C> {
@@ -392,7 +407,9 @@ impl<T: Transport, C: Clock> HeldSheet<'_, T, C> {
     /// On success the sheet stays gripped with the lamp on, for the release. On an error
     /// the page is cleaned up: a button hold waited out, the LED red unless the error is
     /// a user abort, the lamp off, the sheet ejected; the diagnostics of the failed read
-    /// are in [`Dtp70::last_read_info`].
+    /// are in [`Dtp70::last_read_info`]. Dropping the guard after a failed read then sends
+    /// nothing; [`release`](Self::release) sends what is left to do (`EP` again if every
+    /// `EP` of the clean-up failed) and the LED ready.
     ///
     /// # Errors
     ///
@@ -407,7 +424,15 @@ impl<T: Transport, C: Clock> HeldSheet<'_, T, C> {
         chart: &Chart,
         operator: &mut impl Operator,
     ) -> Result<SheetReading, Error> {
-        self.device.read_chart(chart, operator)
+        let result = self.device.read_chart(chart, operator);
+        self.on_drop = match &result {
+            Ok(_) => OnDrop::FinishPage,
+            // Refused with nothing sent: the sheet is held as it was.
+            Err(Error::Sheet(SheetError::AlreadyRead)) => self.on_drop,
+            // Every other failure ran the page's clean-up (or found nothing to clean up).
+            Err(_) => OnDrop::Nothing,
+        };
+        result
     }
 
     /// Releases the sheet: `LP 00` if the lamp may be on, `EP` (which **moves the
@@ -420,7 +445,7 @@ impl<T: Transport, C: Clock> HeldSheet<'_, T, C> {
     /// [`SheetError::EjectFailed`] if every `EP` failed (the next sheet hold ejects
     /// again before it grips).
     pub fn release(mut self) -> Result<(), Error> {
-        self.released = true;
+        self.on_drop = OnDrop::Nothing;
         self.device.clear_sheet()
     }
 
@@ -432,9 +457,10 @@ impl<T: Transport, C: Clock> HeldSheet<'_, T, C> {
 }
 
 impl<T: Transport, C: Clock> Drop for HeldSheet<'_, T, C> {
-    /// Best-effort: lamp off and eject, a failure logged.
+    /// Best-effort: lamp off and eject, a failure logged; nothing after a release or a
+    /// failed read.
     fn drop(&mut self) {
-        if self.released || self.device.instrument.is_session_dead() {
+        if self.on_drop == OnDrop::Nothing || self.device.instrument.is_session_dead() {
             return;
         }
         if let Err(error) = finish_page(&mut self.device.instrument) {
