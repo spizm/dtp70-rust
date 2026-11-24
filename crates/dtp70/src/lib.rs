@@ -30,9 +30,10 @@ pub mod usb;
 #[cfg(test)]
 mod test_support;
 
+pub use chart::{Chart, ChartGrid, ChartPoint};
 pub use error::{
-    AbortSource, AlignmentError, CalibrationError, ChartError, Error, FatalError, MeasurementError,
-    OptionError, ProtocolError, SheetError,
+    AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, Error, FatalError,
+    MeasurementError, OptionError, ProtocolError, SheetError,
 };
 pub use instrument::Instrument;
 pub use link::Link;
