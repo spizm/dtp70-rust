@@ -11,12 +11,12 @@ use crate::protocol::command::AlignmentRecord;
 
 /// `AF`: the divisor of alignment-scan record positions (8 on the unit). Never 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct AlignmentDivisor(NonZeroU8);
+pub(crate) struct AlignmentDivisor(NonZeroU8);
 
 impl AlignmentDivisor {
     /// The divisor from the `AF` reply; `None` for 0.
     #[must_use]
-    pub const fn new(divisor: u8) -> Option<Self> {
+    pub(crate) const fn new(divisor: u8) -> Option<Self> {
         match NonZeroU8::new(divisor) {
             Some(divisor) => Some(Self(divisor)),
             None => None,
@@ -25,14 +25,14 @@ impl AlignmentDivisor {
 
     /// The divisor.
     #[must_use]
-    pub const fn get(self) -> u8 {
+    pub(crate) const fn get(self) -> u8 {
         self.0.get()
     }
 
     /// A record position (X or Y, 1/`AF` tick from the scan start) in ticks from the
     /// scan's start `start_ticks` on that axis. Not truncated.
     #[must_use]
-    pub fn to_ticks(self, start_ticks: i32, record_position: f64) -> f64 {
+    pub(crate) fn to_ticks(self, start_ticks: i32, record_position: f64) -> f64 {
         f64::from(start_ticks) + record_position / f64::from(self.get())
     }
 }
@@ -41,7 +41,7 @@ impl AlignmentDivisor {
 /// step was relative to the scan start, in 1/`AF` tick. Record `i` (from 0) is stamped
 /// with step `i + 1` on the unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct AlignmentSample {
+pub(crate) struct AlignmentSample {
     /// The raw 540 nm count, signed as sent.
     pub counts: i16,
     /// X from the scan start, 1/`AF` tick.
@@ -53,8 +53,8 @@ pub struct AlignmentSample {
 impl AlignmentSample {
     /// Decodes a record: i16 count, i16 X, i16 Y, big endian.
     #[must_use]
-    pub const fn decode(record: &AlignmentRecord) -> Self {
-        let [c0, c1, x0, x1, y0, y1] = *record;
+    pub(crate) const fn decode(record: AlignmentRecord) -> Self {
+        let [c0, c1, x0, x1, y0, y1] = record;
         Self {
             counts: i16::from_be_bytes([c0, c1]),
             x: i16::from_be_bytes([x0, x1]),
@@ -69,13 +69,13 @@ impl AlignmentSample {
 
 /// Decodes a scan's records.
 #[must_use]
-pub fn decode_records(records: &[AlignmentRecord]) -> Vec<AlignmentSample> {
-    records.iter().map(AlignmentSample::decode).collect()
+pub(crate) fn decode_records(records: &[AlignmentRecord]) -> Vec<AlignmentSample> {
+    records.iter().copied().map(AlignmentSample::decode).collect()
 }
 
 /// Which crossing of the threshold counts as the edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EdgeKind {
+pub(crate) enum EdgeKind {
     /// The first crossing either way from the starting level.
     Any,
     /// After any leading dark run, the first bright to dark crossing.
@@ -86,7 +86,7 @@ pub enum EdgeKind {
 
 /// An edge the rule found.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Edge {
+pub(crate) struct Edge {
     /// X of the crossing, record units (1/`AF` tick from the scan start), interpolated.
     pub x: f64,
     /// Y of the crossing, record units, interpolated.
@@ -99,7 +99,7 @@ pub struct Edge {
 /// the contrast is enough: min <= (2 max) / 3. Both in integer division, truncating.
 /// `None` (no edge) for fewer than two records or too little contrast.
 #[must_use]
-pub fn edge_threshold(samples: &[AlignmentSample]) -> Option<i32> {
+pub(crate) fn edge_threshold(samples: &[AlignmentSample]) -> Option<i32> {
     let (_, body) = samples.split_last()?;
     let min = body.iter().map(|sample| sample.level()).min()?;
     let max = body.iter().map(|sample| sample.level()).max()?;
@@ -115,7 +115,7 @@ pub fn edge_threshold(samples: &[AlignmentSample]) -> Option<i32> {
 /// crossing, or an `Any` scan whose first record is exactly at the threshold (there is
 /// no record before it to interpolate with).
 #[must_use]
-pub fn find_edge(samples: &[AlignmentSample], kind: EdgeKind) -> Option<Edge> {
+pub(crate) fn find_edge(samples: &[AlignmentSample], kind: EdgeKind) -> Option<Edge> {
     if samples.len() < 2 {
         return None;
     }
@@ -233,7 +233,7 @@ mod tests {
     fn records_decode_big_endian_and_signed() {
         let record: AlignmentRecord = [0x3A, 0xBF, 0xFF, 0xF8, 0x00, 0x08];
         assert_eq!(
-            AlignmentSample::decode(&record),
+            AlignmentSample::decode(record),
             AlignmentSample { counts: 0x3ABF, x: -8, y: 8 }
         );
         let divisor = AlignmentDivisor::new(8).unwrap();

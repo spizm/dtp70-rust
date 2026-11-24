@@ -36,18 +36,13 @@ mod start;
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod testing;
 
-pub use page::{
-    EJECT_ATTEMPTS, EJECT_RETRY_PAUSE, GripFailure, PAGE_START_LAMP_MAX, abandon_page, check_abort,
-    clean_up_failed_page, eject_again_after_failed_eject, eject_sheet, finish_page, grip_sheet,
-    start_page,
+pub(crate) use page::{
+    abandon_page, check_abort, eject_again_after_failed_eject, finish_page, start_page,
 };
-pub use panel::{
-    HOLD_MAX_WAIT, HOLD_POLL_INTERVAL, TRIGGER_POLL_INTERVAL, set_led, set_page_error_led,
-    wait_button_release, wait_for_trigger,
-};
-pub use start::{
-    FIRMWARE_PREFIX, INIT_ROUNDS, Identity, MODEL_NAME, Model, STALE_REPLY_MAX_READS, SessionStage,
-    close_session, finish_initialisation, identify, sheet_at_start, start_session,
+pub(crate) use panel::set_led;
+pub use start::Identity;
+pub(crate) use start::{
+    SessionStage, close_session, finish_initialisation, identify, sheet_at_start, start_session,
 };
 
 use crate::error::Error;

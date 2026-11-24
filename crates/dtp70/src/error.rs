@@ -66,6 +66,10 @@ pub enum Error {
     /// An option was given a name or value it does not accept.
     #[error(transparent)]
     Option(#[from] OptionError),
+    /// The instrument could not be found or opened over USB; nothing was sent to it.
+    #[cfg(feature = "usb")]
+    #[error(transparent)]
+    Usb(#[from] crate::usb::UsbError),
 }
 
 impl Error {
@@ -229,12 +233,6 @@ pub enum ChartError {
     /// The chart describes no DTP70 geometry.
     #[error("The chart file has no DTP70 geometry: make it with printtarg -i 70")]
     NoGeometry,
-    /// The geometry breaks a limit, or does not fit the instrument.
-    #[error("DTP70 chart geometry invalid or doesn't fit the instrument: {reason}")]
-    Invalid {
-        /// Which check failed, and why.
-        reason: String,
-    },
     /// Check 1: a length of the grid is NaN or infinite.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: a grid argument is not a \
@@ -350,6 +348,22 @@ pub enum ChartError {
         patch_width: Millimetres,
         /// What the aperture and the tolerances leave of it.
         window: Millimetres,
+    },
+    /// A row, with its run-up, would take the head outside its X travel where the sheet
+    /// lies (checked in the read, from the chart's position found on the sheet; nothing
+    /// was sent for the row).
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: a row would take the \
+         head from X {} to {} ticks, outside its travel (-10 .. 940 ticks) - is the sheet \
+         fed straight and centred?",
+        .start_x.get(),
+        .end_x.get()
+    )]
+    RowOutsideHeadTravel {
+        /// Where the row would start.
+        start_x: XTicks,
+        /// Where it would end.
+        end_x: XTicks,
     },
 }
 
@@ -480,9 +494,6 @@ pub enum AlignmentError {
         "Alignment mark not found - is the chart printed at 100% scale and fed top edge first?"
     )]
     MarkNotFound,
-    /// A row's offset passed the tolerance.
-    #[error("Maximum offset exceeded")]
-    MaxOffsetExceeded,
     /// The chart's position could not be fitted.
     #[error("Alignment failed")]
     AlignmentFailed,
@@ -691,6 +702,14 @@ pub enum OptionError {
     /// A value outside its range, such as the maximum head speed.
     #[error(transparent)]
     OutOfRange(#[from] OutOfRange),
+    /// The trigger mode waits for the operator, but the operator cannot trigger
+    /// ([`Operator::can_trigger`](crate::operator::Operator::can_trigger)): the wait would
+    /// never end. Nothing was sent.
+    #[error(
+        "The trigger mode waits for the operator, but this operator cannot start a page - \
+         choose another trigger mode"
+    )]
+    OperatorCannotTrigger,
 }
 
 #[cfg(test)]

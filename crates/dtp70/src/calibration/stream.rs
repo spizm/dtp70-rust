@@ -18,26 +18,26 @@ use crate::units::{Celsius, XTicks, YTicks};
 
 /// A stream header reporting the lamp above this temperature starts the cool-down (the
 /// vendor's limit).
-pub const LAMP_HOT: Celsius = Celsius(50.0);
+pub(crate) const LAMP_HOT: Celsius = Celsius(50.0);
 
 /// The cool-down ends when `MT` reads this temperature or less (the vendor's limit).
-pub const LAMP_COOLED: Celsius = Celsius(48.0);
+pub(crate) const LAMP_COOLED: Celsius = Celsius(48.0);
 
 /// The longest wait for the lamp to cool, a safety limit of the driver: the lamp stays on
 /// through the wait and starts no new lamp timer epoch, so the wait must stay under the
 /// 163.8 s (32,768 timer units) that the lamp timer unwrap can bridge between two
 /// readings. A lamp that needs longer fails the page.
-pub const COOLDOWN_MAX_WAIT: Duration = Duration::from_secs(150);
+pub(crate) const COOLDOWN_MAX_WAIT: Duration = Duration::from_secs(150);
 
 /// Interval between the `MT` polls of the cool-down (the vendor's).
-pub const COOLDOWN_POLL_INTERVAL: Duration = Duration::from_secs(10);
+pub(crate) const COOLDOWN_POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The head's move away from the park location while the lamp cools, `MH +50 0`.
-pub const COOLDOWN_PARK_DX: XTicks = XTicks::new(50);
+pub(crate) const COOLDOWN_PARK_DX: XTicks = XTicks::new(50);
 
 /// A `CS` or `MS` stream with every reading stamped with its unwrapped lamp time.
 #[derive(Debug, Clone, PartialEq)]
-pub struct StampedStream {
+pub(crate) struct StampedStream {
     /// The stream's header record: the instrument's state when it started.
     pub header: StreamHeader,
     /// The readings in the order the instrument sent them, never empty.
@@ -63,7 +63,7 @@ impl PageCalibration {
     /// The stream's error ([`Instrument::scan_stationary`]);
     /// [`MeasurementError::StreamTooShort`](crate::error::MeasurementError::StreamTooShort)
     /// without a reading; the cool-down's error.
-    pub fn scan_stationary<T: Transport, C: Clock>(
+    pub(crate) fn scan_stationary<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
@@ -94,7 +94,7 @@ impl PageCalibration {
     /// The stream's error; [`MeasurementError::StreamTooShort`](crate::error::MeasurementError::StreamTooShort)
     /// without a reading; [`CalibrationError::CooldownTimeout`]; an abort; a command's
     /// error in the cool-down.
-    pub fn scan_moving<T: Transport, C: Clock>(
+    pub(crate) fn scan_moving<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,

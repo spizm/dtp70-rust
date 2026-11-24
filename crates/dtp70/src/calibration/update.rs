@@ -16,10 +16,10 @@ use crate::transport::{Clock, Transport};
 use crate::units::HeadSpeed;
 
 /// The recalibration interval grows by this much after every update, up to `RecalTime`.
-pub const RECALIBRATION_INTERVAL_STEP: Duration = Duration::from_secs(3);
+pub(crate) const RECALIBRATION_INTERVAL_STEP: Duration = Duration::from_secs(3);
 
 /// Whether an update is due is checked after every this many rows.
-pub const RECALIBRATION_CHECK_ROWS: usize = 2;
+pub(crate) const RECALIBRATION_CHECK_ROWS: usize = 2;
 
 /// When the next mid-page update is due, on the host clock.
 ///
@@ -28,7 +28,7 @@ pub const RECALIBRATION_CHECK_ROWS: usize = 2;
 /// passed since the end of the last calibration; after each update the interval grows by
 /// 3 s, up to the cap. With the defaults the intervals are 0, 3, 6, 9, 12, 12, ... s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RecalibrationSchedule {
+pub(crate) struct RecalibrationSchedule {
     last_calibration: Duration,
     interval: Duration,
     max_interval: Duration,
@@ -37,7 +37,11 @@ pub struct RecalibrationSchedule {
 impl RecalibrationSchedule {
     /// The schedule after a full calibration that ended at `now`.
     #[must_use]
-    pub const fn start(now: Duration, initial_interval: Duration, max_interval: Duration) -> Self {
+    pub(crate) const fn start(
+        now: Duration,
+        initial_interval: Duration,
+        max_interval: Duration,
+    ) -> Self {
         Self { last_calibration: now, interval: initial_interval, max_interval }
     }
 
@@ -46,32 +50,32 @@ impl RecalibrationSchedule {
     /// update there would only cost time, and its failure would fail a page fully read).
     /// With rows counted from 1, the check follows the 2nd, 4th, 6th ... row.
     #[must_use]
-    pub const fn checks_after_row(rows_scanned: usize, rows: usize) -> bool {
+    pub(crate) const fn checks_after_row(rows_scanned: usize, rows: usize) -> bool {
         rows_scanned.is_multiple_of(RECALIBRATION_CHECK_ROWS) && rows_scanned < rows
     }
 
     /// Whether an update is due at `now`: more than the interval since the end of the last
     /// calibration.
     #[must_use]
-    pub fn is_due(&self, now: Duration) -> bool {
+    pub(crate) fn is_due(&self, now: Duration) -> bool {
         now.saturating_sub(self.last_calibration) > self.interval
     }
 
     /// The current interval.
     #[must_use]
-    pub const fn interval(&self) -> Duration {
+    pub(crate) const fn interval(&self) -> Duration {
         self.interval
     }
 
     /// When the last calibration ended, on the host clock.
     #[must_use]
-    pub const fn last_calibration(&self) -> Duration {
+    pub(crate) const fn last_calibration(&self) -> Duration {
         self.last_calibration
     }
 
     /// Records an update that ended at `now`: the next interval runs from then, and grows
     /// by [`RECALIBRATION_INTERVAL_STEP`] up to the cap.
-    pub fn updated(&mut self, now: Duration) {
+    pub(crate) fn updated(&mut self, now: Duration) {
         self.last_calibration = now;
         if self.max_interval > self.interval {
             self.interval =
@@ -104,7 +108,7 @@ impl PageCalibration {
     ///
     /// The first error: a command's or stream's, a health failure, the dark reference
     /// check's.
-    pub fn update_if_due<T: Transport, C: Clock>(
+    pub(crate) fn update_if_due<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,

@@ -25,7 +25,7 @@ const DEGREES_PER_HALF_TURN: f64 = 180.0;
 
 /// An instrument position in ticks, not truncated: where an edge was found.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct InstrumentPoint {
+pub(crate) struct InstrumentPoint {
     /// Head X, ticks.
     pub x_ticks: f64,
     /// Paper Y, ticks.
@@ -44,7 +44,7 @@ const fn truncate(ticks: f64) -> i32 {
 /// the instrument's scale. Set to the nominal origin from the plaque, fitted to the marks
 /// by the page alignment, and shifted by the corrections before each row.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ChartMapping {
+pub(crate) struct ChartMapping {
     offset_x_mm: f64,
     offset_y_mm: f64,
     rotation_rad: f64,
@@ -54,10 +54,11 @@ pub struct ChartMapping {
 }
 
 impl ChartMapping {
+    #[cfg(test)]
     /// The mapping with chart point `offset` at instrument (0, 0), rotated by
     /// `rotation_rad`.
     #[must_use]
-    pub fn new(offset: ChartPoint, rotation_rad: f64, scale: ScaleFactors) -> Self {
+    pub(crate) fn new(offset: ChartPoint, rotation_rad: f64, scale: ScaleFactors) -> Self {
         Self::from_parts(offset.x.get(), offset.y.get(), rotation_rad, scale)
     }
 
@@ -82,37 +83,38 @@ impl ChartMapping {
     /// sheet's centre line at the plaque plus 122 mm, the leading edge at Y 0, no
     /// rotation.
     #[must_use]
-    pub fn nominal(plaque_x: XTicks, scale: ScaleFactors) -> Self {
+    pub(crate) fn nominal(plaque_x: XTicks, scale: ScaleFactors) -> Self {
         Self::from_parts(-nominal_centre_line_x(plaque_x, &scale).get(), 0.0, 0.0, scale)
     }
 
     /// The chart point at instrument (0, 0).
     #[must_use]
-    pub const fn offset(&self) -> ChartPoint {
+    pub(crate) const fn offset(&self) -> ChartPoint {
         ChartPoint { x: Millimetres(self.offset_x_mm), y: Millimetres(self.offset_y_mm) }
     }
 
+    #[cfg(test)]
     /// The rotation, radians.
     #[must_use]
-    pub const fn rotation_rad(&self) -> f64 {
+    pub(crate) const fn rotation_rad(&self) -> f64 {
         self.rotation_rad
     }
 
     /// The rotation, degrees.
     #[must_use]
-    pub fn rotation_deg(&self) -> f64 {
+    pub(crate) fn rotation_deg(&self) -> f64 {
         self.rotation_rad * DEGREES_PER_HALF_TURN / std::f64::consts::PI
     }
 
     /// The scale the mapping converts with.
     #[must_use]
-    pub const fn scale(&self) -> ScaleFactors {
+    pub(crate) const fn scale(&self) -> ScaleFactors {
         self.scale
     }
 
     /// The same mapping with the offset moved by (`dx`, `dy`): a correction.
     #[must_use]
-    pub fn shifted(&self, dx: Millimetres, dy: Millimetres) -> Self {
+    pub(crate) fn shifted(&self, dx: Millimetres, dy: Millimetres) -> Self {
         Self::from_parts(
             self.offset_x_mm + dx.get(),
             self.offset_y_mm + dy.get(),
@@ -124,7 +126,7 @@ impl ChartMapping {
     /// An instrument position to chart coordinates.
     #[must_use]
     #[expect(clippy::similar_names, reason = "the x and y of one quantity")]
-    pub fn instrument_to_chart(&self, point: InstrumentPoint) -> ChartPoint {
+    pub(crate) fn instrument_to_chart(&self, point: InstrumentPoint) -> ChartPoint {
         let instrument_x_mm = point.x_ticks * self.scale.x_mm_per_tick();
         let instrument_y_mm = point.y_ticks * self.scale.y_mm_per_tick();
         ChartPoint::new(
@@ -139,7 +141,7 @@ impl ChartMapping {
     /// A chart point to the instrument position, truncated toward zero: its offset from
     /// the mapping's origin, rotated ([`Self::chart_offset_to_instrument`]).
     #[must_use]
-    pub fn chart_to_instrument(&self, point: ChartPoint) -> Position {
+    pub(crate) fn chart_to_instrument(&self, point: ChartPoint) -> Position {
         let (x, y) = self.chart_offset_to_instrument(
             Millimetres(point.x.get() - self.offset_x_mm),
             Millimetres(point.y.get() - self.offset_y_mm),
@@ -151,7 +153,11 @@ impl ChartMapping {
     /// zero.
     #[must_use]
     #[expect(clippy::similar_names, reason = "the x and y of one quantity")]
-    pub fn chart_offset_to_instrument(&self, dx: Millimetres, dy: Millimetres) -> (XTicks, YTicks) {
+    pub(crate) fn chart_offset_to_instrument(
+        &self,
+        dx: Millimetres,
+        dy: Millimetres,
+    ) -> (XTicks, YTicks) {
         let (dx_mm, dy_mm) = (dx.get(), dy.get());
         (
             XTicks::new(truncate(
@@ -167,7 +173,11 @@ impl ChartMapping {
 
     /// Chart lengths to ticks per axis: not rotated or translated, truncated toward zero.
     #[must_use]
-    pub fn chart_length_to_ticks(&self, dx: Millimetres, dy: Millimetres) -> (XTicks, YTicks) {
+    pub(crate) fn chart_length_to_ticks(
+        &self,
+        dx: Millimetres,
+        dy: Millimetres,
+    ) -> (XTicks, YTicks) {
         (
             XTicks::new(truncate(dx.get() / self.scale.x_mm_per_tick())),
             YTicks::new(truncate(dy.get() / self.scale.y_mm_per_tick())),
@@ -178,7 +188,7 @@ impl ChartMapping {
     /// `y_ticks`: the inverse of [`Self::chart_to_instrument`]'s Y for a fixed chart x,
     /// not truncated.
     #[must_use]
-    pub fn chart_y_at_instrument_y(&self, x: Millimetres, y_ticks: f64) -> Millimetres {
+    pub(crate) fn chart_y_at_instrument_y(&self, x: Millimetres, y_ticks: f64) -> Millimetres {
         Millimetres(
             self.offset_y_mm
                 + (y_ticks * self.scale.y_mm_per_tick()
@@ -194,7 +204,7 @@ impl ChartMapping {
     /// `q1` exactly on `p1`. `None` if either vector is shorter than 1e-9 mm.
     #[must_use]
     #[expect(clippy::similar_names, reason = "the x and y of one quantity")]
-    pub fn fit(
+    pub(crate) fn fit(
         scale: ScaleFactors,
         p1: ChartPoint,
         p2: ChartPoint,

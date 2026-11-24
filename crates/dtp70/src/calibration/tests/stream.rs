@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::{
     AbortAt, COOL_HEADER, header, page, queue_position, queue_stream, reading, start, wire_all,
 };
-use crate::calibration::COOLDOWN_MAX_WAIT;
+use crate::calibration::stream::COOLDOWN_MAX_WAIT;
 use crate::error::{AbortSource, CalibrationError, Error, MeasurementError};
 use crate::options::Options;
 use crate::protocol::command::{LampMode, ReadingCount};

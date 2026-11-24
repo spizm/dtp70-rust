@@ -22,14 +22,14 @@ use crate::units::Celsius;
 
 /// Highest lamp temperature at which a page is started: above it the page is refused
 /// before anything moves. A safety limit of the driver.
-pub const PAGE_START_LAMP_MAX: Celsius = Celsius(48.0);
+pub(crate) const PAGE_START_LAMP_MAX: Celsius = Celsius(48.0);
 
 /// Most `EP`s sent for one eject: an `EP` answered with an instrument error is sent again
 /// (such an error has never been seen).
-pub const EJECT_ATTEMPTS: u32 = 3;
+pub(crate) const EJECT_ATTEMPTS: u32 = 3;
 
 /// Pause before an `EP` is sent again.
-pub const EJECT_RETRY_PAUSE: Duration = Duration::from_millis(500);
+pub(crate) const EJECT_RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 /// A page start that failed, by how far it got.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +81,7 @@ impl From<GripFailure> for Error {
 ///
 /// [`GripFailure::BeforeGrip`] with the `MT` error or [`SheetError::LampTooHot`];
 /// [`GripFailure::GripSent`] with the `GP` error.
-pub fn grip_sheet<T: Transport, C: Clock>(
+pub(crate) fn grip_sheet<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<(), GripFailure> {
     let temperature = instrument.lamp_temperature().map_err(GripFailure::BeforeGrip)?;
@@ -114,7 +114,7 @@ pub fn grip_sheet<T: Transport, C: Clock>(
 /// wait's error (nothing mechanical sent); the `MT` error or
 /// [`SheetError::LampTooHot`] (`GP` not sent); the `GP` error, or the button error the
 /// release wait found instead.
-pub fn start_page<T: Transport, C: Clock>(
+pub(crate) fn start_page<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     operator: &mut impl Operator,
@@ -147,7 +147,9 @@ pub fn start_page<T: Transport, C: Clock>(
 ///
 /// [`SheetError::EjectFailed`] after [`EJECT_ATTEMPTS`] failed `EP`s; the error of an `EP`
 /// that ended the retries (a dead session, status 0x14).
-pub fn eject_sheet<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) -> Result<(), Error> {
+pub(crate) fn eject_sheet<T: Transport, C: Clock>(
+    instrument: &mut Instrument<T, C>,
+) -> Result<(), Error> {
     let mut attempt: u32 = 1;
     let result = loop {
         let result = instrument.eject_sheet();
@@ -210,7 +212,9 @@ fn switch_lamp_off_and_eject<T: Transport, C: Clock>(
 ///
 /// [`Error::SessionDead`] on a dead session (nothing sent); the first `LP` or eject error
 /// ([`eject_sheet`]).
-pub fn finish_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) -> Result<(), Error> {
+pub(crate) fn finish_page<T: Transport, C: Clock>(
+    instrument: &mut Instrument<T, C>,
+) -> Result<(), Error> {
     if let Some(cause) = instrument.link().death() {
         return Err(Error::SessionDead(cause.clone()));
     }
@@ -221,7 +225,7 @@ pub fn finish_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) ->
 /// Cleans up after an error in a page: lamp off and eject as [`finish_page`], with no
 /// result. Sends nothing on a dead session, nor after a button hold (the sheet and the
 /// lamp are then recorded as out and off).
-pub fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
+pub(crate) fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
     if instrument.is_session_dead() {
         return;
     }
@@ -240,7 +244,7 @@ pub fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<
 ///
 /// `frames_sent_at_start` is [`Link::frames_sent`](crate::link::Link::frames_sent) when
 /// the page began. Returns the page's error.
-pub fn abandon_page<T: Transport, C: Clock>(
+pub(crate) fn abandon_page<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     error: Error,
@@ -266,7 +270,7 @@ pub fn abandon_page<T: Transport, C: Clock>(
 /// # Errors
 ///
 /// As [`finish_page`] ([`SheetError::EjectFailed`] after its retries).
-pub fn eject_again_after_failed_eject<T: Transport, C: Clock>(
+pub(crate) fn eject_again_after_failed_eject<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<(), Error> {
     if instrument.mechanism().sheet() != Sheet::EjectFailed {
@@ -284,7 +288,7 @@ pub fn eject_again_after_failed_eject<T: Transport, C: Clock>(
 ///
 /// [`AbortSource::ButtonHold`], [`AbortSource::ButtonPress`] or
 /// [`AbortSource::Operator`].
-pub fn check_abort<T: Transport, C: Clock>(
+pub(crate) fn check_abort<T: Transport, C: Clock>(
     instrument: &Instrument<T, C>,
     operator: &mut impl Operator,
 ) -> Result<(), AbortSource> {

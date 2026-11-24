@@ -12,11 +12,11 @@ use crate::units::{HeadSpeed, XTicks, YTicks};
 
 /// The head X the head is moved to before an `ML` for a calibration reading. Why the
 /// approach goes through it is not known; it is the vendor's sequence.
-pub const CALIBRATION_PRE_MOVE_X: XTicks = XTicks::new(50);
+pub(crate) const CALIBRATION_PRE_MOVE_X: XTicks = XTicks::new(50);
 
 /// Pause after the `ML` of a calibration reading: the readings settle within about 30 ms
 /// of the reply.
-pub const LOCATION_SETTLE: Duration = Duration::from_millis(50);
+pub(crate) const LOCATION_SETTLE: Duration = Duration::from_millis(50);
 
 /// Moves the head to a fixed location for a calibration reading: `HS 1000` (only if not
 /// known to be in force), `XY`, `MH` to X = 50 ticks (only if X is not 50 already),

@@ -40,10 +40,8 @@ mod mock;
 )]
 mod tests;
 
-pub use edge::{
-    AlignmentDivisor, AlignmentSample, Edge, EdgeKind, decode_records, edge_threshold, find_edge,
-};
-pub use mapping::{ChartMapping, InstrumentPoint};
+pub(crate) use edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
+pub(crate) use mapping::{ChartMapping, InstrumentPoint};
 
 use log::{debug, info};
 
@@ -64,24 +62,24 @@ use crate::units::{Millimetres, ScaleFactors, XTicks, YTicks};
 /// Ticks of run-up the instrument needs to reach speed: a left to right row starts this
 /// far before its first bar centre, and the forward-offset scans drop this many records
 /// at each end.
-pub const RUNUP_TICKS: i32 = 61;
+pub(crate) const RUNUP_TICKS: i32 = 61;
 
 /// Largest plausible forward offset, either sign, mm (about 0.8 mm on the unit). More
 /// means one of the two scans took another crossing. A driver rule.
-pub const MAX_FORWARD_OFFSET_MM: f64 = 2.0;
+pub(crate) const MAX_FORWARD_OFFSET_MM: f64 = 2.0;
 
 /// Lowest chart y an edge scan starts at, mm.
-pub const MIN_SCAN_Y_MM: f64 = 25.4;
+pub(crate) const MIN_SCAN_Y_MM: f64 = 25.4;
 
 /// After an `AS`, the head must have stopped this close to the scan's end, ticks.
-pub const END_TOLERANCE_TICKS: u32 = 2;
+pub(crate) const END_TOLERANCE_TICKS: u32 = 2;
 
 /// Some record of an `AS` must reach this, counts; else the lamp is taken to be off.
-pub const DARK_MAX_COUNTS: i32 = 300;
+pub(crate) const DARK_MAX_COUNTS: i32 = 300;
 
 /// The first and last records of an `AS` must lie this close to the scan's start and
 /// end, ticks: a check of the record units assumed.
-pub const POSITION_TOLERANCE_TICKS: f64 = 3.0;
+pub(crate) const POSITION_TOLERANCE_TICKS: f64 = 3.0;
 
 /// The X positions the top-edge search tries per pass, in probe steps from the mark's
 /// centre.
@@ -117,7 +115,7 @@ fn saturate(ticks: i64) -> i32 {
 /// # Errors
 ///
 /// The `ML` or `XY` error.
-pub fn nominal_mapping<T: Transport, C: Clock>(
+pub(crate) fn nominal_mapping<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     scale: ScaleFactors,
 ) -> Result<ChartMapping, Error> {
@@ -134,7 +132,7 @@ pub fn nominal_mapping<T: Transport, C: Clock>(
 /// # Errors
 ///
 /// [`AlignmentError::NoAlignmentDivisor`] for an `AF` of 0; the query's error.
-pub fn read_alignment_divisor<T: Transport, C: Clock>(
+pub(crate) fn read_alignment_divisor<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<AlignmentDivisor, Error> {
     let divisor = instrument.alignment_divisor()?;
@@ -337,7 +335,7 @@ fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
 /// # Errors
 ///
 /// The `XY` or `MH` error, including a guard's [`Error::Refused`] (nothing sent).
-pub fn move_to_chart_point<T: Transport, C: Clock>(
+pub(crate) fn move_to_chart_point<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     mapping: &ChartMapping,
     point: ChartPoint,
@@ -473,7 +471,7 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
 /// The forward offset: how much further right a left to right scan sees an edge than a
 /// right to left one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ForwardOffset {
+pub(crate) struct ForwardOffset {
     /// The left to right edge less the right to left edge (about 0.8 mm on the unit).
     pub offset: Millimetres,
     /// The run-out the scans used beyond the window on the left: [`RUNUP_TICKS`], or
@@ -671,7 +669,7 @@ fn search_top_edge<T: Transport, C: Clock>(
 
 /// Where the page alignment found the chart.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ChartLocation {
+pub(crate) struct ChartLocation {
     /// The mapping from chart mm to ticks: rotation and translation.
     pub mapping: ChartMapping,
     /// The forward offset, measured at the left mark's outer edge.
@@ -708,7 +706,7 @@ pub struct ChartLocation {
 /// is not found; [`AlignmentError::ForwardOffsetImplausible`];
 /// [`AlignmentError::PositionMismatch`] or [`CalibrationError::LampReset`] from a scan;
 /// [`Error::Aborted`]; a command's error.
-pub fn locate_chart<T: Transport, C: Clock>(
+pub(crate) fn locate_chart<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     operator: &mut impl Operator,
     chart: &Chart,
@@ -833,7 +831,7 @@ fn log_scans(
 
 /// One alignment check before a row, from where the head is.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum RowCheck {
+pub(crate) enum RowCheck {
     /// Scan top to bottom over `length` across a bar segment boundary expected at chart
     /// y `expected_y`; corrects the mapping's Y offset.
     Y {
@@ -867,7 +865,7 @@ pub enum RowCheck {
 /// unchanged); a scan's or command's error; [`Error::Refused`] for a scan the allow list
 /// does not take (a zero-length one), nothing sent.
 #[expect(clippy::similar_names, reason = "the x and y of one quantity")]
-pub fn correct_row_offset<T: Transport, C: Clock>(
+pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     mapping: &mut ChartMapping,
     divisor: AlignmentDivisor,
@@ -936,7 +934,7 @@ pub fn correct_row_offset<T: Transport, C: Clock>(
 
 /// The offsets the checks before a row applied.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RowOffsets {
+pub(crate) struct RowOffsets {
     /// The Y offset, from the bar segment boundary.
     pub y: Millimetres,
     /// The X offset, from the left bar's outer edge: before even rows only.
@@ -953,7 +951,7 @@ pub struct RowOffsets {
 /// # Errors
 ///
 /// As [`move_to_chart_point`] and [`correct_row_offset`].
-pub fn align_before_row<T: Transport, C: Clock>(
+pub(crate) fn align_before_row<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     mapping: &mut ChartMapping,
     divisor: AlignmentDivisor,

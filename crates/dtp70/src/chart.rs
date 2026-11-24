@@ -266,25 +266,41 @@ impl Chart {
             });
         }
 
+        // 10. and 11.
+        chart.check_with(tolerances, scale)?;
+        Ok(chart)
+    }
+
+    /// Checks 10 (only with `scale`) and 11 again, for a chart checked earlier: with the
+    /// instrument's scale factors and the tolerances in force when it is read. Sends
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartError::OutsideHeadTravel`] or [`ChartError::NoPatchWindow`].
+    pub fn check_with(
+        &self,
+        tolerances: &Tolerances,
+        scale: Option<&ScaleFactors>,
+    ) -> Result<(), ChartError> {
         // 10. The bars' outer edges, at the nominal position (centre line at the plaque's
         // X plus 122 mm, the plaque at its nominal X), within the head's X range.
         if let Some(scale) = scale {
             let centre_line_mm = nominal_centre_line_x(Location::Plaque.nominal_x(), scale).get();
             let x_mm_per_tick = scale.x_mm_per_tick();
-            let left_ticks = chart.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
-            let right_ticks = chart.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
+            let left_ticks = self.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
+            let right_ticks = self.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
             if left_ticks < f64::from(X_MIN.get()) || right_ticks > f64::from(X_MAX.get()) {
                 return Err(ChartError::OutsideHeadTravel { left_ticks, right_ticks });
             }
         }
 
         // 11. The patch leaves a window for the readings.
-        let window = patch_window(chart.pitch_x(), tolerances);
+        let window = patch_window(self.pitch_x(), tolerances);
         if window.get() <= 0.0 {
-            return Err(ChartError::NoPatchWindow { patch_width: chart.pitch_x(), window });
+            return Err(ChartError::NoPatchWindow { patch_width: self.pitch_x(), window });
         }
-
-        Ok(chart)
+        Ok(())
     }
 
     /// Columns (passes).
