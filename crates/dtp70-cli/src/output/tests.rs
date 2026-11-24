@@ -15,10 +15,7 @@ fn provenance() -> Provenance {
 }
 
 fn reading(level: f64) -> PatchReading {
-    PatchReading::from_instrument(
-        &Spectrum::new([level; BAND_COUNT]),
-        CalibrationStandard::Xrdi,
-    )
+    PatchReading::from_instrument(&Spectrum::new([level; BAND_COUNT]), CalibrationStandard::Xrdi)
 }
 
 fn full(chart: &Chart) -> Measurement {

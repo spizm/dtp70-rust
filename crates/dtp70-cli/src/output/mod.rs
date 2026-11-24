@@ -238,8 +238,7 @@ impl Measurement {
             return Err(OutputError::ChartMismatch);
         }
         let finite = self.readings.iter().flatten().all(|reading| {
-            reading.xyz.to_array().iter().all(|v| v.is_finite())
-                && reading.spectrum.is_finite()
+            reading.xyz.to_array().iter().all(|v| v.is_finite()) && reading.spectrum.is_finite()
         });
         if finite { Ok(()) } else { Err(NotFinite.into()) }
     }

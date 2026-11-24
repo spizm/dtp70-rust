@@ -1,0 +1,270 @@
+//! The command line: what parses, what is refused, and what the help says.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::assert_is_empty,
+    reason = "tests"
+)]
+
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser};
+use dtp70::usb::DeviceSelector;
+use dtp70::{Tolerance, TriggerMode};
+use dtp70_cli::cli::{Cli, Command, ReadArgs, StandardArg};
+use dtp70_cli::colorimetry::CalibrationStandard;
+use dtp70_cli::error::{CliError, ExitStatus};
+use dtp70_cli::output::OutputFormat;
+use dtp70_cli::read::ReadPlan;
+
+fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+    Cli::try_parse_from(std::iter::once("dtp70").chain(args.iter().copied()))
+}
+
+fn read_args(args: &[&str]) -> ReadArgs {
+    match parse(args).unwrap().command {
+        Command::Read(args) => *args,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn refused(args: &[&str]) -> (ErrorKind, String) {
+    let error = parse(args).unwrap_err();
+    (error.kind(), error.to_string())
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_definition_is_consistent() {
+    Cli::command().debug_assert();
+}
+
+#[test]
+fn read_takes_a_chart_and_an_output() {
+    let args = read_args(&["read", "chart.ti2", "out.ti3"]);
+    assert_eq!(args.chart.to_str(), Some("chart.ti2"));
+    assert_eq!(args.output.to_str(), Some("out.ti3"));
+    assert!(!args.resume && args.sheet.is_none() && args.format.is_none() && args.calstd.is_none());
+    assert_eq!(args.device.selector(), DeviceSelector::Only);
+    assert!(matches!(refused(&["read", "chart.ti2"]), (ErrorKind::MissingRequiredArgument, _)));
+    assert!(matches!(refused(&["read"]), (ErrorKind::MissingRequiredArgument, _)));
+    assert!(matches!(refused(&["read", "a", "b", "c"]), (ErrorKind::UnknownArgument, _)));
+}
+
+#[test]
+fn every_option_of_read_is_accepted() {
+    let args = read_args(&[
+        "read",
+        "--format",
+        "json",
+        "--calstd",
+        "xrga",
+        "--sheet",
+        "2",
+        "--resume",
+        "--max-head-speed",
+        "500",
+        "--expected-reads",
+        "4",
+        "--min-reads",
+        "2",
+        "--tolerance",
+        "PatchOffset=8",
+        "--tolerance",
+        "RecalTime=30",
+        "--no-rescan",
+        "--no-led",
+        "--no-init-eject",
+        "--serial",
+        "002367",
+        "c.ti2",
+        "o",
+    ]);
+    assert_eq!(args.calstd, Some(StandardArg::Xrga));
+    assert_eq!(args.sheet, Some(2));
+    assert!(args.resume);
+    assert_eq!(args.tolerance_names(), ["PatchOffset", "RecalTime"]);
+    assert_eq!(args.device.selector(), DeviceSelector::Serial("002367".to_owned()));
+    let plan = ReadPlan::new(&args, None).unwrap();
+    assert_eq!(plan.format, OutputFormat::Json);
+    assert_eq!(plan.standard, CalibrationStandard::Xrga);
+    assert_eq!(plan.first_sheet, Some(2));
+    let options = plan.options;
+    assert_eq!(options.max_head_speed.ticks_per_second(), 500);
+    assert_eq!(options.tolerances.get(Tolerance::ExpectedReads), 4.0);
+    assert_eq!(options.tolerances.min_reads(), 2);
+    assert_eq!(options.tolerances.get(Tolerance::PatchOffset), 8.0);
+    assert_eq!(options.tolerances.get(Tolerance::RecalTime), 30.0);
+    assert!(!options.rescan_rows && !options.use_led && !options.eject_at_init);
+    assert_eq!(options.trigger, TriggerMode::OperatorOrButton);
+    // Short forms.
+    let args = read_args(&["read", "-s", "3", "-r", "-vv", "c.ti2", "o"]);
+    assert_eq!((args.sheet, args.resume), (Some(3), true));
+}
+
+#[test]
+fn the_defaults_are_the_drivers() {
+    let plan = ReadPlan::new(&read_args(&["read", "c.ti2", "o.ti3"]), None).unwrap();
+    assert_eq!(plan.standard, CalibrationStandard::Xrdi);
+    assert_eq!(plan.format, OutputFormat::Ti3);
+    let expected =
+        dtp70::Options { trigger: TriggerMode::OperatorOrButton, ..dtp70::Options::default() };
+    assert_eq!(plan.options, expected);
+}
+
+#[test]
+fn the_format_follows_the_extension_unless_given() {
+    let format = |args: &[&str]| {
+        let mut full = vec!["read"];
+        full.extend_from_slice(args);
+        ReadPlan::new(&read_args(&full), None).unwrap().format
+    };
+    assert_eq!(format(&["c.ti2", "o.ti3"]), OutputFormat::Ti3);
+    assert_eq!(format(&["c.ti2", "o.JSON"]), OutputFormat::Json);
+    assert_eq!(format(&["c.ti2", "dir.d/o.csv"]), OutputFormat::Csv);
+    assert_eq!(format(&["c.ti2", "o.txt"]), OutputFormat::Ti3);
+    assert_eq!(format(&["c.ti2", "o"]), OutputFormat::Ti3);
+    assert_eq!(format(&["--format", "csv", "c.ti2", "o.json"]), OutputFormat::Csv);
+}
+
+#[test]
+fn the_calibration_standard_comes_from_the_option_then_the_environment() {
+    let standard = |args: &[&str], environment: Option<&str>| {
+        let mut full = vec!["read"];
+        full.extend_from_slice(args);
+        full.extend(["c.ti2", "o"]);
+        ReadPlan::new(&read_args(&full), environment).unwrap().standard
+    };
+    assert_eq!(standard(&[], Some("XRGA")), CalibrationStandard::Xrga);
+    assert_eq!(standard(&[], Some("GMDI")), CalibrationStandard::Gmdi);
+    assert_eq!(standard(&["--calstd", "XRDI"], Some("GMDI")), CalibrationStandard::Xrdi);
+    assert_eq!(standard(&[], Some("gmdi")), CalibrationStandard::Xrdi, "exactly, or ignored");
+    assert_eq!(standard(&[], Some("")), CalibrationStandard::Xrdi);
+    assert_eq!(standard(&["--calstd", "GMDI"], None), CalibrationStandard::Gmdi);
+}
+
+#[test]
+fn bad_values_are_usage_errors() {
+    for (args, fragment) in [
+        (vec!["read", "--max-head-speed", "49", "c", "o"], "50..=1000"),
+        (vec!["read", "--max-head-speed", "fast", "c", "o"], "invalid value"),
+        (vec!["read", "--sheet", "0", "c", "o"], "invalid value"),
+        (vec!["read", "--min-reads", "0", "c", "o"], "1..=50"),
+        (vec!["read", "--format", "xml", "c", "o"], "possible values"),
+        (vec!["read", "--calstd", "XYZ", "c", "o"], "possible values"),
+        (vec!["read", "--tolerance", "PatchOffset", "c", "o"], "expected NAME=VALUE"),
+        (vec!["read", "--tolerance", "Nonsense=1", "c", "o"], "unknown tolerance 'Nonsense'"),
+        (vec!["read", "--tolerance", "PatchOffset=1", "c", "o"], "outside 2..=10"),
+        (vec!["read", "--tolerance", "MinReads=2.5", "c", "o"], "not a whole number"),
+        (vec!["read", "--tolerance", "RecalTime=abc", "c", "o"], "not a number"),
+        (vec!["info", "--bus", "1"], "--address"),
+        (vec!["info", "--address", "1"], "--bus"),
+        (vec!["info", "--serial", "1", "--bus", "2", "--address", "3"], "cannot be used with"),
+        (vec!["-q", "-v", "list"], "cannot be used with"),
+        (vec!["frobnicate"], "unrecognized subcommand"),
+        (vec!["read", "--frobnicate", "c", "o"], "unexpected argument"),
+    ] {
+        let (kind, message) = refused(&args);
+        assert!(
+            !matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion),
+            "{args:?}: {kind:?}"
+        );
+        assert!(message.contains(fragment), "{args:?}: {message}");
+    }
+    // A value that parses but the driver refuses is a usage error from the plan.
+    let plan = ReadPlan::new(&read_args(&["read", "--expected-reads", "60", "c", "o"]), None);
+    let error = plan.unwrap_err();
+    assert!(matches!(error, CliError::Usage(_)));
+    assert_eq!(error.status(), ExitStatus::Usage);
+    assert!(error.to_string().starts_with("--expected-reads: "), "{error}");
+}
+
+#[test]
+fn a_command_is_needed_and_the_global_options_work_anywhere() {
+    assert!(matches!(refused(&[]), (ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand, _)));
+    let cli = parse(&["-vv", "list"]).unwrap();
+    assert_eq!((cli.verbose, cli.quiet), (2, false));
+    let cli = parse(&["list", "-v"]).unwrap();
+    assert_eq!(cli.verbose, 1);
+    let cli = parse(&["info", "-q", "--json"]).unwrap();
+    assert!(cli.quiet);
+    assert!(matches!(cli.command, Command::Info(ref args) if args.json));
+    let cli = parse(&["eject", "--bus", "3", "--address", "7"]).unwrap();
+    let Command::Eject(args) = cli.command else { panic!() };
+    assert_eq!(
+        args.device.selector(),
+        DeviceSelector::Location { bus_id: "3".to_owned(), address: 7 }
+    );
+}
+
+#[test]
+fn help_and_version_are_not_errors_and_say_what_they_should() {
+    let (kind, help) = refused(&["--help"]);
+    assert_eq!(kind, ErrorKind::DisplayHelp);
+    let help = flat(&help);
+    for needed in [
+        "Usage: dtp70",
+        "read",
+        "info",
+        "list",
+        "eject",
+        "Examples:",
+        "Exit status:",
+        "ARGYLL_XCALSTD",
+        "Not yet run on a real DTP70",
+    ] {
+        assert!(help.contains(needed), "{needed}");
+    }
+    // Every exit status is documented in the long help, with its meaning.
+    for status in ExitStatus::ALL {
+        let line = format!("{} {}", status.code(), flat(status.meaning()));
+        assert!(help.contains(&line), "{line}");
+    }
+    let (kind, read_help) = refused(&["read", "--help"]);
+    assert_eq!(kind, ErrorKind::DisplayHelp);
+    let read_help = flat(&read_help);
+    for option in [
+        "--format",
+        "--calstd",
+        "--sheet",
+        "--resume",
+        "--max-head-speed",
+        "--expected-reads",
+        "--min-reads",
+        "--tolerance",
+        "--no-rescan",
+        "--no-led",
+        "--no-init-eject",
+        "--serial",
+        "--bus",
+        "--address",
+        "--verbose",
+        "--quiet",
+        "<CHART.ti2>",
+        "<OUTPUT>",
+        "OUTPUT.partial",
+    ] {
+        assert!(read_help.contains(option), "{option}");
+    }
+    let (kind, version) = refused(&["--version"]);
+    assert_eq!(kind, ErrorKind::DisplayVersion);
+    assert!(version.starts_with("dtp70 0.1.0\n"), "{version}");
+    assert!(version.contains("GNU General Public License version 2 or later"), "{version}");
+    // The short help is short.
+    let (kind, short) = refused(&["-h"]);
+    assert_eq!(kind, ErrorKind::DisplayHelp);
+    assert!(short.lines().count() < 40, "{short}");
+}
+
+#[test]
+fn eject_says_what_it_sends() {
+    let mut command = Cli::command();
+    let help = flat(&command.find_subcommand_mut("eject").unwrap().render_long_help().to_string());
+    assert!(help.contains("nothing else"), "{help}");
+    assert!(help.contains("`EP` (eject paper: this is the command that moves the paper"), "{help}");
+}

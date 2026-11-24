@@ -278,6 +278,7 @@ dependencies = [
  "csv",
  "ctrlc",
  "dtp70",
+ "dtp70-cli",
  "jiff",
  "log",
  "serde",

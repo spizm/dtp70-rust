@@ -133,8 +133,8 @@ impl SpectrumExt for Spectrum {
 /// wavelength is held to 400..700 nm first, so the ends keep their value.
 fn at_wavelength(fractions: &[f64; BAND_COUNT], wavelength_nm: f64) -> f64 {
     let wavelength_nm = wavelength_nm.clamp(FIRST_BAND_NM, LAST_BAND_NM);
-    let position =
-        (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM) * (BAND_COUNT as f64 - 1.0);
+    let position = (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
+        * (BAND_COUNT as f64 - 1.0);
     lagrange_cubic(fractions, FIRST_BAND_NM, BAND_SPACING_NM, position, wavelength_nm)
 }
 
