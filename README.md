@@ -362,7 +362,7 @@ One document, pretty printed, UTF-8, ending in a newline:
   "schema_version": 1,
   "originator": "dtp70",
   "instrument": "X-Rite DTP70",
-  "created": "2026-11-24T12:00:00",
+  "created": "2026-11-24T12:00:00+01:00",
   "calibration_standard": "XRDI",
   "units": { "xyz": "percent, D50, ...", "spectrum": "percent reflectance" },
   "chart": {
@@ -371,7 +371,7 @@ One document, pretty printed, UTF-8, ending in a newline:
     "patch_count": 84,
     "sheet_count": 1,
     "steps_per_pass": 6,
-    "keywords": { "SINGLE_DIM_STEPS": "11" }
+    "keywords": [{ "name": "SINGLE_DIM_STEPS", "value": "11" }]
   },
   "spectral": { "band_count": 16, "wavelengths_nm": [400.0, 420.0, "..."] },
   "patches": [
@@ -388,11 +388,17 @@ One document, pretty printed, UTF-8, ending in a newline:
 
 - `schema` and `schema_version` identify the document; the version changes when a
   field is removed or changes meaning.
-- `created` is local time without a zone, as the `.ti3`'s `CREATED` is.
-- `chart.keywords` holds the chart's keywords a `.ti3` carries over
+- `created` is the machine's local time with its offset from UTC (ISO 8601;
+  `+00:00` where the time zone cannot be found). The `.ti3`'s `CREATED` is the
+  same wall-clock time without the offset.
+- `chart.keywords` lists the chart's keywords a `.ti3` carries over
   (`SINGLE_DIM_STEPS`, `COMP_GREY_STEPS`, `MULTI_DIM_STEPS`,
-  `FULL_SPREAD_PATCHES`, the ink limits), as text; absent ones are left out.
-  `patch_count` is the chart's; `patches` holds those that were read.
+  `FULL_SPREAD_PATCHES`, the ink limits) as `{ "name", "value" }` objects in
+  the `.ti3`'s order, values as text; absent ones are left out. It is a list so
+  that the order is kept and a name could repeat; as in the `.ti3`, a keyword
+  the chart repeats is carried once, with its first value.
+- `chart.patch_count` is the number of the chart's patches without the padding
+  patches (`SAMPLE_ID` 0), which are never written: the length of `patches`.
 - `device` maps each device field of the chart to the patch's value, in the
   chart's units, in the chart's field order.
 - `spectrum` has `spectral.band_count` elements, one for each of

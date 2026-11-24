@@ -157,7 +157,7 @@ fn the_format_is_chosen_by_option_or_extension() {
     let json: serde_json::Value = serde_json::from_str(&work.read("calsheet.json")).unwrap();
     assert_eq!(json["schema"], "dtp70-measurement");
     assert_eq!(json["calibration_standard"], "XRDI");
-    assert_eq!(json["created"], "2026-11-24T12:00:00");
+    assert_eq!(json["created"], "2026-11-24T12:00:00+00:00");
     assert_eq!(json["chart"]["patch_count"], 84);
     let patches = json["patches"].as_array().unwrap();
     assert_eq!(patches.len(), 84);

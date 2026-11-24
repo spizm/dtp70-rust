@@ -116,7 +116,9 @@ fn json_and_csv_of_a_small_chart() {
     assert_eq!(json["patches"].as_array().unwrap().len(), 3);
     assert_eq!(json["patches"][1]["device"]["RGB_R"], 50.0);
     assert_eq!(json["chart"]["sheet_count"], 2);
-    assert!(json["chart"]["keywords"].as_object().unwrap().is_empty());
+    assert_eq!(json["chart"]["patch_count"], 3, "the padding patch is not counted");
+    assert_eq!(json["chart"]["keywords"], serde_json::json!([]));
+    assert_eq!(json["created"], "2026-11-20T18:56:29+00:00");
     assert!((json["patches"][0]["xyz"]["y"].as_f64().unwrap() - 10.0).abs() < 1e-9);
 
     let csv = csv_text::render(&chart, &measurement).unwrap();
