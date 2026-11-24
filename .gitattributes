@@ -1,0 +1,4 @@
+# No line-ending conversion anywhere: the test fixtures (CGATS files, golden
+# command sequences, saved instrument streams) are compared byte for byte, and a
+# Windows checkout must not turn their line feeds into CR LF.
+* -text
