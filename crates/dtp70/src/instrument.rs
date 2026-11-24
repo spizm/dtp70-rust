@@ -293,7 +293,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
             record_event(&mut self.mechanism, &mut self.led, *event);
         }
         let request = Request::Command(*command);
-        let button_held = self.link.events().button_held;
+        let button_held = self.link.events().button_held();
         let mnemonic = command.mnemonic();
         if reply.status != crate::protocol::status::STATUS_OK {
             let user_abort = reply.status == InstrumentStatus::UserAbort.code();
@@ -323,7 +323,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         for event in &reply.events {
             record_event(&mut self.mechanism, &mut self.led, *event);
         }
-        let button_held = self.link.events().button_held;
+        let button_held = self.link.events().button_held();
         match reply.end {
             StreamEnd::Complete(data) => {
                 self.mechanism.apply_reply(&request, Outcome::Answered(&[]), button_held);
@@ -753,7 +753,7 @@ mod tests {
         bytes.extend(event(0xFF, 4));
         script.packet(&bytes);
         instrument.head_position().unwrap();
-        assert!(!instrument.events().button_held);
+        assert!(!instrument.events().button_held());
         let sent = script.writes().len();
         let error = instrument.move_head_by(head_move(300, 0)).unwrap_err();
         assert_eq!(
@@ -763,7 +763,7 @@ mod tests {
             })
         );
         assert_eq!(script.writes().len(), sent);
-        assert!(instrument.events().button_held);
+        assert!(instrument.events().button_held());
         assert_eq!(instrument.mechanism().sheet(), Sheet::Out);
         assert_eq!(
             (instrument.mechanism().y_floor(), instrument.mechanism().y_ceiling()),
@@ -866,7 +866,7 @@ mod tests {
         let error = instrument.grip_sheet().unwrap_err();
         assert!(error.is_user_abort());
         assert_eq!(instrument.mechanism().sheet(), Sheet::Out);
-        assert!(instrument.events().user_abort_status);
+        assert!(instrument.events().user_abort_status());
     }
 
     #[test]

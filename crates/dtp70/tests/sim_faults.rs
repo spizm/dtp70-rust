@@ -127,7 +127,7 @@ fn stale_frames_from_an_earlier_session() {
     let mut instrument = session(&sim);
     // The first reply read is the stale 0x14, then the stale data, then MN's own.
     assert!(instrument.model_name().unwrap_err().is_user_abort());
-    assert!(instrument.events().button_held);
+    assert!(instrument.events().button_held());
     assert_eq!(instrument.read_next_reply(ReadModelName).unwrap().bytes(), [1, 2, 3, 4]);
     assert!(instrument.read_next_reply(ReadModelName).unwrap().starts_with(b"DTP70"));
     assert_eq!(instrument.read_next_reply_if_any(ReadModelName).unwrap(), None);
@@ -217,18 +217,18 @@ fn events_in_front_of_and_behind_a_reply() {
     let mut instrument = gripped(&sim);
     sim.inject(Trigger::nth(Mnemonic::Xy, 2), Injection::ButtonPress(EventPlacement::BeforeReply));
     instrument.head_position().unwrap();
-    assert!(!instrument.events().button_pressed);
+    assert!(!instrument.events().button_pressed());
     instrument.head_position().unwrap();
-    assert!(instrument.events().button_pressed);
+    assert!(instrument.events().button_pressed());
     // An event with no effect: token 5 behind the reply, drained before the next command.
     sim.inject(
         Trigger::next(Mnemonic::Xy),
         Injection::Event { reply_id: 0xFF, token: 5, placement: EventPlacement::AfterReply },
     );
     instrument.head_position().unwrap();
-    assert!(!instrument.events().lamp_off);
+    assert!(!instrument.events().lamp_off());
     instrument.set_led(LedState::Ready).unwrap();
-    assert!(instrument.events().lamp_off);
+    assert!(instrument.events().lamp_off());
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn a_press_inside_a_row_scan_does_not_stop_it() {
     let mut instrument = gripped(&sim);
     sim.inject(Trigger::next(Mnemonic::Ms), Injection::ButtonPress(EventPlacement::InsideStream));
     assert_eq!(instrument.scan_moving(row(600)).unwrap().len(), 62);
-    assert!(instrument.events().button_pressed);
+    assert!(instrument.events().button_pressed());
 }
 
 #[test]
@@ -260,13 +260,13 @@ fn a_hold_while_a_command_is_pending() {
     let error = instrument.head_position().unwrap_err();
     assert!(error.is_user_abort());
     assert_eq!(sim.now().checked_sub(before), Some(Duration::from_millis(50 + 4800)));
-    assert!(instrument.events().button_held);
+    assert!(instrument.events().button_held());
     let state = sim.state();
     assert_eq!((state.rollers, state.lamp_on, state.led), (Rollers::Open, false, LedState::Idle));
     assert_eq!((state.x.get(), state.y.get()), (0, 0));
     assert!(instrument.set_led(LedState::Ready).unwrap_err().is_user_abort());
     // Event 5 came behind the 0x14 reply and was drained before the next command.
-    assert!(instrument.events().lamp_off);
+    assert!(instrument.events().lamp_off());
     assert!(instrument.set_led(LedState::Ready).unwrap_err().is_user_abort());
     instrument.set_led(LedState::Ready).unwrap();
     assert!(!sim.state().answering_user_abort);
@@ -310,7 +310,7 @@ fn a_hold_at_the_end_of_a_stream_is_seen_before_the_next_command() {
         Err(Error::Refused(Refusal::PositionUnknown { .. }))
     ));
     assert_eq!(sim.state().frames_received, sent);
-    assert!(instrument.events().button_held);
+    assert!(instrument.events().button_held());
     // The 0x14 period lasts 2.9 s of virtual time.
     assert!(instrument.head_position().unwrap_err().is_user_abort());
     instrument.sleep(Duration::from_secs(3));
@@ -325,7 +325,7 @@ fn the_lamp_goes_off_by_itself() {
     instrument.scan_moving(row(300)).unwrap();
     assert!(!sim.state().lamp_on);
     instrument.head_position().unwrap();
-    assert!(instrument.events().lamp_off);
+    assert!(instrument.events().lamp_off());
 }
 
 #[test]
@@ -460,15 +460,15 @@ fn scheduled_happenings_reach_a_polling_host() {
     let mut instrument = gripped(&sim);
     sim.schedule(Duration::from_secs(1), Happening::ButtonPress);
     instrument.head_position().unwrap();
-    assert!(!instrument.events().button_pressed);
+    assert!(!instrument.events().button_pressed());
     instrument.sleep(Duration::from_secs(1));
     instrument.head_position().unwrap();
-    assert!(instrument.events().button_pressed);
+    assert!(instrument.events().button_pressed());
     // A hold with nothing pending: the sheet goes out, and commands get 0x14 for 2.9 s.
     sim.schedule(Duration::from_secs(3), Happening::ButtonHold(UserAbortPeriod::default()));
     instrument.sleep(Duration::from_secs(2));
     assert!(instrument.head_position().unwrap_err().is_user_abort());
-    assert!(instrument.events().button_held);
+    assert!(instrument.events().button_held());
     assert_eq!(sim.state().rollers, Rollers::Open);
     instrument.sleep(Duration::from_secs(3));
     instrument.head_position().unwrap();
@@ -477,7 +477,7 @@ fn scheduled_happenings_reach_a_polling_host() {
     sim.schedule(sim.now() + Duration::from_millis(500), Happening::LampOff);
     instrument.sleep(Duration::from_secs(1));
     instrument.head_position().unwrap();
-    assert!(instrument.events().lamp_off && !sim.state().lamp_on);
+    assert!(instrument.events().lamp_off() && !sim.state().lamp_on);
 }
 
 #[test]

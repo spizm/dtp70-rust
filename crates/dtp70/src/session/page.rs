@@ -92,11 +92,11 @@ pub(crate) fn grip_sheet<T: Transport, C: Clock>(
     }
     info!("dtp70: grip the sheet");
     let events = instrument.events_mut();
-    events.button_pressed = false;
-    events.button_held = false;
+    events.clear_button_press();
+    events.clear_button_hold();
     let result = instrument.grip_sheet();
     // From here a press aborts the page.
-    instrument.events_mut().button_pressed = false;
+    instrument.events_mut().clear_button_press();
     result.map_err(GripFailure::GripSent)
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn start_page<T: Transport, C: Clock>(
     trigger: TriggerMode,
 ) -> Result<(), Error> {
     let frames_sent_at_start = instrument.link().frames_sent();
-    instrument.events_mut().user_abort_status = false;
+    instrument.events_mut().clear_user_abort_status();
     set_led(instrument, options, LedState::Ready)?;
     wait_for_trigger(instrument, options, operator, trigger)?;
     match grip_sheet(instrument) {
@@ -292,11 +292,11 @@ pub(crate) fn check_abort<T: Transport, C: Clock>(
     instrument: &Instrument<T, C>,
     operator: &mut impl Operator,
 ) -> Result<(), AbortSource> {
-    if instrument.events().button_held {
+    if instrument.events().button_held() {
         debug!("dtp70: button held (event 4): cancelling the page");
         return Err(AbortSource::ButtonHold);
     }
-    if instrument.events().button_pressed {
+    if instrument.events().button_pressed() {
         debug!("dtp70: button pressed (event 3): aborting the page");
         return Err(AbortSource::ButtonPress);
     }
@@ -315,6 +315,7 @@ mod tests {
     use crate::mechanism::SheetAtStart;
     use crate::operator::Armed;
     use crate::protocol::command::Mnemonic;
+    use crate::protocol::event::Event;
     use crate::protocol::status::InstrumentStatus;
     use crate::session::testing::{
         ScriptedOperator, TestInstrument, hold_reply, light_lamp, ok_after_event, start, statuses,
@@ -362,11 +363,11 @@ mod tests {
         cool(&script);
         script.ok(&[]);
         // A press and a hold recorded before the grip are forgotten.
-        instrument.events_mut().button_pressed = true;
+        instrument.events_mut().record(Event::ButtonPressed);
         grip_sheet(&mut instrument).unwrap();
         assert_eq!(script.sent(), ["MT", "GP"]);
         assert!(instrument.mechanism().sheet().is_held());
-        assert!(!instrument.events().button_pressed);
+        assert!(!instrument.events().button_pressed());
     }
 
     #[test]
@@ -418,12 +419,12 @@ mod tests {
         cool(&script);
         ok_after_event(&script, 3, &[]);
         grip_sheet(&mut instrument).unwrap();
-        assert!(!instrument.events().button_pressed);
+        assert!(!instrument.events().button_pressed());
         cool(&script);
         hold_reply(&script);
         let failure = grip_sheet(&mut instrument).unwrap_err();
         assert!(failure.grip_sent());
-        assert!(instrument.events().button_held);
+        assert!(instrument.events().button_held());
     }
 
     #[test]
@@ -698,7 +699,7 @@ mod tests {
         // test_dtp70.c, (e): no red LED, lamp off and eject at once.
         let options = Options::default();
         let (script, mut instrument) = page(&options);
-        instrument.events_mut().button_pressed = true;
+        instrument.events_mut().record(Event::ButtonPressed);
         let error: Error =
             check_abort(&instrument, &mut ScriptedOperator::default()).unwrap_err().into();
         let sent = script.sent().len();
@@ -739,14 +740,14 @@ mod tests {
         // sheet-reading.md 16.1: button hold, then button press, then the operator.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let mut operator = ScriptedOperator::measuring(Measuring::Abort);
-        instrument.events_mut().button_held = true;
-        instrument.events_mut().button_pressed = true;
+        instrument.events_mut().record(Event::ButtonHeld);
+        instrument.events_mut().record(Event::ButtonPressed);
         assert_eq!(check_abort(&instrument, &mut operator), Err(AbortSource::ButtonHold));
-        instrument.events_mut().button_held = false;
+        instrument.events_mut().clear_button_hold();
         assert_eq!(check_abort(&instrument, &mut operator), Err(AbortSource::ButtonPress));
         // The operator is not asked while a button event decides.
         assert_eq!(operator.measuring_calls, 0);
-        instrument.events_mut().button_pressed = false;
+        instrument.events_mut().clear_button_press();
         assert_eq!(check_abort(&instrument, &mut operator), Err(AbortSource::Operator));
         assert_eq!(check_abort(&instrument, &mut operator), Ok(()));
         assert_eq!(operator.measuring_calls, 2);

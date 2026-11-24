@@ -48,32 +48,43 @@ pub const MAX_STREAM_BYTES: usize = 800_000;
 /// Hex bytes shown in a log line before it is cut.
 const HEX_LOG_BYTES: usize = 64;
 
-/// The events the link has recorded since the flags were last cleared. The layers above
-/// clear them when they have acted on them.
+/// The events the link has recorded since each was last cleared. The layers above clear
+/// each once they have acted on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "four independent facts, each cleared on its own"
 )]
 pub struct EventLog {
-    /// Event 3: the button was pressed.
-    pub button_pressed: bool,
-    /// Event 4: the button was held.
-    pub button_held: bool,
-    /// Event 5: the lamp went off.
-    pub lamp_off: bool,
-    /// A reply or stream frame had status 0x14 ("aborted by user").
-    pub user_abort_status: bool,
+    button_pressed: bool,
+    button_held: bool,
+    lamp_off: bool,
+    user_abort_status: bool,
 }
 
 impl EventLog {
-    /// Records an event.
-    pub const fn record(&mut self, event: Event) {
-        match event {
-            Event::ButtonPressed => self.button_pressed = true,
-            Event::ButtonHeld => self.button_held = true,
-            Event::LampOff => self.lamp_off = true,
-        }
+    /// Event 3: the button was pressed.
+    #[must_use]
+    pub const fn button_pressed(&self) -> bool {
+        self.button_pressed
+    }
+
+    /// Event 4: the button was held.
+    #[must_use]
+    pub const fn button_held(&self) -> bool {
+        self.button_held
+    }
+
+    /// Event 5: the lamp went off.
+    #[must_use]
+    pub const fn lamp_off(&self) -> bool {
+        self.lamp_off
+    }
+
+    /// A reply or stream frame had status 0x14 ("aborted by user").
+    #[must_use]
+    pub const fn user_abort_status(&self) -> bool {
+        self.user_abort_status
     }
 
     /// Whether a button hold or a status 0x14 has been seen and not yet waited out: the
@@ -81,6 +92,45 @@ impl EventLog {
     #[must_use]
     pub const fn release_wait_pending(&self) -> bool {
         self.button_held || self.user_abort_status
+    }
+
+    /// Records an event.
+    pub(crate) const fn record(&mut self, event: Event) {
+        match event {
+            Event::ButtonPressed => self.button_pressed = true,
+            Event::ButtonHeld => self.button_held = true,
+            Event::LampOff => self.lamp_off = true,
+        }
+    }
+
+    /// Records a status 0x14.
+    pub(crate) const fn note_user_abort_status(&mut self) {
+        self.user_abort_status = true;
+    }
+
+    /// Clears the button press, once acted on.
+    pub(crate) const fn clear_button_press(&mut self) {
+        self.button_pressed = false;
+    }
+
+    /// Clears the button hold, once waited out.
+    pub(crate) const fn clear_button_hold(&mut self) {
+        self.button_held = false;
+    }
+
+    /// Clears the status 0x14, once waited out.
+    pub(crate) const fn clear_user_abort_status(&mut self) {
+        self.user_abort_status = false;
+    }
+
+    /// Clears everything: a session start.
+    pub(crate) const fn clear(&mut self) {
+        *self = Self {
+            button_pressed: false,
+            button_held: false,
+            lamp_off: false,
+            user_abort_status: false,
+        };
     }
 }
 
@@ -391,7 +441,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
             Incoming::Event(None) | Incoming::Other => None,
             Incoming::Reply => {
                 if frame.status == InstrumentStatus::UserAbort.code() {
-                    self.events.user_abort_status = true;
+                    self.events.note_user_abort_status();
                 }
                 debug!(
                     "dtp70: reply status {:#04x}, {} bytes [{}]",
@@ -599,7 +649,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                     frame.status
                 );
                 if frame.status == InstrumentStatus::UserAbort.code() {
-                    self.link.events.user_abort_status = true;
+                    self.link.events.note_user_abort_status();
                 }
                 return Ok(StreamReply { events, end: StreamEnd::Failed { status: frame.status } });
             }
@@ -699,13 +749,13 @@ mod tests {
         assert_eq!(answer.events, [Event::ButtonPressed, Event::ButtonHeld]);
         assert_eq!(answer.status, 0x14);
         let events = *link.events();
-        assert!(events.button_pressed && events.button_held && events.user_abort_status);
-        assert!(!events.lamp_off);
+        assert!(events.button_pressed() && events.button_held() && events.user_abort_status());
+        assert!(!events.lamp_off());
         assert!(events.release_wait_pending());
         // An instrument error status leaves the session alive.
         assert!(!link.is_dead());
-        link.events_mut().button_held = false;
-        link.events_mut().user_abort_status = false;
+        link.events_mut().clear_button_hold();
+        link.events_mut().clear_user_abort_status();
         assert!(!link.events().release_wait_pending());
     }
 
@@ -733,7 +783,7 @@ mod tests {
         bytes.extend(event(0xFF, 5));
         script.packet(&bytes);
         exchange(&mut link, xy()).unwrap();
-        assert!(!link.events().button_held);
+        assert!(!link.events().button_held());
         let unread = script.unread();
         let prepared = link.prepare().unwrap();
         assert_eq!(
@@ -747,7 +797,7 @@ mod tests {
         drop(prepared);
         // The drain reads nothing from the device, and the session goes on.
         assert_eq!(script.unread(), unread);
-        assert!(link.events().button_held && link.events().lamp_off);
+        assert!(link.events().button_held() && link.events().lamp_off());
         assert!(!link.is_dead());
         script.ok(&[0, 0, 0, 0]);
         assert_eq!(exchange(&mut link, xy()).unwrap().payload, [0, 0, 0, 0]);
@@ -946,7 +996,7 @@ mod tests {
         let mut link = script.link();
         script.bytes(&stream_bytes(&[event(0x06, 1), record(1), frame(0x06, 0x14, &[])]));
         assert_eq!(stream(&mut link, cs(2)).unwrap().end, StreamEnd::Failed { status: 0x14 });
-        assert!(link.events().user_abort_status);
+        assert!(link.events().user_abort_status());
         assert!(!link.is_dead());
         // Before the start token too.
         script.bytes(&frame(0x06, 0x04, &[]));

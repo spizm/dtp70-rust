@@ -238,7 +238,7 @@ fn a_stationary_scan_on_the_plaque() {
     let dark = instrument.scan_stationary(ReadingCount::new(3).unwrap()).unwrap();
     assert_eq!((word(&dark[1], 0), word(&dark[1], 15)), (150, 150));
     assert_eq!(word(&dark[1], 16), 490);
-    assert!(instrument.events().lamp_off);
+    assert!(instrument.events().lamp_off());
     assert!(!sim.state().lamp_on);
     // The dark reference with the lamp on reads 0.8 % against the plaque's 84.05 % at
     // 540 nm.

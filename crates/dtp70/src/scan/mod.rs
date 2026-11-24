@@ -119,7 +119,7 @@ pub(crate) fn read_page<T: Transport, C: Clock>(
     let mut info = ReadInfo::new(request.chart);
     instrument.allow_reverse_moves(true);
     // A button press or hold since GP is kept, so it aborts at the next check.
-    instrument.events_mut().user_abort_status = false;
+    instrument.events_mut().clear_user_abort_status();
     let mut calibration = PageCalibration::start(instrument, request.constants, request.options);
 
     let result = Page {
