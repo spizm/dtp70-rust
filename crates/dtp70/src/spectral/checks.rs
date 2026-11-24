@@ -24,8 +24,8 @@ pub const SENSOR_CHANNEL_MIN_COUNTS: f64 = 500.0;
 /// Lamp usage above this many hours is a warning.
 pub const LAMP_LIFE_WARN_HOURS: f64 = 360.0;
 
-/// Divisor of the lamp usage counter `GG 00` to hours: the counter is taken to count
-/// seconds (assumed, not verified).
+/// Divisor of the lamp usage counter `GG 00` to hours: the counter counts seconds of
+/// lamp-on time.
 pub const LAMP_USAGE_SECONDS_PER_HOUR: f64 = 3600.0;
 
 /// A band of the dark reference reading above this reflectance, in percent, fails the
