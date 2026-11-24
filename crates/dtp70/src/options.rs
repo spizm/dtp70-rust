@@ -132,29 +132,58 @@ impl Tolerance {
             .find(|tolerance| tolerance.name() == name)
             .ok_or_else(|| OptionError::UnknownTolerance { name: name.to_owned() })
     }
-
-    fn index(self) -> usize {
-        Self::ALL.iter().position(|&tolerance| tolerance == self).unwrap_or_default()
-    }
 }
 
-/// The ten chart navigation tolerances. Each value lies in its tolerance's range.
+/// The ten chart navigation tolerances, each in its tolerance's range: read through the
+/// typed accessors, or by [`Tolerance`] (for a command line or a settings file).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tolerances {
-    values: [f64; 10],
+    bar_offset: Millimetres,
+    patch_offset: Millimetres,
+    bar_location: Millimetres,
+    patch_location: Millimetres,
+    patch_exclusion: Millimetres,
+    min_reads: u32,
+    expected_reads: f64,
+    head_slowdown: Millimetres,
+    recal_time_s: f64,
+    init_recal_time_s: f64,
 }
 
 impl Default for Tolerances {
     fn default() -> Self {
-        Self { values: Tolerance::ALL.map(Tolerance::default_value) }
+        let mm = |tolerance: Tolerance| Millimetres(tolerance.default_value());
+        Self {
+            bar_offset: mm(Tolerance::BarOffset),
+            patch_offset: mm(Tolerance::PatchOffset),
+            bar_location: mm(Tolerance::BarLocation),
+            patch_location: mm(Tolerance::PatchLocation),
+            patch_exclusion: mm(Tolerance::PatchExclusion),
+            min_reads: 1,
+            expected_reads: Tolerance::ExpectedReads.default_value(),
+            head_slowdown: mm(Tolerance::HeadSlowdown),
+            recal_time_s: Tolerance::RecalTime.default_value(),
+            init_recal_time_s: Tolerance::InitRecalTime.default_value(),
+        }
     }
 }
 
 impl Tolerances {
-    /// One tolerance's value.
+    /// One tolerance's value, in its unit.
     #[must_use]
     pub fn get(&self, tolerance: Tolerance) -> f64 {
-        self.values.get(tolerance.index()).copied().unwrap_or_else(|| tolerance.default_value())
+        match tolerance {
+            Tolerance::BarOffset => self.bar_offset.get(),
+            Tolerance::PatchOffset => self.patch_offset.get(),
+            Tolerance::BarLocation => self.bar_location.get(),
+            Tolerance::PatchLocation => self.patch_location.get(),
+            Tolerance::PatchExclusion => self.patch_exclusion.get(),
+            Tolerance::MinReads => f64::from(self.min_reads),
+            Tolerance::ExpectedReads => self.expected_reads,
+            Tolerance::HeadSlowdown => self.head_slowdown.get(),
+            Tolerance::RecalTime => self.recal_time_s,
+            Tolerance::InitRecalTime => self.init_recal_time_s,
+        }
     }
 
     /// Sets one tolerance.
@@ -177,8 +206,25 @@ impl Tolerances {
         if spec.whole_number && value.fract() != 0.0 {
             return Err(OptionError::ToleranceNotWhole { name: spec.name, value });
         }
-        if let Some(slot) = self.values.get_mut(tolerance.index()) {
-            *slot = value;
+        match tolerance {
+            Tolerance::BarOffset => self.bar_offset = Millimetres(value),
+            Tolerance::PatchOffset => self.patch_offset = Millimetres(value),
+            Tolerance::BarLocation => self.bar_location = Millimetres(value),
+            Tolerance::PatchLocation => self.patch_location = Millimetres(value),
+            Tolerance::PatchExclusion => self.patch_exclusion = Millimetres(value),
+            Tolerance::MinReads => {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a whole number in 1..=50, checked above"
+                )]
+                let reads = value as u32;
+                self.min_reads = reads;
+            }
+            Tolerance::ExpectedReads => self.expected_reads = value,
+            Tolerance::HeadSlowdown => self.head_slowdown = Millimetres(value),
+            Tolerance::RecalTime => self.recal_time_s = value,
+            Tolerance::InitRecalTime => self.init_recal_time_s = value,
         }
         Ok(())
     }
@@ -194,57 +240,62 @@ impl Tolerances {
 
     /// `PatchOffset`: half the outer-edge scan window.
     #[must_use]
-    pub fn patch_offset(&self) -> Millimetres {
-        Millimetres(self.get(Tolerance::PatchOffset))
+    pub const fn patch_offset(&self) -> Millimetres {
+        self.patch_offset
     }
 
     /// `PatchLocation`: half the top-edge scan window.
     #[must_use]
-    pub fn patch_location(&self) -> Millimetres {
-        Millimetres(self.get(Tolerance::PatchLocation))
+    pub const fn patch_location(&self) -> Millimetres {
+        self.patch_location
     }
 
     /// `PatchExclusion`: a head-speed margin.
     #[must_use]
-    pub fn patch_exclusion(&self) -> Millimetres {
-        Millimetres(self.get(Tolerance::PatchExclusion))
+    pub const fn patch_exclusion(&self) -> Millimetres {
+        self.patch_exclusion
     }
 
     /// `HeadSlowdown`: a head-speed margin.
     #[must_use]
-    pub fn head_slowdown(&self) -> Millimetres {
-        Millimetres(self.get(Tolerance::HeadSlowdown))
+    pub const fn head_slowdown(&self) -> Millimetres {
+        self.head_slowdown
     }
 
     /// `MinReads`: the fewest readings a real patch may be averaged from.
     #[must_use]
-    pub fn min_reads(&self) -> u32 {
-        // A whole number in 1..=50 by construction.
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a whole number in 1..=50"
-        )]
-        let reads = self.get(Tolerance::MinReads) as u32;
-        reads
+    pub const fn min_reads(&self) -> u32 {
+        self.min_reads
     }
 
     /// `ExpectedReads`: the least readings per patch window.
     #[must_use]
-    pub fn expected_reads(&self) -> f64 {
-        self.get(Tolerance::ExpectedReads)
+    pub const fn expected_reads(&self) -> f64 {
+        self.expected_reads
     }
 
-    /// `RecalTime`: the longest interval between mid-page recalibrations.
+    /// `RecalTime`: the longest interval between mid-page recalibrations, s.
+    #[must_use]
+    pub const fn recal_time_s(&self) -> f64 {
+        self.recal_time_s
+    }
+
+    /// `InitRecalTime`: the first recalibration interval, s.
+    #[must_use]
+    pub const fn init_recal_time_s(&self) -> f64 {
+        self.init_recal_time_s
+    }
+
+    /// `RecalTime` as a duration.
     #[must_use]
     pub fn recal_time(&self) -> Duration {
-        Duration::from_secs_f64(self.get(Tolerance::RecalTime))
+        Duration::from_secs_f64(self.recal_time_s)
     }
 
-    /// `InitRecalTime`: the first recalibration interval.
+    /// `InitRecalTime` as a duration.
     #[must_use]
     pub fn init_recal_time(&self) -> Duration {
-        Duration::from_secs_f64(self.get(Tolerance::InitRecalTime))
+        Duration::from_secs_f64(self.init_recal_time_s)
     }
 }
 
@@ -385,6 +436,15 @@ mod tests {
         assert_eq!(tolerances.min_reads(), 3);
         tolerances.set(Tolerance::RecalTime, 600.0).unwrap();
         assert_eq!(tolerances.recal_time(), Duration::from_secs(600));
+        // Every tolerance reads back by name what was set by name.
+        for tolerance in Tolerance::ALL {
+            let (_, maximum) = tolerance.range();
+            tolerances.set_by_name(tolerance.name(), maximum).unwrap();
+            assert_eq!(tolerances.get(tolerance), maximum, "{}", tolerance.name());
+        }
+        assert_eq!(tolerances.patch_offset(), Millimetres(10.0));
+        assert_eq!(tolerances.min_reads(), 50);
+        assert_eq!(tolerances.init_recal_time_s(), 600.0);
 
         let mut options = Options::default();
         assert!(options.set_max_head_speed(49).is_err());
