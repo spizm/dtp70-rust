@@ -41,6 +41,7 @@ pub struct Instrument<T, C> {
     link: Link<T, C>,
     mechanism: Mechanism,
     led: Option<LedState>,
+    led_unsupported: bool,
 }
 
 impl<T, C> fmt::Debug for Instrument<T, C> {
@@ -49,6 +50,7 @@ impl<T, C> fmt::Debug for Instrument<T, C> {
             .field("link", &self.link)
             .field("mechanism", &self.mechanism)
             .field("led", &self.led)
+            .field("led_unsupported", &self.led_unsupported)
             .finish()
     }
 }
@@ -90,7 +92,12 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     /// A new session over `transport`, timed by `clock`. Nothing is known about the
     /// mechanism; the sheet is as `sheet` says. Sends nothing.
     pub fn new(transport: T, clock: C, sheet: SheetAtStart) -> Self {
-        Self { link: Link::new(transport, clock), mechanism: Mechanism::new(sheet), led: None }
+        Self {
+            link: Link::new(transport, clock),
+            mechanism: Mechanism::new(sheet),
+            led: None,
+            led_unsupported: false,
+        }
     }
 
     /// Ends the session and gives back the transport and the clock.
@@ -115,6 +122,27 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     #[must_use]
     pub const fn led(&self) -> Option<LedState> {
         self.led
+    }
+
+    /// Whether an `IS` was answered with an error other than 0x14 in this session, so the
+    /// LED is not used again until a new session.
+    #[must_use]
+    pub const fn led_unsupported(&self) -> bool {
+        self.led_unsupported
+    }
+
+    /// Records that the LED is not to be used for the rest of the session.
+    pub const fn mark_led_unsupported(&mut self) {
+        self.led_unsupported = true;
+    }
+
+    /// Records again what a button hold made the firmware do, in case a command sent
+    /// since the hold's event changed the record (a stream lights the lamp): no sheet
+    /// gripped, the lamp off, the LED not known. Sends nothing.
+    pub const fn record_hold_aftermath(&mut self) {
+        self.mechanism.assume_no_sheet();
+        self.mechanism.assume_lamp_off();
+        self.led = None;
     }
 
     /// The events recorded.
