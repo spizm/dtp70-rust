@@ -39,6 +39,20 @@ A change to anything in the first list is a decision for the owner, never a
 side effect of restructuring. If the C sources and the manual disagree, the
 C sources say what was run on the unit; note the disagreement in your report.
 
+X-Rite's own manuals for the instrument (the RCI command manual, the Target
+Design Guide, the Target Definition Reference and the operator manual) are a
+second source. They describe the vendor's host software, not the bytes on
+USB: RCI is spoken by that software, and the instrument never sees it. What
+they share with the wire is numbers and meanings: the status codes, the event
+tokens, the parameters of the fixed locations, gauges and versions, the date
+codes of the version strings, and the limits of a sheet and a chart. The
+driver takes names, messages and documentation from them. Where they give a
+different figure from one the unit was run with (the 3.2 mm spot against the
+3.4 mm aperture of the numerics, the 381 mm sheet against the 297 mm rule),
+the figure that was run stays until the owner decides, and the comment at the
+constant gives both. The manuals are X-Rite's property and are not in this
+repository.
+
 ## 2. Crates
 
 | Crate | Kind | Contents |
