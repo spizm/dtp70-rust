@@ -27,10 +27,15 @@ pub mod units;
 #[cfg(feature = "usb")]
 pub mod usb;
 
+#[cfg(test)]
+mod test_support;
+
 pub use error::{
     AbortSource, AlignmentError, CalibrationError, ChartError, Error, FatalError, MeasurementError,
     OptionError, ProtocolError, SheetError,
 };
+pub use instrument::Instrument;
+pub use link::Link;
 pub use mechanism::{Mechanism, Refusal, SheetAtStart};
 pub use operator::{Armed, Measuring, NoOperator, Operator};
 pub use options::{
