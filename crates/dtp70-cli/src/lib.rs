@@ -17,3 +17,4 @@ pub mod cgats;
 pub mod chart;
 pub mod colorimetry;
 pub mod files;
+pub mod output;
