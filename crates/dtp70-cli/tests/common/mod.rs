@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+pub(crate) mod flow;
+
 use dtp70_cli::output::Timestamp;
 
 /// A chart and the `.ti3` that Argyll's `chartread` wrote for it on the

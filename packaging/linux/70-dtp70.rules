@@ -1,0 +1,23 @@
+# udev rule: let the logged-in user open the X-Rite DTP70 (USB 0765:D070)
+# without root, for the dtp70 command (which opens USB devices through nusb).
+#
+#   sudo cp packaging/linux/70-dtp70.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+# then unplug the instrument and plug it in again.
+#
+# Modelled on the DTP70 entry that the ArgyllCMS patch adds to
+# usb/55-Argyll.rules (same vendor and product id, same COLORD_SENSOR_*
+# values, which Argyll's own rules file sets for GNOME Color Manager).
+# Argyll's file makes the device accessible to the group "colord"; this
+# file uses the "uaccess" tag instead, which gives the user at the
+# local seat access through an ACL, and needs no group. A system that
+# already has Argyll's 55-Argyll.rules with the DTP70 entry needs no
+# second file; installing both does no harm. Hex ids are lower case.
+
+ACTION!="add", GOTO="dtp70_rules_end"
+SUBSYSTEM!="usb", GOTO="dtp70_rules_end"
+
+# DTP70
+ATTRS{idVendor}=="0765", ATTRS{idProduct}=="d070", ENV{COLORD_SENSOR_KIND}="dtp70", ENV{COLORD_SENSOR_CAPS}="printer", TAG+="uaccess"
+
+LABEL="dtp70_rules_end"

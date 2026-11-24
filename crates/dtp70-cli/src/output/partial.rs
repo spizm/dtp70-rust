@@ -19,7 +19,9 @@ use thiserror::Error;
 use super::{Measurement, OutputError, PatchReading, Provenance, spectral_field_names, ti3};
 use crate::cgats::{Cell, Document, ParseError};
 use crate::chart::Chart;
-use crate::colorimetry::{BAND_COUNT, CalibrationStandard, Spectrum, Xyz};
+use crate::colorimetry::{
+    BAND_COUNT, CalibrationStandard, SpectrumExt, Xyz, spectrum_from_percent,
+};
 
 /// The text of the partial file: the `.ti3` of the complete sheets of a
 /// measurement. Readings of a part-filled sheet are left out.
@@ -159,7 +161,8 @@ pub fn resume(
         let percent = spectrum_fields.iter().map(|&f| number(f)).collect::<Result<Vec<_>, _>>()?;
         let spectrum = <[f64; BAND_COUNT]>::try_from(percent)
             .ok()
-            .and_then(|percent| Spectrum::from_percent(percent).ok())
+            .map(spectrum_from_percent)
+            .filter(SpectrumExt::is_finite)
             .ok_or_else(|| PartialError::NotANumber {
                 id: id.clone(),
                 location: location.clone(),

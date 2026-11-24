@@ -1,0 +1,469 @@
+//! The command line: what `dtp70 --help` shows and what the arguments mean.
+//!
+//! [`Cli`] is only the parsed arguments; it touches no file and no
+//! instrument. [`DriverArgs::options`] and [`ReadArgs`] turn them into the
+//! driver's [`Options`] and the plan of a read, where the values the driver
+//! refuses become usage errors.
+
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use dtp70::usb::DeviceSelector;
+use dtp70::{Options, Tolerance, TriggerMode};
+
+use crate::colorimetry::CalibrationStandard;
+use crate::error::CliError;
+use crate::output::OutputFormat;
+
+/// What `--version` prints after the name.
+const LONG_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    "\nCopyright 2026, Michael Spiz.\n",
+    "Licence: GNU General Public License version 2 or later. There is NO WARRANTY.\n",
+    "Not yet run on a real DTP70: only against the simulated instrument."
+);
+
+/// What the long help ends with: examples, the exit status, the environment.
+const AFTER_LONG_HELP: &str = "\
+Examples:
+  dtp70 list                              see whether the instrument is attached
+  dtp70 info                              identity, calibration constants, settings
+  dtp70 read chart.ti2 chart.ti3          read a chart, one prompt per sheet
+  dtp70 read chart.ti2 chart.json         the same, as JSON
+  dtp70 read -v chart.ti2 chart.ti3       also show what the instrument is doing
+  dtp70 read --resume chart.ti2 chart.ti3 continue a read that stopped
+  dtp70 eject                             clear a sheet an earlier run left gripped
+
+Exit status:
+  0  done: the result is written, or the instrument was listed or described
+  1  any other failure (the terminal, an internal check)
+  2  bad command line, or an option value the driver refuses
+  3  the chart, the partial file or the output path cannot be used; the
+     instrument was not asked to do anything
+  4  no instrument could be opened or initialised (none attached, no
+     permission, not a DTP70), or `list` found none
+  5  an instrument or measurement error ended the read, and you gave up
+     after it
+  6  communication with the instrument failed: switch it off and on again
+  7  you gave up (q, Esc, Ctrl-C, or the instrument's button)
+  8  the chart is not complete (a sheet was skipped, or --sheet left
+     sheets out); the sheets read are in OUTPUT.partial
+  9  the chart was read but the result could not be written
+
+Environment:
+  ARGYLL_XCALSTD  XRDI, XRGA or GMDI: the calibration standard of a read,
+                  as in ArgyllCMS; --calstd overrides it
+
+Not yet run on a real DTP70: only against the simulated instrument.";
+
+/// `dtp70`: read printed charts on an X-Rite DTP70.
+#[derive(Debug, Parser)]
+#[command(
+    name = "dtp70",
+    version,
+    long_version = LONG_VERSION,
+    about = "Read printed charts on an X-Rite DTP70 chart-reading spectrophotometer",
+    long_about = "Read printed charts on an X-Rite DTP70 chart-reading spectrophotometer.\n\n\
+        `dtp70 read` reads a chart made with `printtarg -i 70`, sheet by sheet, and writes \
+        the spectrum and D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` \
+        writes (which `colprof` reads), or as JSON or CSV. It needs no ArgyllCMS. `info`, \
+        `list` and `eject` look at, and clear, the instrument.\n\n\
+        Only `--help` and `--version` are free of side effects: every other command \
+        opens the instrument.",
+    after_help = "Run `dtp70 <command> --help` for a command's options.",
+    after_long_help = AFTER_LONG_HELP,
+    propagate_version = true,
+    arg_required_else_help = true,
+    subcommand_required = true,
+    max_term_width = 100
+)]
+pub struct Cli {
+    /// More messages on standard error; repeat for more
+    ///
+    /// Once: a line per step of the instrument. Twice: every command and
+    /// reply. Three times: every USB packet.
+    #[arg(short, long, global = true, action = clap::ArgAction::Count)]
+    pub verbose: u8,
+
+    /// Only errors on standard error
+    #[arg(short, long, global = true, conflicts_with = "verbose")]
+    pub quiet: bool,
+
+    /// Run against the simulated instrument instead of USB
+    ///
+    /// The simulated instrument prints the chart it is asked to read, so a
+    /// read of any chart works. For demonstrations and tests.
+    #[cfg(feature = "simulate")]
+    #[arg(long, global = true, hide = true)]
+    pub simulate: bool,
+
+    /// What to do
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+impl Cli {
+    /// Whether the simulated instrument was asked for.
+    #[must_use]
+    pub fn simulate(&self) -> bool {
+        #[cfg(feature = "simulate")]
+        {
+            self.simulate
+        }
+        #[cfg(not(feature = "simulate"))]
+        {
+            false
+        }
+    }
+}
+
+/// The subcommands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Read a chart and write the result
+    ///
+    /// Reads the chart's sheets one after the other. For each sheet it asks
+    /// you to put the sheet in the feeder, printed side up and top edge
+    /// first, and to start it with the instrument's button or with Return;
+    /// Esc or `q` gives up. After each sheet the sheet is ejected, and a
+    /// sheet that looks like another page of the chart is reported.
+    ///
+    /// After an error, any key tries the sheet again (put it back in the
+    /// feeder first), `s` skips the sheet, Esc or `q` gives up.
+    /// A read that stops before the chart is complete keeps the sheets it
+    /// has in OUTPUT.partial; `--resume` reads the others. The chart and the
+    /// output path are checked before the instrument is opened.
+    Read(Box<ReadArgs>),
+    /// Print the instrument's identity, constants and settings
+    ///
+    /// Opens the instrument, starts a session as a read does (the identity
+    /// and calibration constants are read-only queries; the start-up eject
+    /// is the one command that moves the paper, and only a sheet left
+    /// gripped makes it do anything), prints what it found and the settings
+    /// the driver would read with, and closes the session.
+    Info(InfoArgs),
+    /// List the attached DTP70s without opening them
+    ///
+    /// Sends nothing: it only asks the operating system which USB devices
+    /// are attached. Exits with status 4 when there is none.
+    List(ListArgs),
+    /// Eject a sheet an earlier run left in the instrument
+    ///
+    /// Starts a session and ends it, and sends nothing else. Starting a
+    /// session sends, in this order: `MN`; `VI 01`, `VI 00` and `SN 00`;
+    /// `SF`; `FS`, `LC` and `LW` once for each of the 16 bands; `UR 00` and
+    /// `UR 01`; `GC` (the protected calibration blob, read in pieces); `MT`
+    /// and `GG 00`. These are read-only queries. Then `EP` (eject paper:
+    /// this is the command that moves the paper, and it does nothing with an
+    /// empty feeder), then the settings `HS 1000`, `LM 1` and `SR 100`, and
+    /// `IS 00` (the LED idle). Ending the session sends nothing more, as the
+    /// lamp was never lit, no sheet is held and the LED is idle already. The
+    /// head is never moved and nothing is scanned.
+    ///
+    /// With --no-led no `IS` is sent.
+    Eject(EjectArgs),
+}
+
+/// Which instrument, when several are attached.
+#[derive(Debug, Clone, Args, Default)]
+pub struct DeviceArgs {
+    /// Use the DTP70 with this serial number
+    #[arg(long, value_name = "SERIAL", conflicts_with_all = ["bus", "address"], help_heading = "Instrument")]
+    pub serial: Option<String>,
+
+    /// Use the DTP70 on this USB bus (as `dtp70 list` shows it); needs --address
+    #[arg(long, value_name = "BUS", requires = "address", help_heading = "Instrument")]
+    pub bus: Option<String>,
+
+    /// Use the DTP70 at this address on the bus; needs --bus
+    #[arg(long, value_name = "N", requires = "bus", help_heading = "Instrument")]
+    pub address: Option<u8>,
+}
+
+impl DeviceArgs {
+    /// Which instrument to open: the one with the serial number, the one at
+    /// the bus and address, or the only one attached.
+    #[must_use]
+    pub fn selector(&self) -> DeviceSelector {
+        match (&self.serial, &self.bus, self.address) {
+            (Some(serial), _, _) => DeviceSelector::Serial(serial.clone()),
+            (None, Some(bus_id), Some(address)) => {
+                DeviceSelector::Location { bus_id: bus_id.clone(), address }
+            }
+            _ => DeviceSelector::Only,
+        }
+    }
+}
+
+/// One `--tolerance NAME=VALUE`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToleranceSetting {
+    /// Which tolerance.
+    pub tolerance: Tolerance,
+    /// Its value, checked against the tolerance's range.
+    pub value: f64,
+}
+
+/// Parses `NAME=VALUE`, such as `PatchOffset=8`.
+fn parse_tolerance(text: &str) -> Result<ToleranceSetting, String> {
+    let names = Tolerance::ALL.map(Tolerance::name).join(", ");
+    let (name, value) = text
+        .split_once('=')
+        .ok_or_else(|| format!("expected NAME=VALUE, such as PatchOffset=8 (names: {names})"))?;
+    let tolerance = Tolerance::from_name(name)
+        .map_err(|_| format!("unknown tolerance '{name}' (names: {names})"))?;
+    let value: f64 = value.trim().parse().map_err(|_| format!("'{value}' is not a number"))?;
+    let mut scratch = dtp70::Tolerances::default();
+    scratch.set(tolerance, value).map_err(|error| error.to_string())?;
+    Ok(ToleranceSetting { tolerance, value })
+}
+
+/// The options that set the driver, for `read` and `info`.
+#[expect(
+    clippy::doc_markdown,
+    reason = "these doc comments are the help text, which names the vendor tolerances and files as they are written"
+)]
+#[derive(Debug, Clone, Args, Default)]
+pub struct DriverArgs {
+    /// Cap the row scan head speed, ticks per second (50 to 1000)
+    ///
+    /// The default is 659, the fastest row speed run on the instrument.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(50..=1000), help_heading = "Driver")]
+    pub max_head_speed: Option<u16>,
+
+    /// Readings per patch the head speed allows for (tolerance ExpectedReads, 1 to 50)
+    #[arg(long, value_name = "N", help_heading = "Driver")]
+    pub expected_reads: Option<f64>,
+
+    /// Fewest readings a patch may be averaged from (tolerance MinReads, 1 to 50)
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=50), help_heading = "Driver")]
+    pub min_reads: Option<u32>,
+
+    /// Set one of the vendor's navigation tolerances; may be repeated
+    ///
+    /// Names: BarOffset, PatchOffset, BarLocation, PatchLocation,
+    /// PatchExclusion, MinReads, ExpectedReads, HeadSlowdown, RecalTime,
+    /// InitRecalTime. Each has a range the driver enforces.
+    #[arg(long, value_name = "NAME=VALUE", value_parser = parse_tolerance, help_heading = "Driver")]
+    pub tolerance: Vec<ToleranceSetting>,
+
+    /// Do not scan a row again when a patch got no readings
+    #[arg(long, help_heading = "Driver")]
+    pub no_rescan: bool,
+
+    /// Never set the instrument's LED (the button still works)
+    #[arg(long, help_heading = "Driver")]
+    pub no_led: bool,
+
+    /// No eject at start-up: assume no sheet is in the instrument
+    ///
+    /// Use it only with the feeder empty: a sheet an earlier run left
+    /// gripped would get the first sheet's grip on top of it, which has
+    /// never been tried on the instrument.
+    #[arg(long, help_heading = "Driver")]
+    pub no_init_eject: bool,
+}
+
+impl ReadArgs {
+    /// The names of the tolerances given with `--tolerance`, in order.
+    #[must_use]
+    pub fn tolerance_names(&self) -> Vec<&'static str> {
+        self.driver.tolerance.iter().map(|setting| setting.tolerance.name()).collect()
+    }
+}
+
+impl DriverArgs {
+    /// The driver's options for these arguments and a trigger mode.
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Usage`] naming the option, for a value the driver refuses.
+    pub fn options(&self, trigger: TriggerMode) -> Result<Options, CliError> {
+        let usage =
+            |option: &str, error: dtp70::OptionError| CliError::Usage(format!("{option}: {error}"));
+        let mut options = Options { trigger, ..Options::default() };
+        if let Some(speed) = self.max_head_speed {
+            options.set_max_head_speed(speed).map_err(|error| usage("--max-head-speed", error))?;
+        }
+        if let Some(reads) = self.expected_reads {
+            options
+                .tolerances
+                .set(Tolerance::ExpectedReads, reads)
+                .map_err(|error| usage("--expected-reads", error))?;
+        }
+        if let Some(reads) = self.min_reads {
+            options
+                .tolerances
+                .set(Tolerance::MinReads, f64::from(reads))
+                .map_err(|error| usage("--min-reads", error))?;
+        }
+        for setting in &self.tolerance {
+            options
+                .tolerances
+                .set(setting.tolerance, setting.value)
+                .map_err(|error| usage("--tolerance", error))?;
+        }
+        options.use_led = !self.no_led;
+        options.rescan_rows = !self.no_rescan;
+        options.eject_at_init = !self.no_init_eject;
+        Ok(options)
+    }
+}
+
+/// The formats of a result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum FormatArg {
+    /// The CGATS file `chartread` writes, which `colprof` reads.
+    #[value(name = "ti3")]
+    Ti3,
+    /// One JSON document.
+    #[value(name = "json")]
+    Json,
+    /// One CSV table.
+    #[value(name = "csv")]
+    Csv,
+}
+
+impl From<FormatArg> for OutputFormat {
+    fn from(format: FormatArg) -> Self {
+        match format {
+            FormatArg::Ti3 => Self::Ti3,
+            FormatArg::Json => Self::Json,
+            FormatArg::Csv => Self::Csv,
+        }
+    }
+}
+
+/// The calibration standards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StandardArg {
+    /// The instrument's own, unconverted.
+    #[value(name = "XRDI")]
+    Xrdi,
+    /// The current X-Rite standard.
+    #[value(name = "XRGA")]
+    Xrga,
+    /// The Gretag-Macbeth standard.
+    #[value(name = "GMDI")]
+    Gmdi,
+}
+
+impl From<StandardArg> for CalibrationStandard {
+    fn from(standard: StandardArg) -> Self {
+        match standard {
+            StandardArg::Xrdi => Self::Xrdi,
+            StandardArg::Xrga => Self::Xrga,
+            StandardArg::Gmdi => Self::Gmdi,
+        }
+    }
+}
+
+/// `dtp70 read`.
+#[expect(
+    clippy::doc_markdown,
+    reason = "these doc comments are the help text, which names the vendor tolerances and files as they are written"
+)]
+#[derive(Debug, Clone, Args)]
+pub struct ReadArgs {
+    /// The chart: the .ti2 `printtarg -i 70` made
+    #[arg(value_name = "CHART.ti2")]
+    pub chart: PathBuf,
+
+    /// Where to write the result
+    ///
+    /// Written only when every sheet is in hand, to OUTPUT.tmp first and then
+    /// renamed, so it is never half a file. A read that stops early writes
+    /// the sheets it has to OUTPUT.partial (always a .ti3).
+    #[arg(value_name = "OUTPUT")]
+    pub output: PathBuf,
+
+    /// The format of OUTPUT: ti3, json or csv
+    ///
+    /// By default from the extension of OUTPUT (.ti3, .json, .csv), else ti3.
+    /// The .ti3 is what ArgyllCMS's `chartread` writes. JSON and CSV hold the
+    /// same values (spectra and XYZ in percent) without rounding; the README
+    /// lists their fields.
+    #[arg(long, value_name = "FORMAT", value_enum, help_heading = "Output")]
+    pub format: Option<FormatArg>,
+
+    /// Calibration standard of the spectra and XYZ written
+    ///
+    /// XRDI is the instrument's own, unconverted, as in Argyll. XRGA and
+    /// GMDI convert from it. Default: the environment variable
+    /// ARGYLL_XCALSTD (exactly XRDI, XRGA or GMDI) if set, else XRDI.
+    #[arg(long, value_name = "STANDARD", value_enum, ignore_case = true, help_heading = "Output")]
+    pub calstd: Option<StandardArg>,
+
+    /// Start at sheet N; the sheets before it are not read
+    ///
+    /// The sheets from N on are read even if the partial file holds them. A
+    /// read that leaves sheets out writes OUTPUT.partial, not OUTPUT.
+    #[arg(short, long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..), help_heading = "Sheets")]
+    pub sheet: Option<u32>,
+
+    /// Continue a read that stopped: take the sheets in OUTPUT.partial
+    ///
+    /// The partial file must be of this chart and hold the same calibration
+    /// standard. When every sheet is in hand OUTPUT is written and the
+    /// partial file removed.
+    #[arg(short, long, help_heading = "Sheets")]
+    pub resume: bool,
+
+    /// How the driver is set.
+    #[command(flatten)]
+    pub driver: DriverArgs,
+
+    /// Which instrument.
+    #[command(flatten)]
+    pub device: DeviceArgs,
+}
+
+/// `dtp70 info`.
+#[derive(Debug, Clone, Args)]
+pub struct InfoArgs {
+    /// Print JSON instead of text
+    #[arg(long)]
+    pub json: bool,
+
+    /// How the driver is set.
+    #[command(flatten)]
+    pub driver: DriverArgs,
+
+    /// Which instrument.
+    #[command(flatten)]
+    pub device: DeviceArgs,
+}
+
+/// `dtp70 list`.
+#[derive(Debug, Clone, Args)]
+pub struct ListArgs {
+    /// Print JSON instead of text
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `dtp70 eject`.
+#[derive(Debug, Clone, Args)]
+pub struct EjectArgs {
+    /// Never set the instrument's LED
+    #[arg(long)]
+    pub no_led: bool,
+
+    /// Which instrument.
+    #[command(flatten)]
+    pub device: DeviceArgs,
+}
+
+/// The format of an output file: the one asked for, else the one its
+/// extension names, else `.ti3`.
+#[must_use]
+pub fn output_format(requested: Option<FormatArg>, output: &Path) -> OutputFormat {
+    if let Some(format) = requested {
+        return format.into();
+    }
+    output
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(|extension| extension.parse().ok())
+        .unwrap_or_default()
+}

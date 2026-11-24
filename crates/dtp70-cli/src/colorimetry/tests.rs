@@ -27,7 +27,7 @@ fn reference_percent(which: usize) -> [f64; BAND_COUNT] {
 }
 
 fn spectrum(which: usize) -> Spectrum {
-    Spectrum::from_percent(reference_percent(which)).unwrap()
+    spectrum_from_percent(reference_percent(which))
 }
 
 const REFERENCE_XYZ: [[f64; 3]; 3] = [
@@ -48,7 +48,7 @@ fn xyz_matches_argyll_xsp2cie() {
 
 #[test]
 fn perfect_diffuser_is_d50_white() {
-    let xyz = Spectrum::from_fractions([1.0; BAND_COUNT]).unwrap().to_xyz();
+    let xyz = Spectrum::new([1.0; BAND_COUNT]).to_xyz();
     assert!((xyz.y - 100.0).abs() < 1.0e-9, "Y {}", xyz.y);
     // D50 white from the ICC specification, percent.
     assert!((xyz.x - 96.42).abs() < 0.5, "X {}", xyz.x);
@@ -57,23 +57,24 @@ fn perfect_diffuser_is_d50_white() {
 
 #[test]
 fn flat_spectrum_scales_y() {
-    let xyz = Spectrum::from_fractions([0.8; BAND_COUNT]).unwrap().to_xyz();
+    let xyz = Spectrum::new([0.8; BAND_COUNT]).to_xyz();
     assert!((xyz.y - 80.0).abs() < 1.0e-9);
 }
 
 #[test]
 fn clamping_sets_negative_components_to_zero() {
     let fractions = std::array::from_fn(|i| if i < 6 { -0.5 } else { 0.01 });
-    let s = Spectrum::from_fractions(fractions).unwrap();
+    let s = Spectrum::new(fractions);
     assert!(s.to_xyz_unclamped().z < 0.0);
     assert_eq!(s.to_xyz().z, 0.0);
 }
 
 #[test]
-fn non_finite_spectra_are_refused() {
+fn non_finite_spectra_are_detected() {
     let mut values = [0.5; BAND_COUNT];
+    assert!(Spectrum::new(values).is_finite());
     values[3] = f64::NAN;
-    assert_eq!(Spectrum::from_fractions(values), Err(NotFiniteSpectrum { wavelength_nm: 460.0 }));
+    assert!(!Spectrum::new(values).is_finite());
 }
 
 #[test]

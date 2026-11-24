@@ -57,7 +57,7 @@ use serde::ser::{SerializeMap, Serializer};
 
 use super::{Measurement, OutputError, Provenance};
 use crate::chart::Chart;
-use crate::colorimetry::{BAND_COUNT, band_wavelengths_nm};
+use crate::colorimetry::{BAND_COUNT, SpectrumExt, band_wavelengths_nm};
 
 /// Value of `schema`.
 pub const SCHEMA: &str = "dtp70-measurement";
