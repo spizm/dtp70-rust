@@ -112,6 +112,9 @@ fn a_dim_lamp_fails_after_the_health_queries() {
     assert_eq!(script.sent(), wire_all(&FULL_CALIBRATION_SEQUENCE[..19]));
     let info = page.info();
     assert_eq!(info.health.clone().unwrap().verdict, Err(CalibrationError::LampDim));
+    // dtp70_calibration.c: the warning is counted before the failure is returned (a
+    // brightness failure is a brightness warning too).
+    assert_eq!((info.warnings, info.last_warning), (1, Some(HealthWarning::LampDim)));
     assert_eq!(info.full_calibrations, 0);
     assert_eq!(info.warmup_readings, None);
 }
@@ -128,6 +131,20 @@ fn a_low_channel_fails_the_health_check() {
         page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::SensorChannelLow));
     assert_eq!(script.sent().len(), 19);
+    assert_eq!((page.info().warnings, page.info().last_warning), (0, None));
+    // With the lamp past its rated life as well, the life warning is recorded.
+    let (script, mut instrument) = start();
+    let mut worn = super::page(&mut instrument, &Options::default());
+    let mut unit = FakeUnit { lamp_usage: 360 * 3_600 + 1, ..FakeUnit::default() };
+    unit.white_overrides.push((3, 10 + 450));
+    unit.queue_full_calibration_until(&script, Step::Health);
+    let error =
+        worn.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+    assert_eq!(error, Error::Calibration(CalibrationError::SensorChannelLow));
+    assert_eq!(
+        (worn.info().warnings, worn.info().last_warning),
+        (1, Some(HealthWarning::LampLife))
+    );
 }
 
 #[test]

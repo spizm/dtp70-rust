@@ -57,11 +57,10 @@ impl fmt::Display for HealthWarning {
 ///
 /// - lamp brightness failure: `factory_white_560 * 0.65 > white[560 nm]`;
 /// - sensor channel failure: any channel `500.0 > white[c]`;
-/// - lamp brightness warning: `factory_white_560 * 0.70 > white[560 nm]`;
-/// - lamp life warning: `lamp_usage / 3600.0 > 360.0`.
+/// - the warning, as [`health_warning`] finds it.
 ///
-/// If both warnings apply the lamp brightness one is returned. Warnings never fail a
-/// calibration.
+/// A failure is returned in place of the warning, which is found all the same (and a
+/// calibration records it before it fails). Warnings never fail a calibration.
 ///
 /// `white_raw` is the raw (not dark subtracted) white mean, `factory_white_560` the `SS`
 /// reply and `lamp_usage` the `GG 00` reply.
@@ -83,13 +82,30 @@ pub fn check_health(
     if white_raw.values().any(|&counts| SENSOR_CHANNEL_MIN_COUNTS > counts) {
         return Err(CalibrationError::SensorChannelLow);
     }
-    if factory * LAMP_DIM_WARN_FRACTION > white_560 {
-        return Ok(Some(HealthWarning::LampDim));
+    Ok(health_warning(white_raw, factory_white_560, lamp_usage))
+}
+
+/// The warning of the health check, whether or not the check fails:
+///
+/// - lamp brightness warning: `factory_white_560 * 0.70 > white[560 nm]`;
+/// - lamp life warning: `lamp_usage / 3600.0 > 360.0`.
+///
+/// If both apply the lamp brightness one is returned. A brightness failure is always a
+/// brightness warning too.
+#[must_use]
+pub fn health_warning(
+    white_raw: &PerBand<f64>,
+    factory_white_560: u16,
+    lamp_usage: u32,
+) -> Option<HealthWarning> {
+    let white_560 = white_raw[Band::WHITE_BASELINE];
+    if f64::from(factory_white_560) * LAMP_DIM_WARN_FRACTION > white_560 {
+        Some(HealthWarning::LampDim)
+    } else if f64::from(lamp_usage) / LAMP_USAGE_SECONDS_PER_HOUR > LAMP_LIFE_WARN_HOURS {
+        Some(HealthWarning::LampLife)
+    } else {
+        None
     }
-    if f64::from(lamp_usage) / LAMP_USAGE_SECONDS_PER_HOUR > LAMP_LIFE_WARN_HOURS {
-        return Ok(Some(HealthWarning::LampLife));
-    }
-    Ok(None)
 }
 
 /// The dark reference check: the lamp-on dark reading, converted like any sample and
