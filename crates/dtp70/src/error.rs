@@ -18,9 +18,12 @@ use crate::units::{Band, Celsius, ImplausibleScale, Millimetres, OutOfRange, XTi
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// USB failed while a reply was due. The session is dead from this moment.
+    /// USB failed while a reply was due, and the session died of it: from this moment
+    /// nothing more is sent. Only the link makes this error, when it kills the session
+    /// (there is no conversion from a [`TransportError`]), so the message's advice holds;
+    /// a transport failure that does not end a session is never reported as one.
     #[error("{0} - power-cycle the DTP70 and try again")]
-    Transport(#[from] TransportError),
+    Transport(TransportError),
     /// An earlier failure lost the framing, so nothing more is sent. The instrument
     /// must be power-cycled and a new session started.
     #[error("DTP70 communications lost earlier ({0}) - power-cycle the DTP70 and try again")]

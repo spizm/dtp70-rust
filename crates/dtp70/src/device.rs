@@ -132,6 +132,10 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// (which **moves the paper**), then the LED idle (`IS 00`). Gives back the transport
     /// and the clock.
     ///
+    /// On an error the transport and the clock are dropped with the session (for USB,
+    /// the interface is released): a dead session cannot be used again, and a new one is
+    /// started from a new transport after the instrument is power-cycled.
+    ///
     /// # Errors
     ///
     /// [`Error::SessionDead`] if the session was dead (nothing was sent);
