@@ -19,7 +19,7 @@ use log::debug;
 
 use crate::error::{Error, ProtocolError};
 use crate::link::{Drained, EventLog, Link, MaybeReply, Reply, StreamEnd};
-use crate::mechanism::{Mechanism, Outcome, SheetAtStart};
+use crate::mechanism::{Mechanism, Outcome, Setting, SheetAtStart};
 use crate::protocol::command::{
     ALIGNMENT_RECORD_BYTES, AlignmentRecord, AlignmentScan, Command, CommandForm, EjectSheet,
     GripSheet, HeadMove, LampMode, LedState, Location, MEASUREMENT_RECORD_BYTES, MeasurementRecord,
@@ -519,22 +519,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_head_speed(&mut self, speed: HeadSpeed) -> Result<(), Error> {
-        if self.mechanism.settings().head_speed == Some(speed.ticks_per_second()) {
+        if self.mechanism.settings().head_speed == Some(Setting::Known(speed)) {
             return Ok(());
         }
         self.command(SetHeadSpeed(speed))
     }
 
-    /// The head speed in force, ticks/s: the one last set or read, queried with `HS` only
-    /// if it is not known. Nothing moves.
+    /// The head speed in force: the one last set or read, queried with `HS` only if it is
+    /// not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn head_speed(&mut self) -> Result<u16, Error> {
+    pub fn head_speed(&mut self) -> Result<Setting<HeadSpeed>, Error> {
         match self.mechanism.settings().head_speed {
             Some(speed) => Ok(speed),
-            None => self.command(ReadHeadSpeed),
+            None => self.command(ReadHeadSpeed).map(Setting::<HeadSpeed>::reported),
         }
     }
 
@@ -544,22 +544,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_lamp_mode(&mut self, mode: LampMode) -> Result<(), Error> {
-        if self.mechanism.settings().lamp_mode == Some(mode.byte()) {
+        if self.mechanism.settings().lamp_mode == Some(Setting::Known(mode)) {
             return Ok(());
         }
         self.command(SetLampMode(mode))
     }
 
-    /// The lamp mode in force (0 off, 1 on): the one last set or read, queried with `LM`
-    /// only if it is not known. Nothing moves.
+    /// The lamp mode in force: the one last set or read, queried with `LM` only if it is
+    /// not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn lamp_mode(&mut self) -> Result<u8, Error> {
+    pub fn lamp_mode(&mut self) -> Result<Setting<LampMode>, Error> {
         match self.mechanism.settings().lamp_mode {
             Some(mode) => Ok(mode),
-            None => self.command(ReadLampMode),
+            None => self.command(ReadLampMode).map(Setting::<LampMode>::reported),
         }
     }
 
@@ -569,22 +569,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_sample_rate(&mut self, rate: SampleRate) -> Result<(), Error> {
-        if self.mechanism.settings().sample_rate == Some(rate.readings_per_second()) {
+        if self.mechanism.settings().sample_rate == Some(Setting::Known(rate)) {
             return Ok(());
         }
         self.command(SetSampleRate(rate))
     }
 
-    /// The sample rate in force, readings/s: the one last set or read, queried with `SR`
-    /// only if it is not known. Nothing moves.
+    /// The sample rate in force: the one last set or read, queried with `SR` only if it
+    /// is not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn sample_rate(&mut self) -> Result<u16, Error> {
+    pub fn sample_rate(&mut self) -> Result<Setting<SampleRate>, Error> {
         match self.mechanism.settings().sample_rate {
             Some(rate) => Ok(rate),
-            None => self.command(ReadSampleRate),
+            None => self.command(ReadSampleRate).map(Setting::<SampleRate>::reported),
         }
     }
 
@@ -804,16 +804,16 @@ mod tests {
         instrument.set_head_speed(HeadSpeed::BASE).unwrap();
         instrument.set_lamp_mode(LampMode::On).unwrap();
         instrument.set_sample_rate(SampleRate::PerSecond100).unwrap();
-        assert_eq!(instrument.head_speed().unwrap(), 1000);
-        assert_eq!(instrument.lamp_mode().unwrap(), 1);
-        assert_eq!(instrument.sample_rate().unwrap(), 100);
+        assert_eq!(instrument.head_speed().unwrap(), Setting::Known(HeadSpeed::BASE));
+        assert_eq!(instrument.lamp_mode().unwrap(), Setting::Known(LampMode::On));
+        assert_eq!(instrument.sample_rate().unwrap(), Setting::Known(SampleRate::PerSecond100));
         assert_eq!(script.sent(), ["HS 03 e8", "LM 01", "SR 00 64"]);
         // MR forgets them: the next read queries, the next set sends.
         script.ok(&[]);
         instrument.reset().unwrap();
         script.ok(&[0x02, 0x93]);
-        assert_eq!(instrument.head_speed().unwrap(), 659);
-        assert_eq!(instrument.head_speed().unwrap(), 659);
+        assert_eq!(instrument.head_speed().unwrap().ticks_per_second(), 659);
+        assert_eq!(instrument.head_speed().unwrap().ticks_per_second(), 659);
         script.ok(&[]);
         instrument.set_head_speed(HeadSpeed::BASE).unwrap();
         assert_eq!(script.sent()[3..], ["MR", "HS", "HS 03 e8"]);

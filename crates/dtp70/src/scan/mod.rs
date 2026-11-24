@@ -70,7 +70,7 @@ use crate::calibration::{
 use crate::chart::{Chart, ChartPoint};
 use crate::error::{ChartError, Error, MeasurementError};
 use crate::instrument::Instrument;
-use crate::mechanism::HeadPosition;
+use crate::mechanism::{HeadPosition, Setting};
 use crate::operator::Operator;
 use crate::options::Options;
 use crate::protocol::command::{LampMode, Location, RowScan};
@@ -282,7 +282,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// sample rate in force. Returns the head speed and the sample rate. Nothing moves.
     fn set_row_head_speed(&mut self) -> Result<(HeadSpeed, u16), Error> {
         info!("dtp70: rows: row head speed: HS v");
-        let sample_rate = self.instrument.sample_rate()?;
+        let sample_rate = self.instrument.sample_rate()?.readings_per_second();
         let tolerances = &self.options.tolerances;
         let rule = row_head_speed(
             self.chart.pitch_x(),
@@ -378,7 +378,9 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
 
         // The lamp went off (event 5) with the lamp mode on: a full calibration first.
         let lamp_mode = self.instrument.lamp_mode()?;
-        if lamp_mode == LampMode::On.byte() && self.instrument.mechanism().lamp_went_off_in_read() {
+        if lamp_mode == Setting::Known(LampMode::On)
+            && self.instrument.mechanism().lamp_went_off_in_read()
+        {
             info!(" The lamp went off: full calibration before the row");
             let row_speed = settable_head_speed(i64::from(state.head_speed))?;
             *calibration =
@@ -432,8 +434,8 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         check_row_samples(&stream.samples, travel, self.calibration.unexpected_restarts())?;
 
         // The cut, with SR and HS in force: the head travel per reading.
-        let sample_rate = self.instrument.sample_rate()?;
-        let head_speed = self.instrument.head_speed()?;
+        let sample_rate = self.instrument.sample_rate()?.readings_per_second();
+        let head_speed = self.instrument.head_speed()?.ticks_per_second();
         // Whatever HS reports is carried on with: the cut and the gap check use it, and
         // an HS set from a value outside 50..=1000 is refused when it is made.
         state.head_speed = head_speed;

@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use dtp70::mechanism::Setting;
 use dtp70::protocol::command::{
     AlignmentScan, HeadMove, LampMode, LedState, Location, MeasurementRecord, ReadingCount,
     RowScan, SampleRate, ScanDirection, SerialSlot, UvRatioIndex, VersionId,
@@ -129,9 +130,9 @@ fn settings_are_kept_and_read_back() {
     let sim = SimulatedInstrument::new();
     let mut instrument = session(&sim);
     // Power-on values, read by queries on a fresh session.
-    assert_eq!(instrument.head_speed().unwrap(), 1000);
-    assert_eq!(instrument.lamp_mode().unwrap(), 1);
-    assert_eq!(instrument.sample_rate().unwrap(), 100);
+    assert_eq!(instrument.head_speed().unwrap(), Setting::Known(HeadSpeed::BASE));
+    assert_eq!(instrument.lamp_mode().unwrap(), Setting::Known(LampMode::On));
+    assert_eq!(instrument.sample_rate().unwrap(), Setting::Known(SampleRate::PerSecond100));
     instrument.set_head_speed(HeadSpeed::new(599).unwrap()).unwrap();
     instrument.set_lamp_mode(LampMode::Off).unwrap();
     instrument.set_sample_rate(SampleRate::PerSecond100).unwrap();
@@ -144,8 +145,8 @@ fn settings_are_kept_and_read_back() {
     // MR changes nothing that is seen; a new session reads the values back.
     instrument.reset().unwrap();
     let mut next = session(&sim);
-    assert_eq!(next.head_speed().unwrap(), 599);
-    assert_eq!(next.lamp_mode().unwrap(), 0);
+    assert_eq!(next.head_speed().unwrap(), Setting::Known(HeadSpeed::new(599).unwrap()));
+    assert_eq!(next.lamp_mode().unwrap(), Setting::Known(LampMode::Off));
     assert_eq!(
         sim.recording().command_texts(),
         ["HS", "LM", "SR", "HS 599", "LM 0", "IS 1", "MR", "HS", "LM"]
