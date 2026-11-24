@@ -68,7 +68,7 @@ impl PageCalibration {
     /// ([`CalibrationError::DarkReferenceHigh`](crate::error::CalibrationError::DarkReferenceHigh)),
     /// then [`CalibrationError::UvFilterMismatch`](crate::error::CalibrationError::UvFilterMismatch)
     /// or [`CalibrationError::BackerMismatch`](crate::error::CalibrationError::BackerMismatch).
-    pub fn calibrate_full<T: Transport, C: Clock>(
+    pub(crate) fn calibrate_full<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,

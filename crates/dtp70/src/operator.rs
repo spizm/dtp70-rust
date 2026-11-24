@@ -34,6 +34,15 @@ pub trait Operator {
         Armed::Wait
     }
 
+    /// Whether [`armed`](Self::armed) can ever answer [`Armed::Trigger`]. A sheet hold
+    /// that waits for the operator alone
+    /// ([`TriggerMode::Operator`](crate::options::TriggerMode::Operator)) is refused for an
+    /// operator that cannot, rather than wait for ever. The default is `false`: an
+    /// operator that triggers says so.
+    fn can_trigger(&self) -> bool {
+        false
+    }
+
     /// The trigger came and the page starts.
     fn triggered(&mut self) {}
 
@@ -55,6 +64,10 @@ impl<O: Operator + ?Sized> Operator for &mut O {
         (**self).armed()
     }
 
+    fn can_trigger(&self) -> bool {
+        (**self).can_trigger()
+    }
+
     fn triggered(&mut self) {
         (**self).triggered();
     }
@@ -72,6 +85,7 @@ mod tests {
     fn the_defaults_wait_and_continue() {
         let mut operator = NoOperator;
         assert_eq!(operator.armed(), Armed::Wait);
+        assert!(!operator.can_trigger());
         assert_eq!(operator.measuring(), Measuring::Continue);
         let by_reference = &mut operator;
         by_reference.triggered();

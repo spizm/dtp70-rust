@@ -27,15 +27,15 @@ use crate::transport::{Clock, Transport};
 /// Interval of the `XY` polls while the trigger wait watches the button. A poll always
 /// gets a reply, which brings the events queued in front of it, so no read times out (on
 /// macOS a read timeout makes the USB layer send a clear-halt to the instrument).
-pub const TRIGGER_POLL_INTERVAL: Duration = Duration::from_millis(250);
+pub(crate) const TRIGGER_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Interval of the polls while the instrument answers 0x14 after a button hold (the
 /// interval X-Rite's software uses).
-pub const HOLD_POLL_INTERVAL: Duration = Duration::from_millis(500);
+pub(crate) const HOLD_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Longest wait for the 0x14 answers to end, from the first poll; then the wait gives up
 /// with [`AbortSource::ButtonStuck`]. A limit of the driver's choosing.
-pub const HOLD_MAX_WAIT: Duration = Duration::from_secs(20);
+pub(crate) const HOLD_MAX_WAIT: Duration = Duration::from_secs(20);
 
 /// Whether an `IS` is sent even when the LED is known to show its value already.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +112,7 @@ fn send_led<T: Transport, C: Clock>(
 ///
 /// Only a dead session, whether it died now or before (then nothing is sent): the error
 /// that killed it.
-pub fn set_led<T: Transport, C: Clock>(
+pub(crate) fn set_led<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     state: LedState,
@@ -126,7 +126,7 @@ pub fn set_led<T: Transport, C: Clock>(
 /// After an error in a page that sent something, sets the LED red (`IS 02`) before the
 /// clean-up. Sends nothing for a user abort ([`Error::is_user_abort`]: a button press or
 /// hold, status 0x14, the operator) or on a dead session. Nothing moves.
-pub fn set_page_error_led<T: Transport, C: Clock>(
+pub(crate) fn set_page_error_led<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     error: &Error,
@@ -201,7 +201,7 @@ fn poll_button_release<T: Transport, C: Clock>(
 /// [`AbortSource::ButtonHold`] after a hold (whatever command the hold made fail);
 /// [`AbortSource::ButtonStuck`] if the 0x14 answers last [`HOLD_MAX_WAIT`]; the error
 /// that killed the session if a poll did.
-pub fn wait_button_release<T: Transport, C: Clock>(
+pub(crate) fn wait_button_release<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
 ) -> Result<(), Error> {
@@ -268,7 +268,7 @@ fn forget_button<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
 /// [`AbortSource::Operator`] when the operator aborts; [`AbortSource::ButtonHold`] on a
 /// hold; [`AbortSource::ButtonStuck`] if its 0x14 answers last 20 s; the `XY` error (status
 /// 0x14 among them).
-pub fn wait_for_trigger<T: Transport, C: Clock>(
+pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     operator: &mut impl Operator,

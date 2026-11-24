@@ -216,12 +216,6 @@ impl From<UsbError> for TransportError {
     }
 }
 
-impl From<UsbError> for crate::Error {
-    fn from(error: UsbError) -> Self {
-        Self::Transport(error.into())
-    }
-}
-
 /// What to do about an access failure, for this operating system.
 const fn access_hint() -> &'static str {
     if cfg!(target_os = "linux") {
@@ -738,9 +732,10 @@ mod tests {
             TransportError::from(UsbError::UnexpectedLayout("x".into())),
             TransportError::Io(_)
         ));
-        assert!(matches!(
-            crate::Error::from(UsbError::NoDevice),
-            crate::Error::Transport(TransportError::Disconnected)
-        ));
+        // An instrument that cannot be opened is not a dead session.
+        let error = crate::Error::from(UsbError::NoDevice);
+        assert_eq!(error, crate::Error::Usb(UsbError::NoDevice));
+        assert!(!error.is_session_dead());
+        assert!(error.to_string().starts_with("No DTP70 found"));
     }
 }

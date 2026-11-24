@@ -19,29 +19,30 @@ use crate::transport::{Clock, Transport, TransportError};
 use crate::units::HeadSpeed;
 
 /// The start of `MN`'s reply on a DTP70 (the reply is "DTP70" and a NUL).
-pub const MODEL_NAME: &[u8] = b"DTP70";
+pub(crate) const MODEL_NAME: &[u8] = b"DTP70";
 
 /// The start of the `VI 01` reply ("X-Rite DTP70 Firmware Version: " and the version).
-pub const FIRMWARE_PREFIX: &[u8] = b"X-Rite";
+pub(crate) const FIRMWARE_PREFIX: &[u8] = b"X-Rite";
 
 /// Most further replies read at the session start while the reply taken for `MN`'s is not
 /// the model name (replies an earlier session left queued). `MN` is never sent again for
 /// them.
-pub const STALE_REPLY_MAX_READS: u32 = 3;
+pub(crate) const STALE_REPLY_MAX_READS: u32 = 3;
 
 /// Most times the identity and the constants are read while a button hold makes the
 /// instrument answer 0x14.
-pub const INIT_ROUNDS: u32 = 3;
+pub(crate) const INIT_ROUNDS: u32 = 3;
 
 /// The model name `MN` answered at the session start, checked to be a DTP70. Given to
 /// [`identify`], which needs the session start to have run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Model(String);
+pub(crate) struct Model(String);
 
 impl Model {
     /// The model name, printable ("DTP70").
+    #[cfg(test)]
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -68,7 +69,7 @@ pub struct Identity {
 
 /// How far a session got, for [`close_session`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SessionStage {
+pub(crate) enum SessionStage {
     /// [`start_session`] succeeded; the initialisation did not finish.
     Started,
     /// [`finish_initialisation`] succeeded.
@@ -80,7 +81,7 @@ pub enum SessionStage {
 /// is recorded as held (a close before the initialisation ejects it); with it off, the
 /// caller has said no sheet is in the instrument.
 #[must_use]
-pub const fn sheet_at_start(options: &Options) -> SheetAtStart {
+pub(crate) const fn sheet_at_start(options: &Options) -> SheetAtStart {
     if options.eject_at_init { SheetAtStart::MayBeGripped } else { SheetAtStart::NotGripped }
 }
 
@@ -108,7 +109,7 @@ pub const fn sheet_at_start(options: &Options) -> SheetAtStart {
 /// `MN`'s error (a dead session among them: power-cycle the instrument);
 /// [`AbortSource::ButtonStuck`] if `MN` is still answered 0x14 after 20 s;
 /// [`Error::UnknownModel`] if the reply is not "DTP70".
-pub fn start_session<T: Transport, C: Clock>(
+pub(crate) fn start_session<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<Model, Error> {
     let mut answer = instrument.model_name();
@@ -273,7 +274,7 @@ fn read_identity<T: Transport, C: Clock>(
 /// The error that killed the session ([`ProtocolError::OutOfStep`](crate::error::ProtocolError::OutOfStep)
 /// among them); `load_constants`'s error; [`AbortSource::ButtonStuck`] if the 0x14
 /// answers do not end.
-pub fn identify<T: Transport, C: Clock, K>(
+pub(crate) fn identify<T: Transport, C: Clock, K>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     model: &Model,
@@ -324,7 +325,7 @@ pub fn identify<T: Transport, C: Clock, K>(
 /// # Errors
 ///
 /// The error that killed the session; the first setting's error.
-pub fn finish_initialisation<T: Transport, C: Clock>(
+pub(crate) fn finish_initialisation<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
 ) -> Result<(), Error> {
@@ -353,7 +354,7 @@ pub fn finish_initialisation<T: Transport, C: Clock>(
 /// ([`finish_page`]: `LP 00`, `EP`, which **moves the paper**); then, if the session got
 /// to [`SessionStage::Initialised`], sets the LED idle (`IS 00`, if not already). Failures
 /// are logged only. Sends nothing on a dead session.
-pub fn close_session<T: Transport, C: Clock>(
+pub(crate) fn close_session<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
     stage: SessionStage,

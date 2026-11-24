@@ -51,31 +51,35 @@ from a sheet needs only `dtp70`.
 
 ## 3. The driver crate, by layer
 
-A module uses only modules above it in this list.
+A module uses only modules above it in this list, with one exception: `error`
+names types of the layers below it (the protocol's `Mnemonic` and
+`InstrumentStatus`, the mechanism's `Refusal`, `usb`'s `UsbError`) because the
+errors carry them; it uses no other code of theirs. Visibility: **pub** modules
+are public (a program or a test may use them directly); **crate** modules are
+internal, and what a user needs of them is re-exported at the crate root.
 
-| Module | Contents |
-|---|---|
-| `units` | Newtypes for the quantities the driver computes with: ticks per axis, millimetres, head speed, temperature, wavelength/band. Scale factors (mm per tick) and the conversions between them |
-| `error` | The error types (section 5) |
-| `transport` | `Transport` (write one frame, read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock` |
-| `usb` (feature `usb`) | `UsbTransport`: `Transport` over nusb. Device discovery by VID:PID 0765:D070 |
-| `protocol` | Pure, no I/O. `frame`: encoding a request, reassembling frames from 64-byte packets. `command`: every command the driver can send, as types (section 4). `status`: the instrument's status byte. `event`: unsolicited events |
-| `link` | `Link<T, C>`: owns the transport and the clock. One command/reply exchange, one stream exchange, event recording, stale-frame drain, the dead-session rule. The only code that calls `Transport` |
-| `mechanism` | What the driver knows about the mechanism (head position, sheet, lamp, tracked settings) and the guards that decide, from that record alone, whether a move or scan may be sent. Pure: `check(&Mechanism, &request) -> Result<(), Refusal>` and `apply(&mut Mechanism, &request, &outcome)` |
-| `instrument` | `Instrument<T, C>`: `Link` + `Mechanism`. Every command goes through it: guard, send, reply, bookkeeping. One method per thing the instrument can do (`grip_sheet()`, `move_head_by()`, `scan_moving()`, ...) |
-| `operator` | `Operator`: how the driver asks the application whether to start or abort. `options`: `Options`, `Tolerances`, `TriggerMode` |
-| `session` | LED, button, trigger wait, page start (lamp temperature, grip) and finish (lamp off, eject), abort checks |
-| `spectral` | Pure maths: stream records, raw counts to reflectance, calibration maths, health and UV/backer evaluation. `Spectrum` |
-| `calibration` | Calibration constants read at start-up; stationary and moving scans with the lamp clock; full and mid-page calibration; lamp cool-down |
-| `chart` | `ChartGrid` (what the caller describes) and `Chart` (validated geometry): the grid checks, bar layout |
-| `align` | Alignment scans, the edge rule, the coordinate mapping from chart mm to ticks, per-row offsets |
-| `scan` | The page read: row loop, rescans, patch cutting |
-| `device` | `Dtp70<T, C>`: the public face. Open, identify, hold a sheet, read a chart, release, close |
-| `sim` (feature `sim`) | `SimulatedInstrument`: implements `Transport` and `Clock` with virtual time. Answers as the unit does, renders a chart for the scans, records every frame it receives, can inject faults |
+| Module | | Contents |
+|---|---|---|
+| `units` | pub | Newtypes for the quantities the driver computes with: ticks per axis, millimetres, head speed, temperature, wavelength/band. Scale factors (mm per tick) and the conversions between them |
+| `error` | pub | The error types (section 5) |
+| `transport` | pub | `Transport` (write one frame, read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock` |
+| `usb` (feature `usb`) | pub | `UsbTransport`: `Transport` over nusb. Device discovery by VID:PID 0765:D070 |
+| `protocol` | pub | Pure, no I/O. `frame`: encoding a request, reassembling frames from 64-byte packets. `command`: every command the driver can send, as types (section 4). `status`: the instrument's status byte. `event`: unsolicited events |
+| `link` | pub | `Link<T, C>`: owns the transport and the clock. One command/reply exchange, one stream exchange, event recording, stale-frame drain, the dead-session rule. The only code that calls `Transport` |
+| `mechanism` | pub | What the driver knows about the mechanism (head position, sheet, lamp, tracked settings) and the guards that decide, from that record alone, whether a move or scan may be sent. Pure: `check(&Mechanism, &request) -> Result<(), Refusal>` and `apply(&mut Mechanism, &request, &outcome)` |
+| `instrument` | pub | `Instrument<T, C>`: `Link` + `Mechanism`. Every command goes through it: guard, send, reply, bookkeeping. One method per thing the instrument can do (`grip_sheet()`, `move_head_by()`, `scan_moving()`, ...). Public for the simulated instrument's tests and for probes |
+| `operator`, `options` | pub | `Operator`: how the driver asks the application whether to start or abort. `Options`, `Tolerances`, `TriggerMode` |
+| `session` | crate | Session start, identity and initialisation, LED, button, trigger wait, page start (lamp temperature, grip) and finish (lamp off, eject), the clean-up of a failed page, abort checks, close |
+| `spectral` | pub | Pure maths: stream records, raw counts to reflectance, calibration maths, health and UV/backer evaluation. `Spectrum` |
+| `calibration` | crate | Calibration constants read at start-up (`LoadedConstants`, re-exported); stationary and moving scans with the lamp clock; full and mid-page calibration; lamp cool-down; `CalibrationInfo` (re-exported) |
+| `chart` | pub | `ChartGrid` (what the caller describes) and `Chart` (validated geometry): the grid checks, bar layout |
+| `align` | crate | Alignment scans, the edge rule, the coordinate mapping from chart mm to ticks, per-row offsets |
+| `scan` | crate | The page read: row head speed, row loop, run-up fit, sample checks, gaps, rescans, patch cutting (pure, `scan::cut`), MinReads, the error exit. `SheetReading` and `ReadInfo` (re-exported) |
+| `device` | crate | `Dtp70<T, C>`, the public face: start (or `open_usb`), identity, constants, options, chart check, `hold_sheet` giving a `HeldSheet` guard that reads and releases (and ejects, best-effort, when dropped), close |
+| `sim` (feature `sim`) | pub | `SimulatedInstrument`: implements `Transport` and `Clock` with virtual time. Answers as the unit does, renders a chart for the scans, records every frame it receives, can inject faults |
 
 `lib.rs` re-exports the public API so that users write `dtp70::Dtp70`,
-`dtp70::ChartGrid`, `dtp70::Error`. Modules that are implementation only are
-`pub(crate)`.
+`dtp70::ChartGrid`, `dtp70::Error`.
 
 ## 4. Design rules
 
@@ -139,23 +143,24 @@ read in milliseconds of real time. Never call `Instant::now()` or
 One public `dtp70::Error` (`#[non_exhaustive]`, `thiserror`), whose variants
 say what kind of thing went wrong and carry typed detail. No numeric driver
 codes. The only number that survives is the instrument's own status byte,
-inside `InstrumentStatus`. The shape, to be refined by the code that raises
-each:
+inside `InstrumentStatus`.
 
 | Variant | Meaning |
 |---|---|
-| `Transport(TransportError)` | USB failed: I/O error, timeout, short write, cancelled |
-| `SessionDead` | A previous failure lost the framing; nothing more is sent. Power-cycle the instrument |
-| `Protocol(ProtocolError)` | A reply that cannot be right: wrong length, oversized, out of sync |
+| `Transport(TransportError)` | USB failed while a reply was due: I/O error, timeout, short write, disconnection. The session is dead |
+| `SessionDead(FatalError)` | An earlier failure lost the framing; nothing more is sent. Power-cycle the instrument |
+| `Protocol(ProtocolError)` | A reply that cannot be right: framing lost or out of step (the session is dead), wrong length, oversized, an unexpected status |
 | `Instrument { command, status }` | The instrument answered with a non-zero status |
-| `Refused(Refusal)` | A guard refused a move or scan; nothing was sent. `Refusal` says which rule |
-| `Chart(ChartError)` | The chart geometry failed a check; says which check and why |
-| `Calibration(CalibrationError)` | Constants missing or implausible, lamp dim, dark reference, lamp reset, cool-down timeout |
-| `Alignment(AlignmentError)` | No edge, mark not found, offset or skew beyond tolerance |
-| `Measurement(MeasurementError)` | Empty patch, too few readings |
-| `Aborted(AbortSource)` | Button hold, button press, the operator |
+| `Refused(Refusal)` | The allow list or a guard refused a move or scan; nothing was sent. `Refusal` says which rule |
+| `Chart(ChartError)` | The chart geometry failed a check (which, and why), or a row does not fit the head's travel where the sheet lies |
+| `Calibration(CalibrationError)` | Constants missing or implausible (`Constant` names which), lamp dim, dark reference, lamp reset, cool-down timeout, UV filter or backer not the one required |
+| `Alignment(AlignmentError)` | No edge, mark not found, skew, forward offset or row offset beyond tolerance, an edge window outside the limits, head position mismatch, no `AF` |
+| `Measurement(MeasurementError)` | Empty patch, readings skipped, too few readings (`MinReads`), a record or stream of the wrong size |
+| `Aborted(AbortSource)` | Button press, button hold, the operator, a button that stays down |
 | `Sheet(SheetError)` | Lamp too hot to start, eject failed, page already read |
 | `UnknownModel { reply }` | Not a DTP70 |
+| `Option(OptionError)` | A tolerance name or value, a head speed, or a trigger mode the operator cannot serve |
+| `Usb(UsbError)` (feature `usb`) | The instrument could not be found or opened; nothing was sent |
 
 Every error's `Display` is a sentence a user can act on; the texts of
 `../dtp70/docs/user-guide.md` section 9 are the starting point. Methods on

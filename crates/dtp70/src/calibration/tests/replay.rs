@@ -15,7 +15,8 @@
 
 use super::constants::{unit_loaded, unit_replies};
 use super::{AbortAt, queue_position, queue_stream, start};
-use crate::calibration::{CalibrationConstants, PageCalibration, StampedStream};
+use crate::calibration::stream::StampedStream;
+use crate::calibration::{CalibrationConstants, PageCalibration};
 use crate::options::{Backer, Options, UvIndex};
 use crate::protocol::command::{MEASUREMENT_RECORD_BYTES, MeasurementRecord, ReadingCount};
 use crate::spectral::{

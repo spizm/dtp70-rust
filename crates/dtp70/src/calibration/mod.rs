@@ -30,16 +30,10 @@ mod update;
 #[cfg(test)]
 mod tests;
 
-pub use constants::{
-    CROSS_TALK_MATRIX_BYTES, CalibrationConstants, LoadedConstants, load_constants,
-};
+pub(crate) use constants::load_constants;
+pub use constants::{CalibrationConstants, LoadedConstants};
 pub use info::{BackerCheck, CalibrationInfo, HealthCheck, UvFilterCheck};
-pub use location::{CALIBRATION_PRE_MOVE_X, LOCATION_SETTLE};
-pub use stream::{
-    COOLDOWN_MAX_WAIT, COOLDOWN_PARK_DX, COOLDOWN_POLL_INTERVAL, LAMP_COOLED, LAMP_HOT,
-    StampedStream,
-};
-pub use update::{RECALIBRATION_CHECK_ROWS, RECALIBRATION_INTERVAL_STEP, RecalibrationSchedule};
+pub(crate) use update::RecalibrationSchedule;
 
 use std::time::Duration;
 
@@ -49,10 +43,10 @@ use crate::spectral::{LampTimer, Sample, ScanCalibration, SpectralConstants, Spe
 use crate::transport::{Clock, Transport};
 
 /// Readings of each dark and white read of a calibration (`CS 25`).
-pub const CALIBRATION_READINGS: u16 = 25;
+pub(crate) const CALIBRATION_READINGS: u16 = 25;
 
 /// Pause between the two whites of a full calibration.
-pub const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
+pub(crate) const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
 
 /// The calibration side of one page read: the lamp clock of the page's `CS` and `MS`
 /// streams, the conversion constants, what the read requires the calibration to detect,
@@ -61,7 +55,7 @@ pub const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
 /// Create it at the start of a page read, once the sheet is gripped and reverse moves are
 /// allowed ([`start`](Self::start)); run every `CS` and `MS` of the page through it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PageCalibration {
+pub(crate) struct PageCalibration {
     spectral: SpectralConstants,
     required: RequiredDetection,
     initial_interval: Duration,
@@ -75,7 +69,7 @@ impl PageCalibration {
     /// page's first stream and its count of unexpected restarts is cleared; a lamp-off
     /// event or lamp change recorded before is forgotten, as is the count of lamp-off
     /// events. Sends nothing.
-    pub fn start<T: Transport, C: Clock>(
+    pub(crate) fn start<T: Transport, C: Clock>(
         instrument: &mut Instrument<T, C>,
         constants: &CalibrationConstants,
         options: &Options,
@@ -96,14 +90,15 @@ impl PageCalibration {
     }
 
     /// What the calibrations of the page found so far (also after a failure).
+    #[cfg(test)]
     #[must_use]
-    pub const fn info(&self) -> &CalibrationInfo {
+    pub(crate) const fn info(&self) -> &CalibrationInfo {
         &self.info
     }
 
     /// Ends the page: the record of what the calibrations found, with the lamp-off events
     /// not yet collected added. Sends nothing.
-    pub fn finish<T: Transport, C: Clock>(
+    pub(crate) fn finish<T: Transport, C: Clock>(
         mut self,
         instrument: &mut Instrument<T, C>,
     ) -> CalibrationInfo {
@@ -114,14 +109,21 @@ impl PageCalibration {
     /// Restarts of the lamp timer that the driver did not cause, since the page start: a
     /// row whose scan saw one fails with [`CalibrationError::LampReset`](crate::error::CalibrationError::LampReset).
     #[must_use]
-    pub const fn unexpected_restarts(&self) -> u32 {
+    pub(crate) const fn unexpected_restarts(&self) -> u32 {
         self.timer.unexpected_restarts()
     }
 
     /// Whether the lamp went off (event 5) since the page start or the last full
     /// calibration: a row then starts with a full calibration if the lamp mode is on.
     #[must_use]
-    pub fn lamp_went_off<T: Transport, C: Clock>(&self, instrument: &Instrument<T, C>) -> bool {
+    #[expect(
+        clippy::unused_self,
+        reason = "the page's lamp-off record, kept in the instrument record where events land"
+    )]
+    pub(crate) fn lamp_went_off<T: Transport, C: Clock>(
+        &self,
+        instrument: &Instrument<T, C>,
+    ) -> bool {
         instrument.mechanism().lamp_off_events_in_read() > 0
     }
 
@@ -140,7 +142,7 @@ impl PageCalibration {
 /// updates since, the conversion constants, and the recalibration schedule. Made by
 /// [`PageCalibration::calibrate_full`]; refreshed by [`PageCalibration::update_if_due`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct Calibration {
+pub(crate) struct Calibration {
     state: ScanCalibration,
     spectral: SpectralConstants,
     schedule: RecalibrationSchedule,
@@ -150,25 +152,21 @@ impl Calibration {
     /// The reflectance of a sample, 16 bands at 400 to 700 nm, as fractions (see
     /// [`ScanCalibration::reflectance`]).
     #[must_use]
-    pub fn reflectance(&self, sample: &Sample) -> Spectrum {
+    pub(crate) fn reflectance(&self, sample: &Sample) -> Spectrum {
         self.state.reflectance(&self.spectral, sample)
     }
 
     /// The calibration state (dark offsets, whites, lamp model).
+    #[cfg(test)]
     #[must_use]
-    pub const fn state(&self) -> &ScanCalibration {
+    pub(crate) const fn state(&self) -> &ScanCalibration {
         &self.state
     }
 
-    /// The conversion constants.
-    #[must_use]
-    pub const fn spectral(&self) -> &SpectralConstants {
-        &self.spectral
-    }
-
     /// When the next mid-page update is due.
+    #[cfg(test)]
     #[must_use]
-    pub const fn schedule(&self) -> &RecalibrationSchedule {
+    pub(crate) const fn schedule(&self) -> &RecalibrationSchedule {
         &self.schedule
     }
 }
