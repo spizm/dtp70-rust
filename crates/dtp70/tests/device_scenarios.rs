@@ -22,9 +22,10 @@ use common::{
 };
 use dtp70::protocol::command::{LedState, Mnemonic};
 use dtp70::sim::{
-    DiagonalMoves, EventPlacement, HoldTiming, Injection, Matcher, Mechanics, Placement,
+    DiagonalMoves, EventPlacement, HoldTiming, Injection, Matcher, Mechanics, Optics, Placement,
     PrintedChart, Rollers, Sheet, SimulatedInstrument, Trigger, UserAbortPeriod,
 };
+use dtp70::spectral::HealthWarning;
 use dtp70::{
     AbortSource, AlignmentError, Backer, CalibrationError, Chart, ChartError, Constant, Dtp70,
     Error, HeadSpeed, MeasurementError, NoOperator, OptionError, Options, RequiredDetection,
@@ -1003,5 +1004,66 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     drop(sheet);
     sim.clear_injections();
     dtp70.close().unwrap();
+    assert_clean(&sim);
+}
+
+#[test]
+fn the_calibration_checks_in_a_read() {
+    // test_dtp70.c, test_vendor_paths: the health check fails (SS so high that the 560 nm
+    // white is below 65 % of it), warns (below 70 %, and the lamp life), the dark
+    // reference reads 3 %, the other UV filter outcome, a white backer.
+    let sim = SimulatedInstrument::new();
+    let mut dtp70 = start(&sim, Options::default());
+    let chart = letter(&dtp70);
+
+    sim.update_constants(|constants| constants.white_baseline = 25_000);
+    let error = read_and_release(&mut dtp70, &chart).unwrap_err();
+    assert_eq!(error, Error::Calibration(CalibrationError::LampDim));
+    assert_error_clean_up(&sim.recording().command_texts());
+    assert_cleaned_up(&sim);
+
+    sim.update_constants(|constants| {
+        constants.white_baseline = 20_000;
+        constants.lamp_usage_seconds = 360 * 3600 + 1;
+    });
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    let calibration = &reading.info().calibration;
+    assert_eq!(calibration.last_warning, Some(HealthWarning::LampDim));
+    assert_eq!(calibration.warnings, 3);
+    sim.update_constants(|constants| constants.white_baseline = 15_961);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert_eq!(reading.info().calibration.last_warning, Some(HealthWarning::LampLife));
+    sim.update_constants(|constants| constants.lamp_usage_seconds = 4562);
+
+    sim.update_optics(|optics| optics.dark_reference = 0.03);
+    let error = read_and_release(&mut dtp70, &chart).unwrap_err();
+    assert_eq!(error, Error::Calibration(CalibrationError::DarkReferenceHigh));
+    assert_cleaned_up(&sim);
+    sim.update_optics(|optics| optics.dark_reference = Optics::default().dark_reference);
+
+    sim.update_constants(|constants| constants.uv_ratio[0] = 1_300_000);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert_eq!(reading.info().calibration.uv_filter.unwrap().detection.index, UvIndex::Zero);
+    sim.update_constants(|constants| constants.uv_ratio[0] = 3_616_000);
+
+    sim.update_optics(|optics| optics.backer = 0.8);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert_eq!(reading.info().calibration.backer.unwrap().backer, Backer::White);
+    dtp70.close().unwrap();
+    assert_clean(&sim);
+}
+
+#[test]
+fn an_led_that_fails_is_not_used_again() {
+    // test_dtp70.c, (h): IS answered with an error: the read goes on and no IS is sent
+    // again in the session.
+    let sim = SimulatedInstrument::new();
+    sim.inject(Trigger::next(Mnemonic::Is), Injection::Status { status: 0x01, performed: false });
+    let mut dtp70 = start(&sim, Options::default());
+    let chart = letter(&dtp70);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    dtp70.close().unwrap();
+    assert_eq!(sim.recording().count(Mnemonic::Is), 1);
     assert_clean(&sim);
 }

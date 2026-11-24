@@ -32,7 +32,7 @@ use crate::transport::{Clock, Transport};
 ///
 /// Made by [`Dtp70::start`], which identifies and initialises the instrument; ended by
 /// [`Dtp70::close`]. Dropping it without `close` sends nothing (the LED is then left as
-/// it is); a sheet is never left held by a dropped [`HeldSheet`].
+/// it is); a [`HeldSheet`] dropped without its release ejects its sheet, best-effort.
 ///
 /// Every method that sends anything refuses with [`Error::SessionDead`], sending nothing,
 /// once a communication failure has killed the session: the instrument must then be
