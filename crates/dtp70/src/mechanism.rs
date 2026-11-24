@@ -3,8 +3,9 @@
 //! [`Mechanism`] is the driver's record of the head, the sheet, the lamp and the tracked
 //! settings, kept from the replies alone and from the events that change them. The
 //! guards ([`Mechanism::check`]) decide from this record, never from the instrument,
-//! whether a move or scan may be sent; the bookkeeping ([`Mechanism::apply_reply`] and
-//! friends) updates it after every reply, successful or not. Pure: no I/O.
+//! whether a move or scan may be sent; the bookkeeping (`apply_reply` and friends,
+//! internal to the crate: only the instrument keeps the record) updates it after every
+//! reply, successful or not. Pure: no I/O.
 //!
 //! The guards are safety rules of the driver; the instrument itself enforces none of them
 //! except its X stop.
@@ -13,10 +14,10 @@ use std::fmt;
 
 use crate::protocol::command::{
     AlignmentScan, Command, FormError, LampMode, Location, Mnemonic, MoveHead, MoveToLocation,
-    Position, Request, SetHeadSpeed, SetLampMode, SetSampleRate, StreamCommand,
+    Position, Request, SampleRate, SetHeadSpeed, SetLampMode, SetSampleRate, StreamCommand,
 };
 use crate::protocol::event::Event;
-use crate::units::{AxisY, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{AxisY, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
@@ -131,23 +132,83 @@ pub enum Lamp {
     MayBeOn,
 }
 
+/// A setting's value as the instrument holds it: one the driver sets, or another value
+/// the instrument reported when it was read (the driver never sets one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Setting<T> {
+    /// A value the driver sets.
+    Known(T),
+    /// A value outside those the driver sets, as the query answered it.
+    OutOfRange(u16),
+}
+
+impl Setting<HeadSpeed> {
+    /// The head speed `HS` reported, ticks/s.
+    #[must_use]
+    pub fn reported(ticks_per_second: u16) -> Self {
+        HeadSpeed::new(ticks_per_second).map_or(Self::OutOfRange(ticks_per_second), Self::Known)
+    }
+
+    /// The speed, ticks/s.
+    #[must_use]
+    pub const fn ticks_per_second(self) -> u16 {
+        match self {
+            Self::Known(speed) => speed.ticks_per_second(),
+            Self::OutOfRange(value) => value,
+        }
+    }
+}
+
+impl Setting<LampMode> {
+    /// The lamp mode `LM` reported.
+    #[must_use]
+    pub fn reported(byte: u8) -> Self {
+        match byte {
+            0 => Self::Known(LampMode::Off),
+            1 => Self::Known(LampMode::On),
+            other => Self::OutOfRange(u16::from(other)),
+        }
+    }
+}
+
+impl Setting<SampleRate> {
+    /// The sample rate `SR` reported, readings/s.
+    #[must_use]
+    pub fn reported(readings_per_second: u16) -> Self {
+        if readings_per_second == SampleRate::PerSecond100.readings_per_second() {
+            Self::Known(SampleRate::PerSecond100)
+        } else {
+            Self::OutOfRange(readings_per_second)
+        }
+    }
+
+    /// The rate, readings/s.
+    #[must_use]
+    pub const fn readings_per_second(self) -> u16 {
+        match self {
+            Self::Known(rate) => rate.readings_per_second(),
+            Self::OutOfRange(value) => value,
+        }
+    }
+}
+
 /// The settings the driver tracks instead of reading them back, as the instrument holds
 /// them: `None` when not known (at a session start, after a failed set, after `MR` and
 /// after a button hold). The driver is the instrument's only client, so a value it set
 /// stays until it changes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct TrackedSettings {
-    /// `HS`, ticks per second.
-    pub head_speed: Option<u16>,
-    /// `LM`: 0 off, 1 on.
-    pub lamp_mode: Option<u8>,
-    /// `SR`, readings per second.
-    pub sample_rate: Option<u16>,
+    /// `HS`.
+    pub head_speed: Option<Setting<HeadSpeed>>,
+    /// `LM`.
+    pub lamp_mode: Option<Setting<LampMode>>,
+    /// `SR`.
+    pub sample_rate: Option<Setting<SampleRate>>,
 }
 
 /// How the instrument answered a command or stream, for the bookkeeping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome<'a> {
+pub(crate) enum Outcome<'a> {
     /// Status 00, with the reply's payload (empty for a stream).
     Answered(&'a [u8]),
     /// A non-zero status. `user_abort` is set for 0x14, the answer during and after a
@@ -409,7 +470,7 @@ impl Mechanism {
     }
 
     /// Takes the lamp epoch flag, clearing it.
-    pub const fn take_lamp_epoch_pending(&mut self) -> bool {
+    pub(crate) const fn take_lamp_epoch_pending(&mut self) -> bool {
         std::mem::replace(&mut self.lamp_epoch_pending, false)
     }
 
@@ -420,8 +481,16 @@ impl Mechanism {
         self.lamp_off_events_in_read
     }
 
+    /// Whether the lamp went off (event 5) inside the sheet read since the count was last
+    /// taken (at the page start and by each full calibration): a row then starts with a
+    /// full calibration if the lamp mode is on.
+    #[must_use]
+    pub const fn lamp_went_off_in_read(&self) -> bool {
+        self.lamp_off_events_in_read > 0
+    }
+
     /// Takes the count of lamp-off events in a sheet read, clearing it.
-    pub const fn take_lamp_off_events_in_read(&mut self) -> u32 {
+    pub(crate) const fn take_lamp_off_events_in_read(&mut self) -> u32 {
         std::mem::replace(&mut self.lamp_off_events_in_read, 0)
     }
 
@@ -448,18 +517,18 @@ impl Mechanism {
     // What the layers above set
 
     /// Uses the instrument's scale factors for the guards from now on.
-    pub const fn set_scale(&mut self, scale: ScaleFactors) {
+    pub(crate) const fn set_scale(&mut self, scale: ScaleFactors) {
         self.scale = scale;
     }
 
     /// Allows or forbids reverse feeds and diagonal row scans (on for a sheet read only).
-    pub const fn set_reverse_moves_allowed(&mut self, allowed: bool) {
+    pub(crate) const fn set_reverse_moves_allowed(&mut self, allowed: bool) {
         self.reverse_moves_allowed = allowed;
     }
 
     /// Sets the highest Y a forward move may reach on the held sheet (the chart's bottom
     /// edge plus its trailer). Returns `false`, changing nothing, if no sheet is held.
-    pub const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
+    pub(crate) const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
         match &mut self.sheet {
             Sheet::Held(held) => {
                 held.ceiling = Some(ceiling);
@@ -470,14 +539,14 @@ impl Mechanism {
     }
 
     /// Records that a chart read succeeded on the held sheet.
-    pub const fn mark_sheet_read(&mut self) {
+    pub(crate) const fn mark_sheet_read(&mut self) {
         if let Sheet::Held(held) = &mut self.sheet {
             held.read = true;
         }
     }
 
     /// Records that every `EP` of an eject failed: a held sheet may still be gripped.
-    pub const fn mark_eject_failed(&mut self) {
+    pub(crate) const fn mark_eject_failed(&mut self) {
         if let Sheet::Held(_) = self.sheet {
             self.sheet = Sheet::EjectFailed;
         }
@@ -485,13 +554,13 @@ impl Mechanism {
 
     /// Records that no sheet is gripped without an `EP`: the initialisation without its
     /// eject, when the caller says no sheet is in the instrument.
-    pub const fn assume_no_sheet(&mut self) {
+    pub(crate) const fn assume_no_sheet(&mut self) {
         self.sheet = Sheet::Out;
     }
 
     /// Records that the lamp is off without an `LP 00`: the firmware switched it off
     /// itself (a button hold).
-    pub const fn assume_lamp_off(&mut self) {
+    pub(crate) const fn assume_lamp_off(&mut self) {
         self.lamp = Lamp::Off;
     }
 
@@ -667,7 +736,7 @@ impl Mechanism {
     /// put the head back: no sheet, lamp off, head position and location unknown, and the
     /// tracked settings forgotten (they are not known to survive a hold). A lamp-off event
     /// starts a new lamp timer epoch and is counted if it comes inside a sheet read.
-    pub fn apply_event(&mut self, event: Event) {
+    pub(crate) fn apply_event(&mut self, event: Event) {
         match event {
             Event::ButtonPressed => {}
             Event::ButtonHeld => {
@@ -688,15 +757,15 @@ impl Mechanism {
 
     /// Records a stale reply, found before a command was sent: the last exchange may have
     /// taken the wrong reply, so the head position is no longer trusted.
-    pub const fn apply_stale_reply(&mut self) {
+    pub(crate) const fn apply_stale_reply(&mut self) {
         self.position = HeadPosition::Unknown;
         self.location = None;
     }
 
     /// Records that a stream is about to be sent: a `CS` or `MS` with the lamp mode not
     /// known to be off lights the lamp, and so does every `AS`, whatever the lamp mode.
-    pub fn note_stream_sent(&mut self, stream: &StreamCommand) {
-        if self.settings.lamp_mode != Some(LampMode::Off.byte())
+    pub(crate) fn note_stream_sent(&mut self, stream: &StreamCommand) {
+        if self.settings.lamp_mode != Some(Setting::Known(LampMode::Off))
             || matches!(stream, StreamCommand::Alignment(_))
         {
             self.lamp = Lamp::MayBeOn;
@@ -720,7 +789,12 @@ impl Mechanism {
     /// - `HS`, `LM` and `SR`, set or read, record the value; a failed set forgets it; a
     ///   change of `LM` starts a lamp timer epoch. `MR` forgets all three.
     /// - Status 0x14 (a button hold) forgets all three before anything else.
-    pub fn apply_reply(&mut self, request: &Request, outcome: Outcome<'_>, button_held: bool) {
+    pub(crate) fn apply_reply(
+        &mut self,
+        request: &Request,
+        outcome: Outcome<'_>,
+        button_held: bool,
+    ) {
         let answered = matches!(outcome, Outcome::Answered(_));
         let user_abort = matches!(outcome, Outcome::Failed { user_abort: true });
         if user_abort {
@@ -793,34 +867,52 @@ impl Mechanism {
                     self.lamp_epoch_pending = true;
                 }
             }
-            Request::Command(Command::SetHeadSpeed(SetHeadSpeed(speed))) => {
-                self.settings.head_speed = answered.then_some(speed.ticks_per_second());
+            Request::Command(
+                command @ (Command::SetHeadSpeed(_)
+                | Command::SetSampleRate(_)
+                | Command::SetLampMode(_)
+                | Command::ReadHeadSpeed(_)
+                | Command::ReadSampleRate(_)
+                | Command::ReadLampMode(_)),
+            ) => self.apply_setting_reply(command, outcome),
+            Request::Command(_) | Request::Stream(StreamCommand::Stationary(_)) => {}
+        }
+    }
+
+    /// The bookkeeping of `HS`, `LM` and `SR`, set or read.
+    fn apply_setting_reply(&mut self, command: Command, outcome: Outcome<'_>) {
+        let answered = matches!(outcome, Outcome::Answered(_));
+        match command {
+            Command::SetHeadSpeed(SetHeadSpeed(speed)) => {
+                self.settings.head_speed = answered.then_some(Setting::Known(speed));
             }
-            Request::Command(Command::SetSampleRate(SetSampleRate(rate))) => {
-                self.settings.sample_rate = answered.then_some(rate.readings_per_second());
+            Command::SetSampleRate(SetSampleRate(rate)) => {
+                self.settings.sample_rate = answered.then_some(Setting::Known(rate));
             }
-            Request::Command(Command::SetLampMode(SetLampMode(mode))) => {
-                if answered && self.settings.lamp_mode != Some(mode.byte()) {
+            Command::SetLampMode(SetLampMode(mode)) => {
+                if answered && self.settings.lamp_mode != Some(Setting::Known(mode)) {
                     self.lamp_epoch_pending = true;
                 }
-                self.settings.lamp_mode = answered.then_some(mode.byte());
+                self.settings.lamp_mode = answered.then_some(Setting::Known(mode));
             }
-            Request::Command(Command::ReadHeadSpeed(_)) => {
+            Command::ReadHeadSpeed(_) => {
                 if let Outcome::Answered(&[high, low]) = outcome {
-                    self.settings.head_speed = Some(u16::from_be_bytes([high, low]));
+                    self.settings.head_speed =
+                        Some(Setting::<HeadSpeed>::reported(u16::from_be_bytes([high, low])));
                 }
             }
-            Request::Command(Command::ReadSampleRate(_)) => {
+            Command::ReadSampleRate(_) => {
                 if let Outcome::Answered(&[high, low]) = outcome {
-                    self.settings.sample_rate = Some(u16::from_be_bytes([high, low]));
+                    self.settings.sample_rate =
+                        Some(Setting::<SampleRate>::reported(u16::from_be_bytes([high, low])));
                 }
             }
-            Request::Command(Command::ReadLampMode(_)) => {
+            Command::ReadLampMode(_) => {
                 if let Outcome::Answered(&[mode]) = outcome {
-                    self.settings.lamp_mode = Some(mode);
+                    self.settings.lamp_mode = Some(Setting::<LampMode>::reported(mode));
                 }
             }
-            Request::Command(_) | Request::Stream(StreamCommand::Stationary(_)) => {}
+            _ => {}
         }
     }
 
@@ -862,9 +954,9 @@ impl Mechanism {
 mod tests {
     use super::*;
     use crate::protocol::command::{
-        EjectSheet, GripSheet, HeadMove, LampMode, ReadHeadPosition, ReadHeadSpeed, ReadingCount,
-        Reset, RowScan, SampleRate, ScanDirection, SetHeadSpeed, SetLampMode, SetSampleRate,
-        SwitchLampOff,
+        EjectSheet, GripSheet, HeadMove, LampMode, ReadHeadPosition, ReadHeadSpeed, ReadLampMode,
+        ReadSampleRate, ReadingCount, Reset, RowScan, SampleRate, ScanDirection, SetHeadSpeed,
+        SetLampMode, SetSampleRate, SwitchLampOff,
     };
     use crate::units::HeadSpeed;
 
@@ -1248,7 +1340,11 @@ mod tests {
         mechanism.apply_reply(&request(SetLampMode(LampMode::On)), OK, false);
         assert_eq!(
             mechanism.settings(),
-            TrackedSettings { head_speed: Some(1000), lamp_mode: Some(1), sample_rate: Some(100) }
+            TrackedSettings {
+                head_speed: Some(Setting::Known(HeadSpeed::BASE)),
+                lamp_mode: Some(Setting::Known(LampMode::On)),
+                sample_rate: Some(Setting::Known(SampleRate::PerSecond100)),
+            }
         );
         // A change of LM starts a lamp epoch; setting the same value does not.
         assert!(mechanism.take_lamp_epoch_pending());
@@ -1259,9 +1355,18 @@ mod tests {
         assert_eq!(mechanism.settings().head_speed, None);
         // A query records the value read (exact width only).
         mechanism.apply_reply(&request(ReadHeadSpeed), Outcome::Answered(&[0x02, 0x93]), false);
-        assert_eq!(mechanism.settings().head_speed, Some(659));
+        let speed_659 = Some(Setting::Known(HeadSpeed::DEFAULT_ROW_MAX));
+        assert_eq!(mechanism.settings().head_speed, speed_659);
         mechanism.apply_reply(&request(ReadHeadSpeed), Outcome::Answered(&[0x02, 0x93, 0]), false);
-        assert_eq!(mechanism.settings().head_speed, Some(659));
+        assert_eq!(mechanism.settings().head_speed, speed_659);
+        // A value the driver never sets is kept as reported.
+        mechanism.apply_reply(&request(ReadHeadSpeed), Outcome::Answered(&[0x04, 0xB0]), false);
+        assert_eq!(mechanism.settings().head_speed, Some(Setting::OutOfRange(1200)));
+        assert_eq!(Setting::<HeadSpeed>::reported(1200).ticks_per_second(), 1200);
+        mechanism.apply_reply(&request(ReadLampMode), Outcome::Answered(&[2]), false);
+        assert_eq!(mechanism.settings().lamp_mode, Some(Setting::OutOfRange(2)));
+        mechanism.apply_reply(&request(ReadSampleRate), Outcome::Answered(&[0, 50]), false);
+        assert_eq!(mechanism.settings().sample_rate, Some(Setting::OutOfRange(50)));
         // Status 0x14 on any command forgets all three, and so does MR.
         mechanism.apply_reply(&request(GripSheet), ABORTED, false);
         assert_eq!(mechanism.settings(), TrackedSettings::default());

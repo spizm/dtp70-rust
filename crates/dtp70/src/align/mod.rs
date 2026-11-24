@@ -39,7 +39,7 @@ mod mapping;
 mod tests;
 
 pub(crate) use edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
-pub(crate) use mapping::{ChartMapping, InstrumentPoint};
+pub(crate) use mapping::{ChartMapping, InstrumentPoint, NotFiniteTicks};
 
 use log::{debug, info};
 
@@ -309,10 +309,10 @@ fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
 ) -> Result<(), Error> {
     let max_reverse = i64::from(instrument.mechanism().max_reverse_feed().get());
     let head = instrument.head_position()?;
-    let target = mapping.chart_to_instrument(point);
+    let target = mapping.chart_to_instrument(point)?;
     let mut dx = i64::from(target.x.get()) + i64::from(extra_x) - i64::from(head.x.get());
     let mut dy = i64::from(target.y.get()) - i64::from(head.y.get());
-    while max_reverse > 0 && dy < -max_reverse {
+    while dy < -max_reverse {
         debug!("dtp70: reverse feed of {} ticks split, moving {max_reverse} first", -dy);
         move_head(instrument, dx, -max_reverse)?;
         dx = 0;
@@ -413,8 +413,12 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
         return WindowPlan::NoEdge;
     }
 
-    let (dx, dy) =
+    let lengths =
         mapping.chart_length_to_ticks(Millimetres(dx_mm), Millimetres(end_y_mm - start_y_mm));
+    let Ok((dx, dy)) = lengths else {
+        debug!("dtp70: edge window maps to no finite ticks, not scanned");
+        return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+    };
     let Some((direction, steps)) = scan_direction(dx, dy) else {
         return WindowPlan::NoEdge;
     };
@@ -429,7 +433,10 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
     };
 
     let start = ChartPoint::new(start_x_mm, start_y_mm);
-    let start_ticks = mapping.chart_to_instrument(start);
+    let Ok(start_ticks) = mapping.chart_to_instrument(start) else {
+        debug!("dtp70: edge window start maps to no finite ticks, not scanned");
+        return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+    };
     let (start_x, start_y) = (start_ticks.x.get(), start_ticks.y.get());
     let steps_i32 = i32::from(steps);
     let (low_x, high_x, end_y) = if forward_offset_pair {
@@ -483,6 +490,14 @@ enum WindowScan {
     /// Scanned (the move and scan were sent): the edge, and for the forward-offset pair
     /// the offset; `None` if no edge was found.
     Scanned(Option<(InstrumentPoint, Option<ForwardOffset>)>),
+    /// The forward-offset pair was sent with this run-out: its edge and offset, `None`
+    /// if a scan had no edge, or its error.
+    Pair {
+        /// The run-out of the pair's scans.
+        runout: XTicks,
+        /// What the pair found.
+        result: Result<Option<(InstrumentPoint, ForwardOffset)>, Error>,
+    },
     /// Not scanned, counted as no edge.
     NoEdge,
     /// Not scanned: outside the limits.
@@ -496,13 +511,18 @@ enum WindowScan {
 /// run-up and run-out records dropped. A run-out that would cross X -9 is shortened to
 /// fit. **Moves the head** and lights the lamp.
 ///
-/// Returns the right to left edge and the offset; `None` if either scan has no edge.
+/// Returns the right to left edge and the offset, `None` if either scan has no edge, as
+/// [`WindowScan::Pair`] with the run-out used, also when the pair fails.
+///
+/// # Errors
+///
+/// [`Refusal::PositionUnknown`] before anything is decided.
 fn scan_forward_offset_pair<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     divisor: AlignmentDivisor,
     scale: &ScaleFactors,
     steps: u16,
-) -> Result<Option<(InstrumentPoint, ForwardOffset)>, Error> {
+) -> Result<WindowScan, Error> {
     let HeadPosition::Known { x: head_x, .. } = instrument.mechanism().position() else {
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
@@ -518,6 +538,18 @@ fn scan_forward_offset_pair<T: Transport, C: Clock>(
     } else {
         RUNUP_TICKS
     };
+    let result = scan_forward_offset_pair_with_runout(instrument, divisor, scale, steps, runout);
+    Ok(WindowScan::Pair { runout: XTicks::new(runout), result })
+}
+
+/// The two scans of the forward-offset pair with the run-out decided.
+fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
+    instrument: &mut Instrument<T, C>,
+    divisor: AlignmentDivisor,
+    scale: &ScaleFactors,
+    steps: u16,
+    runout: i32,
+) -> Result<Option<(InstrumentPoint, ForwardOffset)>, Error> {
     let total = u16::try_from(i32::from(steps) + RUNUP_TICKS + runout).unwrap_or(u16::MAX);
     let (runup_records, runout_records) =
         (RUNUP_TICKS.unsigned_abs() as usize, runout.unsigned_abs() as usize);
@@ -588,8 +620,7 @@ fn scan_edge_window<T: Transport, C: Clock>(
     let extra_x = if forward_offset_pair { RUNUP_TICKS } else { 0 };
     move_to_chart_point_plus_x(instrument, mapping, start, extra_x)?;
     if forward_offset_pair {
-        let pair = scan_forward_offset_pair(instrument, divisor, &mapping.scale(), steps)?;
-        return Ok(WindowScan::Scanned(pair.map(|(edge, offset)| (edge, Some(offset)))));
+        return scan_forward_offset_pair(instrument, divisor, &mapping.scale(), steps);
     }
     let scan = AlignmentScan::new(direction, steps)?;
     let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?;
@@ -628,7 +659,7 @@ fn search_top_edge<T: Transport, C: Clock>(
                 forward_offset_pair: false,
             };
             let outcome = scan_edge_window(instrument, divisor, mapping, window);
-            if matches!(outcome, Ok(WindowScan::Scanned(_))) {
+            if matches!(outcome, Ok(WindowScan::Scanned(_) | WindowScan::Pair { .. })) {
                 scans += 1;
             }
             match outcome {
@@ -644,7 +675,10 @@ fn search_top_edge<T: Transport, C: Clock>(
                     );
                     return (Ok(edge), scans);
                 }
-                Ok(WindowScan::Scanned(None) | WindowScan::NoEdge) => any_tried = true,
+                // The top edges are never searched with the pair.
+                Ok(WindowScan::Scanned(None) | WindowScan::NoEdge | WindowScan::Pair { .. }) => {
+                    any_tried = true;
+                }
                 // Only a command sent fails: the window was tried.
                 Err(error) => return (Err(error), scans + 1),
             }
@@ -672,8 +706,25 @@ pub(crate) struct ChartLocation {
     pub mapping: ChartMapping,
     /// The forward offset, measured at the left mark's outer edge.
     pub forward_offset: ForwardOffset,
+}
+
+/// What the page alignment did, recorded as it goes, so that a failed alignment still
+/// says how far it got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct AlignmentProgress {
     /// The `AS` scans sent to find the left and the right mark's top edge.
     pub top_edge_scans: [u32; 2],
+    /// The run-out of the forward-offset pair, once the pair was started.
+    pub forward_offset_runout: Option<XTicks>,
+}
+
+/// The page alignment's outcome: where the chart is, or the error, and what was done.
+#[derive(Debug)]
+pub(crate) struct ChartSearch {
+    /// What the alignment did, whether or not it succeeded.
+    pub progress: AlignmentProgress,
+    /// Where the chart is, or why it was not found.
+    pub location: Result<ChartLocation, Error>,
 }
 
 /// The page alignment, once per page: locates the chart from the first (black) segments
@@ -711,6 +762,29 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
     nominal: ChartMapping,
     divisor: AlignmentDivisor,
     tolerances: &Tolerances,
+) -> ChartSearch {
+    let mut progress = AlignmentProgress::default();
+    let location = locate_chart_recording(
+        instrument,
+        operator,
+        chart,
+        nominal,
+        divisor,
+        tolerances,
+        &mut progress,
+    );
+    ChartSearch { progress, location }
+}
+
+/// [`locate_chart`], recording in `progress` as it goes.
+fn locate_chart_recording<T: Transport, C: Clock>(
+    instrument: &mut Instrument<T, C>,
+    operator: &mut impl Operator,
+    chart: &Chart,
+    nominal: ChartMapping,
+    divisor: AlignmentDivisor,
+    tolerances: &Tolerances,
+    progress: &mut AlignmentProgress,
 ) -> Result<ChartLocation, Error> {
     info!(" Locating the chart");
     let mark_width = chart.pitch_x();
@@ -719,7 +793,6 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
     let left_centre = Millimetres(left_mark_x.get() + mark_width.get() / 2.0);
     let right_centre = Millimetres(chart.right_bar_inner_x().get() + mark_width.get() / 2.0);
     let mut window_mm = 2.0 * tolerances.patch_location().get();
-    let mut top_edge_scans = [0, 0];
 
     // 1. The top edges: the first probe of each mark moves toward the grid.
     let (left, scans) = search_top_edge(
@@ -732,8 +805,8 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
         Millimetres(mark_width.get() / 2.0),
         &mut window_mm,
     );
-    top_edge_scans[0] = scans;
-    let left = log_scans(left, top_edge_scans)?;
+    progress.top_edge_scans[0] = scans;
+    let left = log_scans(left, progress.top_edge_scans)?;
     let (right, scans) = search_top_edge(
         instrument,
         operator,
@@ -744,8 +817,8 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
         Millimetres(-mark_width.get() / 2.0),
         &mut window_mm,
     );
-    top_edge_scans[1] = scans;
-    let right = log_scans(right, top_edge_scans)?;
+    progress.top_edge_scans[1] = scans;
+    let right = log_scans(right, progress.top_edge_scans)?;
 
     // 2. The fit and the rotation limit.
     let mut mapping = ChartMapping::fit(
@@ -784,10 +857,13 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
         forward_offset_pair: true,
     };
     let (edge, forward_offset) = match scan_edge_window(instrument, divisor, &mapping, window)? {
-        WindowScan::Scanned(Some((edge, Some(forward_offset)))) => (edge, forward_offset),
+        WindowScan::Pair { runout, result } => {
+            progress.forward_offset_runout = Some(runout);
+            result?.ok_or(AlignmentError::MarkNotFound)?
+        }
         // Only a window too narrow to scan right to left is scanned without the pair;
         // the tolerances' ranges make that impossible.
-        WindowScan::Scanned(Some((_, None)) | None) | WindowScan::NoEdge => {
+        WindowScan::Scanned(_) | WindowScan::NoEdge => {
             return Err(AlignmentError::MarkNotFound.into());
         }
         WindowScan::OutsideLimits(error) => return Err(error.into()),
@@ -810,7 +886,7 @@ pub(crate) fn locate_chart<T: Transport, C: Clock>(
         mapping.rotation_deg(),
         forward_offset.offset.get()
     );
-    Ok(ChartLocation { mapping, forward_offset, top_edge_scans })
+    Ok(ChartLocation { mapping, forward_offset })
 }
 
 /// Logs the scans sent for the top edges when a search fails.
@@ -874,7 +950,7 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
         RowCheck::Y { length, .. } => (Millimetres(0.0), length),
         RowCheck::X { length, .. } => (-length, Millimetres(0.0)),
     };
-    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy);
+    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy)?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
     let (direction, steps) =
         scan_direction(dx_ticks, dy_ticks).unwrap_or((ScanDirection::Backward, 0));
@@ -930,13 +1006,34 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
     Ok(Millimetres(offset_mm))
 }
 
-/// The offsets the checks before a row applied.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The offsets the checks before a row measured: applied, or, for a check that failed
+/// on its limit, beyond it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct RowOffsets {
-    /// The Y offset, from the bar segment boundary.
-    pub y: Millimetres,
-    /// The X offset, from the left bar's outer edge: before even rows only.
+    /// The Y offset, from the bar segment boundary; `None` if not measured.
+    pub y: Option<Millimetres>,
+    /// The X offset, from the left bar's outer edge: before even rows only; `None` if not
+    /// measured.
     pub x: Option<Millimetres>,
+}
+
+/// The alignment before a row: the offsets measured, and whether it succeeded.
+#[derive(Debug)]
+pub(crate) struct RowAlignment {
+    /// The offsets measured, also when the alignment failed.
+    pub offsets: RowOffsets,
+    /// The alignment's error, if it failed.
+    pub result: Result<(), Error>,
+}
+
+/// The offset a row check measured: the one applied, or the one beyond the limit.
+fn measured_offset(result: &Result<Millimetres, Error>) -> Option<Millimetres> {
+    match result {
+        Ok(offset) | Err(Error::Alignment(AlignmentError::RowOffsetExceeded { offset, .. })) => {
+            Some(*offset)
+        }
+        Err(_) => None,
+    }
 }
 
 /// The alignment before row `row` (1 or more): a move to `row_end`, the bar centre where
@@ -946,9 +1043,8 @@ pub(crate) struct RowOffsets {
 /// over one bar width across the left bar's outer edge. Each offset corrects `mapping`.
 /// **Moves the head and the paper** and lights the lamp.
 ///
-/// # Errors
-///
-/// As [`move_to_chart_point`] and [`correct_row_offset`].
+/// The result's error is as [`move_to_chart_point`] and [`correct_row_offset`]; the
+/// offsets measured before it are kept (one beyond its limit included).
 pub(crate) fn align_before_row<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     mapping: &mut ChartMapping,
@@ -957,28 +1053,37 @@ pub(crate) fn align_before_row<T: Transport, C: Clock>(
     row: usize,
     row_end: ChartPoint,
     boundary_y: Millimetres,
-) -> Result<RowOffsets, Error> {
+) -> RowAlignment {
     let measure_x = row.is_multiple_of(2);
     info!(
         " Row alignment before row {row}: move to the bar, AS T->B (Y){}",
         if measure_x { ", AS R->L (X)" } else { "" }
     );
-    move_to_chart_point(instrument, mapping, row_end)?;
+    let mut offsets = RowOffsets::default();
+    if let Err(error) = move_to_chart_point(instrument, mapping, row_end) {
+        return RowAlignment { offsets, result: Err(error) };
+    }
     let y = correct_row_offset(
         instrument,
         mapping,
         divisor,
         RowCheck::Y { length: chart.pitch_y(), expected_y: boundary_y },
-    )?;
-    let x = if measure_x {
-        Some(correct_row_offset(
+    );
+    offsets.y = measured_offset(&y);
+    if let Err(error) = y {
+        return RowAlignment { offsets, result: Err(error) };
+    }
+    if measure_x {
+        let x = correct_row_offset(
             instrument,
             mapping,
             divisor,
             RowCheck::X { length: chart.pitch_x(), expected_x: chart.left_bar_outer_x() },
-        )?)
-    } else {
-        None
-    };
-    Ok(RowOffsets { y, x })
+        );
+        offsets.x = measured_offset(&x);
+        if let Err(error) = x {
+            return RowAlignment { offsets, result: Err(error) };
+        }
+    }
+    RowAlignment { offsets, result: Ok(()) }
 }

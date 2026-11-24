@@ -33,7 +33,8 @@ pub use calibration::{
     warmup_reading_count,
 };
 pub use checks::{
-    DarkReference, HealthWarning, UvDetection, check_health, detect_backer, verify_required,
+    DarkReference, HealthWarning, UvDetection, check_health, detect_backer, health_warning,
+    verify_required,
 };
 pub use constants::{
     ChannelWavelengths, CrossTalk, PlaqueReflectance, SpectralConstants, UvReferences,

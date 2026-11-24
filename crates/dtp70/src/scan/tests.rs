@@ -1,18 +1,24 @@
 //! The pure parts of the page read: patch cutting as a function of samples and geometry
-//! (checked as properties over generated rows), the head speed rule, the run-up fit, the
-//! row sample check and the gap finder.
+//! (checked as properties over generated rows, against the windows the C driver's cut
+//! computes for the same geometries), the head speed rule, the run-up fit, the row sample
+//! check and the gap finder.
+
+mod oracle;
+
+use oracle::{c_window, generated_positions, geometries};
 
 use super::cut::{
     CutPatch, RowSample, RowWindows, SAMPLE_RATIO_MAX, cut_row, find_runs, samples_differ,
 };
 use super::row::{
     RowLine, RowTravel, check_row_samples, find_row_gaps, fit_row_runup, row_head_speed,
-    truncated_speed,
+    settable_head_speed, truncated_speed,
 };
 use crate::align::{ChartMapping, RUNUP_TICKS};
-use crate::chart::{APERTURE_MM, ChartPoint};
+use crate::chart::ChartPoint;
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::options::{Tolerance, Tolerances};
+use crate::protocol::command::FormError;
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
 use crate::units::{Band, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 
@@ -49,35 +55,22 @@ fn scale() -> ScaleFactors {
 }
 
 /// A generated row: columns of uniform patches, each `ratio` brighter than the one
-/// before (so that neighbours differ), read at a regular step from a random phase.
+/// before (so that neighbours differ), read at a regular step from a random phase. Its
+/// geometry is one of the C oracle's, whose windows the C driver's cut computed
+/// ([`c_window`]).
 struct GeneratedRow {
+    geometry: usize,
     windows: RowWindows,
     levels: Vec<f64>,
     samples: Vec<RowSample>,
 }
 
-fn generated_row(rng: &mut Rng, left_to_right: bool) -> GeneratedRow {
-    let columns = 1 + rng.below(20);
-    let pitch_mm = rng.range(6.0, 20.0);
-    let reading_step_mm = rng.range(0.3, 1.6);
-    let windows = RowWindows {
-        grid_left_mm: rng.range(-110.0, -20.0),
-        pitch_mm,
-        columns,
-        reading_step_mm,
-        patch_exclusion_mm: rng.range(0.0, 1.0),
-        forward_offset_mm: if left_to_right { rng.range(-1.0, 1.0) } else { 0.0 },
-    };
-    let levels: Vec<f64> = (0..columns).map(|column| 0.05 * 1.3_f64.powi(column as i32)).collect();
+fn generated_row(rng: &mut Rng, geometry: usize, left_to_right: bool) -> GeneratedRow {
+    let windows = geometries()[geometry].windows;
+    let levels: Vec<f64> =
+        (0..windows.columns).map(|column| 0.05 * 1.3_f64.powi(column as i32)).collect();
     // The row runs from the left bar's centre to the right bar's.
-    let start_mm = windows.grid_left_mm - pitch_mm / 2.0 + rng.range(0.0, reading_step_mm);
-    let end_mm = windows.grid_left_mm + (columns as f64 + 0.5) * pitch_mm;
-    let mut positions = Vec::new();
-    let mut x_mm = start_mm;
-    while x_mm < end_mm {
-        positions.push(x_mm);
-        x_mm += reading_step_mm;
-    }
+    let mut positions = generated_positions(&windows, rng.range(0.0, windows.reading_step_mm));
     if !left_to_right {
         positions.reverse();
     }
@@ -85,8 +78,8 @@ fn generated_row(rng: &mut Rng, left_to_right: bool) -> GeneratedRow {
         .into_iter()
         .map(|x_mm| {
             // The patch under the aperture's centre (the bars read as paper here).
-            let column = ((x_mm - windows.grid_left_mm) / pitch_mm).floor();
-            let level = if column >= 0.0 && (column as usize) < columns {
+            let column = ((x_mm - windows.grid_left_mm) / windows.pitch_mm).floor();
+            let level = if column >= 0.0 && (column as usize) < windows.columns {
                 levels[column as usize]
             } else {
                 0.9
@@ -94,16 +87,7 @@ fn generated_row(rng: &mut Rng, left_to_right: bool) -> GeneratedRow {
             RowSample { x_mm, reflectance: flat(level) }
         })
         .collect();
-    GeneratedRow { windows, levels, samples }
-}
-
-/// The window of `column` as the cut computes it.
-fn window(windows: &RowWindows, column: usize, forward_row: bool) -> (f64, f64) {
-    let margin =
-        0.5 * APERTURE_MM + windows.reading_step_mm / 2.0 + windows.patch_exclusion_mm / 2.0;
-    let shift = if forward_row { windows.forward_offset_mm } else { 0.0 };
-    let left = windows.grid_left_mm + column as f64 * windows.pitch_mm;
-    (left + margin + shift, left + windows.pitch_mm - margin + shift)
+    GeneratedRow { geometry, windows, levels, samples }
 }
 
 #[test]
@@ -112,13 +96,14 @@ fn uniform_patches_are_read_back_exactly_from_their_windows() {
     // trimmed, and their mean is the patch's level, whatever the geometry, the phase and
     // the direction.
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let geometries = geometries().len();
     for case in 0..2000 {
         let left_to_right = case % 2 == 0;
-        let row = generated_row(&mut rng, left_to_right);
+        let row = generated_row(&mut rng, (case / 2) % geometries, left_to_right);
         let patches = cut_row(&row.windows, &row.samples);
         assert_eq!(patches.len(), row.windows.columns);
         for (column, patch) in patches.iter().enumerate() {
-            let (lo, hi) = window(&row.windows, column, left_to_right);
+            let (lo, hi) = c_window(row.geometry, column, left_to_right);
             let inside = row.samples.iter().filter(|s| lo < s.x_mm && s.x_mm < hi).count();
             // The samples inside a window all see the patch: its edges are at least half
             // the aperture inside it, but the forward offset may shift the window by up
@@ -143,9 +128,10 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
     // window's samples (the weights are positive inside the window), and used + trimmed is
     // the number of samples in the window; a column whose window is empty keeps its place.
     let mut rng = Rng(42);
+    let geometries = geometries().len();
     for case in 0..2000 {
         let left_to_right = rng.below(2) == 0;
-        let mut row = generated_row(&mut rng, left_to_right);
+        let mut row = generated_row(&mut rng, case % geometries, left_to_right);
         for sample in &mut row.samples {
             let noisy: [f64; Band::COUNT] = std::array::from_fn(|band| {
                 sample.reflectance[Band::from_index(band).unwrap()] * rng.range(0.85, 1.15)
@@ -155,14 +141,14 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
         // Empty one column's window now and then.
         let emptied = (rng.below(3) == 0).then(|| rng.below(row.windows.columns));
         if let Some(column) = emptied {
-            let (lo, hi) = window(&row.windows, column, left_to_right);
+            let (lo, hi) = c_window(row.geometry, column, left_to_right);
             row.samples.retain(|s| !(lo < s.x_mm && s.x_mm < hi));
         }
         let forward_row = row.samples.len() > 1
             && row.samples.last().unwrap().x_mm > row.samples.first().unwrap().x_mm;
         let patches = cut_row(&row.windows, &row.samples);
         for (column, patch) in patches.iter().enumerate() {
-            let (lo, hi) = window(&row.windows, column, forward_row);
+            let (lo, hi) = c_window(row.geometry, column, forward_row);
             let inside: Vec<&RowSample> =
                 row.samples.iter().filter(|s| lo < s.x_mm && s.x_mm < hi).collect();
             if Some(column) == emptied {
@@ -189,8 +175,9 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
 fn the_direction_does_not_matter_without_a_forward_offset() {
     // The same samples in the other order cut into the same patches.
     let mut rng = Rng(7);
-    for _ in 0..500 {
-        let mut row = generated_row(&mut rng, true);
+    let geometries = geometries().len();
+    for case in 0..500 {
+        let mut row = generated_row(&mut rng, case % geometries, true);
         row.windows.forward_offset_mm = 0.0;
         let forward = cut_row(&row.windows, &row.samples);
         row.samples.reverse();
@@ -315,13 +302,29 @@ fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result
 }
 
 #[test]
+fn a_head_speed_outside_the_allowed_range_is_refused_not_replaced() {
+    // An HS outside 50..=1000 is refused as the allow list refuses it, never sent as
+    // another speed.
+    assert_eq!(settable_head_speed(599), Ok(HeadSpeed::new(599).unwrap()));
+    assert_eq!(settable_head_speed(50), Ok(HeadSpeed::MIN));
+    for ticks_per_second in [49, 0, -1, 1001, 70_000] {
+        assert!(
+            matches!(settable_head_speed(ticks_per_second), Err(FormError::OutOfRange(_))),
+            "{ticks_per_second}"
+        );
+    }
+    assert_eq!(truncated_speed(f64::NAN), 0);
+    assert_eq!(truncated_speed(599.9), 599);
+}
+
+#[test]
 fn the_head_speed_rule() {
     // test_dtp70.c: 10 mm patches at HS 599; ExpectedReads 5: HS 412; with the cap at
     // 300: 300; ExpectedReads 6 under a cap of 400: 356; 20 mm patches capped at 659,
     // faster with the cap at 1000.
     let mut tolerances = Tolerances::default();
     let speed_of = |t: &Tolerances, pitch, expected, cap| {
-        truncated_speed(speed(t, pitch, expected, cap).unwrap()).ticks_per_second()
+        truncated_speed(speed(t, pitch, expected, cap).unwrap())
     };
     assert_eq!(speed_of(&tolerances, 10.0, 3.0, 659), 599);
     assert_eq!(speed_of(&tolerances, 10.0, 5.0, 659), 412);
@@ -356,22 +359,24 @@ fn the_run_up_fits_or_is_shortened() {
     // The Letter page, nominal: the run-up fits.
     let mapping = ChartMapping::nominal(XTicks::new(32), scale());
     let letter = RowLine { start_x_mm: -75.0, centre_y_mm: 165.0, length_mm: 150.0 };
-    let fit = fit_row_runup(&mapping, letter).unwrap();
+    let fit = fit_row_runup(&mapping, letter).unwrap().unwrap();
     let runup_mm = f64::from(RUNUP_TICKS) * scale().x_mm_per_tick();
     assert_eq!((fit.runin_mm, fit.runout_mm, fit.shortened), (runup_mm, runup_mm, false));
     // test_dtp70.c, 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let wide = RowLine { start_x_mm: -95.0, centre_y_mm: 165.0, length_mm: 190.0 };
-    let fit = fit_row_runup(&mapping, wide).unwrap();
+    let fit = fit_row_runup(&mapping, wide).unwrap().unwrap();
     assert!(fit.shortened && fit.runin_mm == runup_mm && fit.runout_mm < runup_mm);
-    let start = mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin_mm, 165.0));
-    let (dx, _) = mapping.chart_offset_to_instrument(
-        Millimetres(190.0 + fit.runin_mm + fit.runout_mm),
-        Millimetres(0.0),
-    );
+    let start = mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin_mm, 165.0)).unwrap();
+    let (dx, _) = mapping
+        .chart_offset_to_instrument(
+            Millimetres(190.0 + fit.runin_mm + fit.runout_mm),
+            Millimetres(0.0),
+        )
+        .unwrap();
     assert!(start.x.get() + dx.get() <= 939);
     // A row longer than the travel does not fit at all.
     let too_wide = RowLine { start_x_mm: -110.0, centre_y_mm: 165.0, length_mm: 240.0 };
-    let no_fit = fit_row_runup(&mapping, too_wide).unwrap_err();
+    let no_fit = fit_row_runup(&mapping, too_wide).unwrap().unwrap_err();
     assert!(no_fit.shortened);
 }
 

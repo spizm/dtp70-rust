@@ -9,7 +9,6 @@ use super::panel::{FirstPoll, poll_while_user_abort, set_led, wait_button_releas
 use super::{death_error, is_user_abort_status};
 use crate::error::{AbortSource, Error};
 use crate::instrument::Instrument;
-use crate::link::EventLog;
 use crate::mechanism::{Lamp, SheetAtStart};
 use crate::options::Options;
 use crate::protocol::command::{
@@ -142,7 +141,7 @@ pub(crate) fn start_session<T: Transport, C: Clock>(
         }
     };
     // Events queued with stale replies belong to the earlier session.
-    *instrument.events_mut() = EventLog::default();
+    instrument.events_mut().clear();
     let reply = answer.inspect_err(|error| match error {
         Error::Transport(TransportError::Timeout) => debug!(
             "dtp70: no reply to MN: the DTP70 is not responding, power-cycle it and try again"
@@ -283,8 +282,8 @@ pub(crate) fn identify<T: Transport, C: Clock, K>(
     let mut round: u32 = 1;
     loop {
         let events = instrument.events_mut();
-        events.user_abort_status = false;
-        events.button_held = false;
+        events.clear_user_abort_status();
+        events.clear_button_hold();
         let identity = read_identity(instrument, model)?;
         let constants = load_constants(instrument)?;
         if !instrument.events().release_wait_pending() {
@@ -446,7 +445,7 @@ mod tests {
             assert_eq!(script.sent(), ["MN"]);
             assert_eq!(script.read_timeouts(), 0);
             // The earlier session's events are forgotten.
-            assert_eq!(*instrument.events(), EventLog::default());
+            assert_eq!(*instrument.events(), crate::link::EventLog::default());
             // In step: the next command gets its own reply.
             script.ok(FIRMWARE);
             assert!(instrument.version(VersionId::Firmware).unwrap().starts_with(FIRMWARE_PREFIX));

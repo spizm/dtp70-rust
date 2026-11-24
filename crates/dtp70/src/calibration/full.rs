@@ -15,7 +15,8 @@ use crate::protocol::command::{LampMode, Location, ReadingCount, SampleRate, UvR
 use crate::session::check_abort;
 use crate::spectral::{
     DarkReference, PerBand, Reading, Sample, ScanAverage, ScanCalibration, UvDetection,
-    UvReferences, check_health, detect_backer, verify_required, warmup_reading_count,
+    UvReferences, check_health, detect_backer, health_warning, verify_required,
+    warmup_reading_count,
 };
 use crate::transport::{Clock, Transport};
 use crate::units::{Band, HeadSpeed};
@@ -78,8 +79,8 @@ impl PageCalibration {
         instrument.set_head_speed(row_speed)?;
         let schedule = RecalibrationSchedule::start(
             instrument.now(),
-            self.initial_interval,
-            self.max_interval,
+            self.initial_interval_s,
+            self.max_interval_s,
         );
         self.collect_lamp_off_events(instrument);
         verify_required(&self.required, uv_index, backer).inspect_err(|error| {
@@ -173,7 +174,8 @@ impl PageCalibration {
     }
 
     /// The health check: `SS` and `GG 00`, then [`check_health`] on the raw white. The
-    /// result is recorded; a warning is counted and logged but does not fail.
+    /// result is recorded; a warning is counted and logged, whether or not the check
+    /// fails, and never fails it.
     pub(super) fn check_health<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
@@ -187,7 +189,7 @@ impl PageCalibration {
             "dtp70: health check: 560 nm {white_560_counts:.0} counts, SS {factory_white_560}, \
              GG {lamp_usage} -> {verdict:?}"
         );
-        if let Ok(Some(warning)) = verdict {
+        if let Some(warning) = health_warning(white_raw, factory_white_560, lamp_usage) {
             self.info.warnings = self.info.warnings.saturating_add(1);
             self.info.last_warning = Some(warning);
             info!("dtp70: calibration warning: {warning}");

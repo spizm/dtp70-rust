@@ -1,6 +1,7 @@
 //! The instrument: every command, guarded, sent and accounted for.
 //!
-//! [`Instrument`] joins the [`Link`] and the [`Mechanism`]. Every command takes the same
+//! [`Instrument`] joins the link (the exchanges over the transport) and the [`Mechanism`].
+//! Every command takes the same
 //! route, in this order:
 //!
 //! 1. refuse on a dead session;
@@ -17,9 +18,11 @@ use std::time::Duration;
 
 use log::debug;
 
-use crate::error::{Error, ProtocolError};
-use crate::link::{Drained, EventLog, Link, MaybeReply, Reply, StreamEnd};
-use crate::mechanism::{Mechanism, Outcome, SheetAtStart};
+pub use crate::link::EventLog;
+
+use crate::error::{Error, FatalError, ProtocolError};
+use crate::link::{Drained, Link, MaybeReply, Reply, StreamEnd};
+use crate::mechanism::{Mechanism, Outcome, Setting, SheetAtStart};
 use crate::protocol::command::{
     ALIGNMENT_RECORD_BYTES, AlignmentRecord, AlignmentScan, Command, CommandForm, EjectSheet,
     GripSheet, HeadMove, LampMode, LedState, Location, MEASUREMENT_RECORD_BYTES, MeasurementRecord,
@@ -34,6 +37,20 @@ use crate::protocol::event::Event;
 use crate::protocol::status::{InstrumentStatus, WireStatus};
 use crate::transport::{Clock, Transport};
 use crate::units::{Band, Celsius, HeadSpeed, ScaleFactors, YTicks};
+
+/// A method public to the crate's own integration tests with the feature `test-hooks`, and
+/// crate-internal otherwise: it sets what the guards check against without a chart read.
+macro_rules! test_hook {
+    ($(#[$meta:meta])* fn $name:ident $($rest:tt)*) => {
+        #[cfg(feature = "test-hooks")]
+        $(#[$meta])*
+        pub fn $name $($rest)*
+
+        #[cfg(not(feature = "test-hooks"))]
+        $(#[$meta])*
+        pub(crate) fn $name $($rest)*
+    };
+}
 
 /// The instrument in one session: the link, and what the driver knows about the
 /// mechanism and the LED.
@@ -107,14 +124,26 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 
     /// The link.
     #[must_use]
-    pub const fn link(&self) -> &Link<T, C> {
+    pub(crate) const fn link(&self) -> &Link<T, C> {
         &self.link
+    }
+
+    /// The failure that killed the session, if one did.
+    #[must_use]
+    pub const fn death(&self) -> Option<&FatalError> {
+        self.link.death()
     }
 
     /// The mechanism record.
     #[must_use]
     pub const fn mechanism(&self) -> &Mechanism {
         &self.mechanism
+    }
+
+    /// The mechanism record, to set up a unit test's state directly.
+    #[cfg(test)]
+    pub(crate) const fn mechanism_mut_for_tests(&mut self) -> &mut Mechanism {
+        &mut self.mechanism
     }
 
     /// The LED state last set and acknowledged, `None` if not known (at the session start
@@ -132,14 +161,14 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     }
 
     /// Records that the LED is not to be used for the rest of the session.
-    pub const fn mark_led_unsupported(&mut self) {
+    pub(crate) const fn mark_led_unsupported(&mut self) {
         self.led_unsupported = true;
     }
 
     /// Records again what a button hold made the firmware do, in case a command sent
     /// since the hold's event changed the record (a stream lights the lamp): no sheet
     /// gripped, the lamp off, the LED not known. Sends nothing.
-    pub const fn record_hold_aftermath(&mut self) {
+    pub(crate) const fn record_hold_aftermath(&mut self) {
         self.mechanism.assume_no_sheet();
         self.mechanism.assume_lamp_off();
         self.led = None;
@@ -152,7 +181,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     }
 
     /// The events recorded, to clear the ones acted on.
-    pub const fn events_mut(&mut self) -> &mut EventLog {
+    pub(crate) const fn events_mut(&mut self) -> &mut EventLog {
         self.link.events_mut()
     }
 
@@ -175,7 +204,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 
     /// Kills the session because the replies were found one out of step at its start.
     /// Returns the error to report.
-    pub fn declare_out_of_step(&mut self) -> Error {
+    pub(crate) fn declare_out_of_step(&mut self) -> Error {
         self.link.declare_out_of_step()
     }
 
@@ -183,44 +212,52 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     // The mechanism record, as the layers above set it
 
     /// Uses the instrument's `SF` scale for the guards from now on.
-    pub const fn set_scale_factors(&mut self, scale: ScaleFactors) {
+    pub(crate) const fn set_scale_factors(&mut self, scale: ScaleFactors) {
         self.mechanism.set_scale(scale);
     }
 
-    /// Allows reverse feeds and diagonal row scans (for a sheet read only), or forbids
-    /// them.
-    pub const fn allow_reverse_moves(&mut self, allowed: bool) {
-        self.mechanism.set_reverse_moves_allowed(allowed);
+    test_hook! {
+        /// Runs `read` with reverse feeds and diagonal row scans allowed (a sheet read),
+        /// and forbids them again when it returns, whatever it returns: they cannot stay
+        /// allowed after the read.
+        fn with_reverse_moves<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
+            self.mechanism.set_reverse_moves_allowed(true);
+            let result = read(self);
+            self.mechanism.set_reverse_moves_allowed(false);
+            result
+        }
     }
 
-    /// Sets the highest Y a forward move may reach on the held sheet. Returns `false`,
-    /// changing nothing, if no sheet is held.
-    pub const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
-        self.mechanism.set_y_ceiling(ceiling)
+    test_hook! {
+        /// Sets the highest Y a forward move may reach on the held sheet (a chart read
+        /// sets it from the chart). Returns `false`, changing nothing, if no sheet is held.
+        fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
+            self.mechanism.set_y_ceiling(ceiling)
+        }
     }
 
     /// Records that a chart read succeeded on the held sheet.
-    pub const fn mark_sheet_read(&mut self) {
+    pub(crate) const fn mark_sheet_read(&mut self) {
         self.mechanism.mark_sheet_read();
     }
 
     /// Records that every `EP` of an eject failed.
-    pub const fn mark_eject_failed(&mut self) {
+    pub(crate) const fn mark_eject_failed(&mut self) {
         self.mechanism.mark_eject_failed();
     }
 
     /// Records that no sheet is gripped, without an `EP` (the caller says so).
-    pub const fn assume_no_sheet(&mut self) {
+    pub(crate) const fn assume_no_sheet(&mut self) {
         self.mechanism.assume_no_sheet();
     }
 
     /// Takes the lamp epoch flag (see [`Mechanism::lamp_epoch_pending`]).
-    pub const fn take_lamp_epoch_pending(&mut self) -> bool {
+    pub(crate) const fn take_lamp_epoch_pending(&mut self) -> bool {
         self.mechanism.take_lamp_epoch_pending()
     }
 
     /// Takes the count of lamp-off events in a sheet read.
-    pub const fn take_lamp_off_events_in_read(&mut self) -> u32 {
+    pub(crate) const fn take_lamp_off_events_in_read(&mut self) -> u32 {
         self.mechanism.take_lamp_off_events_in_read()
     }
 
@@ -293,7 +330,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
             record_event(&mut self.mechanism, &mut self.led, *event);
         }
         let request = Request::Command(*command);
-        let button_held = self.link.events().button_held;
+        let button_held = self.link.events().button_held();
         let mnemonic = command.mnemonic();
         if reply.status != crate::protocol::status::STATUS_OK {
             let user_abort = reply.status == InstrumentStatus::UserAbort.code();
@@ -323,7 +360,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         for event in &reply.events {
             record_event(&mut self.mechanism, &mut self.led, *event);
         }
-        let button_held = self.link.events().button_held;
+        let button_held = self.link.events().button_held();
         match reply.end {
             StreamEnd::Complete(data) => {
                 self.mechanism.apply_reply(&request, Outcome::Answered(&[]), button_held);
@@ -519,22 +556,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_head_speed(&mut self, speed: HeadSpeed) -> Result<(), Error> {
-        if self.mechanism.settings().head_speed == Some(speed.ticks_per_second()) {
+        if self.mechanism.settings().head_speed == Some(Setting::Known(speed)) {
             return Ok(());
         }
         self.command(SetHeadSpeed(speed))
     }
 
-    /// The head speed in force, ticks/s: the one last set or read, queried with `HS` only
-    /// if it is not known. Nothing moves.
+    /// The head speed in force: the one last set or read, queried with `HS` only if it is
+    /// not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn head_speed(&mut self) -> Result<u16, Error> {
+    pub fn head_speed(&mut self) -> Result<Setting<HeadSpeed>, Error> {
         match self.mechanism.settings().head_speed {
             Some(speed) => Ok(speed),
-            None => self.command(ReadHeadSpeed),
+            None => self.command(ReadHeadSpeed).map(Setting::<HeadSpeed>::reported),
         }
     }
 
@@ -544,22 +581,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_lamp_mode(&mut self, mode: LampMode) -> Result<(), Error> {
-        if self.mechanism.settings().lamp_mode == Some(mode.byte()) {
+        if self.mechanism.settings().lamp_mode == Some(Setting::Known(mode)) {
             return Ok(());
         }
         self.command(SetLampMode(mode))
     }
 
-    /// The lamp mode in force (0 off, 1 on): the one last set or read, queried with `LM`
-    /// only if it is not known. Nothing moves.
+    /// The lamp mode in force: the one last set or read, queried with `LM` only if it is
+    /// not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn lamp_mode(&mut self) -> Result<u8, Error> {
+    pub fn lamp_mode(&mut self) -> Result<Setting<LampMode>, Error> {
         match self.mechanism.settings().lamp_mode {
             Some(mode) => Ok(mode),
-            None => self.command(ReadLampMode),
+            None => self.command(ReadLampMode).map(Setting::<LampMode>::reported),
         }
     }
 
@@ -569,22 +606,22 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     ///
     /// As [`Self::command`].
     pub fn set_sample_rate(&mut self, rate: SampleRate) -> Result<(), Error> {
-        if self.mechanism.settings().sample_rate == Some(rate.readings_per_second()) {
+        if self.mechanism.settings().sample_rate == Some(Setting::Known(rate)) {
             return Ok(());
         }
         self.command(SetSampleRate(rate))
     }
 
-    /// The sample rate in force, readings/s: the one last set or read, queried with `SR`
-    /// only if it is not known. Nothing moves.
+    /// The sample rate in force: the one last set or read, queried with `SR` only if it
+    /// is not known. Nothing moves.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn sample_rate(&mut self) -> Result<u16, Error> {
+    pub fn sample_rate(&mut self) -> Result<Setting<SampleRate>, Error> {
         match self.mechanism.settings().sample_rate {
             Some(rate) => Ok(rate),
-            None => self.command(ReadSampleRate),
+            None => self.command(ReadSampleRate).map(Setting::<SampleRate>::reported),
         }
     }
 
@@ -753,7 +790,7 @@ mod tests {
         bytes.extend(event(0xFF, 4));
         script.packet(&bytes);
         instrument.head_position().unwrap();
-        assert!(!instrument.events().button_held);
+        assert!(!instrument.events().button_held());
         let sent = script.writes().len();
         let error = instrument.move_head_by(head_move(300, 0)).unwrap_err();
         assert_eq!(
@@ -763,7 +800,7 @@ mod tests {
             })
         );
         assert_eq!(script.writes().len(), sent);
-        assert!(instrument.events().button_held);
+        assert!(instrument.events().button_held());
         assert_eq!(instrument.mechanism().sheet(), Sheet::Out);
         assert_eq!(
             (instrument.mechanism().y_floor(), instrument.mechanism().y_ceiling()),
@@ -804,16 +841,16 @@ mod tests {
         instrument.set_head_speed(HeadSpeed::BASE).unwrap();
         instrument.set_lamp_mode(LampMode::On).unwrap();
         instrument.set_sample_rate(SampleRate::PerSecond100).unwrap();
-        assert_eq!(instrument.head_speed().unwrap(), 1000);
-        assert_eq!(instrument.lamp_mode().unwrap(), 1);
-        assert_eq!(instrument.sample_rate().unwrap(), 100);
+        assert_eq!(instrument.head_speed().unwrap(), Setting::Known(HeadSpeed::BASE));
+        assert_eq!(instrument.lamp_mode().unwrap(), Setting::Known(LampMode::On));
+        assert_eq!(instrument.sample_rate().unwrap(), Setting::Known(SampleRate::PerSecond100));
         assert_eq!(script.sent(), ["HS 03 e8", "LM 01", "SR 00 64"]);
         // MR forgets them: the next read queries, the next set sends.
         script.ok(&[]);
         instrument.reset().unwrap();
         script.ok(&[0x02, 0x93]);
-        assert_eq!(instrument.head_speed().unwrap(), 659);
-        assert_eq!(instrument.head_speed().unwrap(), 659);
+        assert_eq!(instrument.head_speed().unwrap().ticks_per_second(), 659);
+        assert_eq!(instrument.head_speed().unwrap().ticks_per_second(), 659);
         script.ok(&[]);
         instrument.set_head_speed(HeadSpeed::BASE).unwrap();
         assert_eq!(script.sent()[3..], ["MR", "HS", "HS 03 e8"]);
@@ -866,7 +903,7 @@ mod tests {
         let error = instrument.grip_sheet().unwrap_err();
         assert!(error.is_user_abort());
         assert_eq!(instrument.mechanism().sheet(), Sheet::Out);
-        assert!(instrument.events().user_abort_status);
+        assert!(instrument.events().user_abort_status());
     }
 
     #[test]

@@ -51,7 +51,7 @@ fn page(sim: &SimulatedInstrument, grid: &ChartGrid) -> (SimInstrument, Chart) {
     instrument.set_scale_factors(scale());
     instrument.grip_sheet().unwrap();
     assert!(instrument.set_y_ceiling(chart.y_ceiling(&scale())));
-    instrument.allow_reverse_moves(true);
+    instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
     (instrument, chart)
 }
 
@@ -61,8 +61,17 @@ fn locate(
     chart: &Chart,
     operator: &mut impl Operator,
 ) -> Result<ChartLocation, Error> {
-    let nominal = nominal_mapping(instrument, scale())?;
-    let divisor = read_alignment_divisor(instrument)?;
+    search(instrument, chart, operator).location
+}
+
+/// [`locate`], with what the alignment recorded.
+fn search(
+    instrument: &mut SimInstrument,
+    chart: &Chart,
+    operator: &mut impl Operator,
+) -> ChartSearch {
+    let nominal = nominal_mapping(instrument, scale()).unwrap();
+    let divisor = read_alignment_divisor(instrument).unwrap();
     locate_chart(instrument, operator, chart, nominal, divisor, &Tolerances::default())
 }
 
@@ -117,7 +126,8 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     // alignment of the calibration sheet at carriage X offset 21.2 mm, Y 1.4 mm.
     let sim = SimulatedInstrument::new();
     let (mut instrument, chart) = page(&sim, &letter_grid());
-    let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
+    let search = search(&mut instrument, &chart, &mut NoOperator);
+    let location = search.location.unwrap();
     assert_eq!(sent(&sim), letter_sequence(67, 84));
 
     // test_dtp70.c, the Letter read: the true dX is -(21.2 + 215.9 / 2), dY -1.4.
@@ -127,14 +137,15 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     assert!(mapping.rotation_deg().abs() < 0.05);
     assert!(location.forward_offset.offset.get().abs() < 0.3);
     assert_eq!(location.forward_offset.runout, XTicks::new(RUNUP_TICKS));
-    assert_eq!(location.top_edge_scans, [1, 1]);
+    assert_eq!(search.progress.top_edge_scans, [1, 1]);
+    assert_eq!(search.progress.forward_offset_runout, Some(XTicks::new(RUNUP_TICKS)));
 
     // The alignment before row 1 (lines 117-121) from where row 0 ended (MS 721 0 from
     // X 154), and the move to row 1's start (122-123).
     move_head_to_x(&mut instrument, 875);
     let mut mapping = location.mapping;
     let before = sent(&sim).len();
-    let offsets = align_before_row(
+    let alignment = align_before_row(
         &mut instrument,
         &mut mapping,
         divisor(),
@@ -142,10 +153,11 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
         1,
         ChartPoint::new(75.0, 165.0),
         Millimetres(170.0),
-    )
-    .unwrap();
+    );
+    alignment.result.unwrap();
+    let offsets = alignment.offsets;
     assert_eq!(offsets.x, None);
-    assert!(offsets.y.get().abs() < 0.5);
+    assert!(offsets.y.unwrap().get().abs() < 0.5);
     move_to_chart_point(&mut instrument, &mapping, ChartPoint::new(75.0, 175.0)).unwrap();
     assert_eq!(sent(&sim)[before..], letter_sequence(117, 123));
 
@@ -153,7 +165,7 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     // the plaque (ML 01): the alignment before row 2, with the X check (lines 139-146).
     instrument.move_to_location(Location::Plaque).unwrap();
     let before = sent(&sim).len();
-    let offsets = align_before_row(
+    let alignment = align_before_row(
         &mut instrument,
         &mut mapping,
         divisor(),
@@ -161,8 +173,10 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
         2,
         ChartPoint::new(-75.0, 175.0),
         Millimetres(180.0),
-    )
-    .unwrap();
+    );
+    alignment.result.unwrap();
+    let offsets = alignment.offsets;
+    assert!(offsets.y.is_some());
     assert!(offsets.x.is_some_and(|x| x.get().abs() < 0.5));
     assert_eq!(sent(&sim)[before..], letter_sequence(139, 146));
     assert!(sim.violations().is_empty() && sim.breaches_of_guards().is_empty());
@@ -186,7 +200,8 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping.chart_offset_to_instrument(Millimetres(150.0), Millimetres(0.0));
+        let (dx, dy) =
+            mapping.chart_offset_to_instrument(Millimetres(150.0), Millimetres(0.0)).unwrap();
         assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
     }
 }
@@ -216,8 +231,9 @@ fn the_search_tries_further_probes() {
         Injection::FlatAlignmentScan(9000),
     );
     let (mut instrument, chart) = page(&sim, &letter_grid());
-    let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
-    assert_eq!(location.top_edge_scans, [4, 1]);
+    let search = search(&mut instrument, &chart, &mut NoOperator);
+    assert!(search.location.is_ok());
+    assert_eq!(search.progress.top_edge_scans, [4, 1]);
     let nominal = ChartMapping::nominal(XTicks::new(32), scale());
     let starts: Vec<(i32, i32)> = sim
         .recording()
@@ -226,7 +242,7 @@ fn the_search_tries_further_probes() {
         .map(|command| (command.x.get(), command.y.get()))
         .collect();
     for (start, x) in starts.iter().zip([-75.0, -70.0, -80.0, -65.0]) {
-        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0));
+        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0)).unwrap();
         assert_eq!(*start, (expected.x.get(), expected.y.get()), "{x}");
     }
 }
@@ -238,8 +254,13 @@ fn no_top_edge_anywhere() {
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::every(Matcher::AlignmentAlongFeed), Injection::FlatAlignmentScan(9000));
     let (mut instrument, chart) = page(&sim, &letter_grid());
-    let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
-    assert_eq!(error, Error::Alignment(AlignmentError::NoEdge));
+    let search = search(&mut instrument, &chart, &mut NoOperator);
+    assert_eq!(search.location.unwrap_err(), Error::Alignment(AlignmentError::NoEdge));
+    // test_dtp70.c: after "no edge" the read info counts the 16 scans of the left mark.
+    assert_eq!(
+        search.progress,
+        AlignmentProgress { top_edge_scans: [16, 0], ..Default::default() }
+    );
     let scans = scans(&sim);
     assert_eq!(scans.iter().filter(|command| *command == "AS 540 189 2 0 *").count(), 8);
     assert_eq!(scans.iter().filter(|command| *command == "AS 540 378 2 0 *").count(), 8);
@@ -393,7 +414,7 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
     move_head_to_x(&mut instrument, 875);
     assert!(sim.update_gripped_sheet(|sheet| sheet.slip(4.0)));
     let mut mapping = location.mapping;
-    let error = align_before_row(
+    let alignment = align_before_row(
         &mut instrument,
         &mut mapping,
         divisor(),
@@ -401,13 +422,17 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
         1,
         ChartPoint::new(75.0, 165.0),
         Millimetres(170.0),
-    )
-    .unwrap_err();
+    );
+    // The offset beyond the limit is kept for the read's diagnostics.
+    let measured = alignment.offsets.y.unwrap();
+    assert_eq!(alignment.offsets.x, None);
+    let error = alignment.result.unwrap_err();
     let Error::Alignment(AlignmentError::RowOffsetExceeded { axis, offset, limit }) = error else {
         panic!("{error:?}");
     };
     assert_eq!(axis, AlignmentAxis::Y);
     assert!(offset.get() < -3.3 && (limit.get() - 3.3).abs() < 1e-12);
+    assert_eq!(measured, offset);
     assert_eq!(mapping, location.mapping);
     assert!(error.to_string().starts_with("Maximum offset exceeded"));
 }
@@ -441,7 +466,7 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
     instrument.grip_sheet().unwrap();
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
-    instrument.allow_reverse_moves(true);
+    instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
     let head_move = HeadMove::new(XTicks::new(x), YTicks::new(y - grip_y));
     if let Ok(head_move) = head_move {
         instrument.move_head_by(head_move).unwrap();
@@ -597,7 +622,7 @@ fn long_reverse_feeds_are_split() {
     let (sim, mut instrument) = held_at(100, 1500, None);
     let nominal = ChartMapping::nominal(XTicks::new(32), scale());
     let target = ChartPoint::new(0.0, 100.0);
-    let ticks = nominal.chart_to_instrument(target);
+    let ticks = nominal.chart_to_instrument(target).unwrap();
     let before = sent(&sim).len();
     move_to_chart_point(&mut instrument, &nominal, target).unwrap();
     let dx = ticks.x.get() - 100;

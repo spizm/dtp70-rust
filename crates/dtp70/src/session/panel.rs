@@ -208,9 +208,9 @@ pub(crate) fn wait_button_release<T: Transport, C: Clock>(
     if instrument.is_session_dead() || !instrument.events().release_wait_pending() {
         return Ok(());
     }
-    let was_held = instrument.events().button_held;
+    let was_held = instrument.events().button_held();
     if was_held {
-        instrument.events_mut().button_held = false;
+        instrument.events_mut().clear_button_hold();
         debug!("dtp70: button held: the instrument has ejected the sheet itself");
         instrument.record_hold_aftermath();
     }
@@ -222,7 +222,7 @@ pub(crate) fn wait_button_release<T: Transport, C: Clock>(
     let polled = poll_while_user_abort(instrument, FirstPoll::Now, |instrument| {
         poll_button_release(instrument, options)
     });
-    instrument.events_mut().user_abort_status = false;
+    instrument.events_mut().clear_user_abort_status();
     if let Err(stuck @ Error::Aborted(AbortSource::ButtonStuck)) = polled.result {
         debug!(
             "dtp70: still status 0x14 after {} polls ({} s): cleaning up anyway",
@@ -242,8 +242,8 @@ pub(crate) fn wait_button_release<T: Transport, C: Clock>(
 /// Forgets the button press and hold recorded.
 fn forget_button<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
     let events = instrument.events_mut();
-    events.button_pressed = false;
-    events.button_held = false;
+    events.clear_button_press();
+    events.clear_button_hold();
 }
 
 /// Waits for the trigger that starts a page, with no time limit.
@@ -295,22 +295,22 @@ pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
             let user_abort = is_user_abort_status(&answer);
             if let Err(mut error) = answer {
                 // Wait out the 0x14 period so that a retry is not refused.
-                if (user_abort || instrument.events().button_held)
+                if (user_abort || instrument.events().button_held())
                     && let Err(release) = wait_button_release(instrument, options)
                 {
                     error = release;
                 }
                 forget_button(instrument);
-                instrument.events_mut().user_abort_status = false;
+                instrument.events_mut().clear_user_abort_status();
                 return Err(error);
             }
-            if instrument.events().button_held {
+            if instrument.events().button_held() {
                 debug!("dtp70: button held while waiting: cancelled");
                 let released = wait_button_release(instrument, options);
                 forget_button(instrument);
                 return Err(released.err().unwrap_or_else(|| AbortSource::ButtonHold.into()));
             }
-            if instrument.events().button_pressed {
+            if instrument.events().button_pressed() {
                 debug!("dtp70: button pressed: starting");
                 break;
             }
@@ -335,6 +335,7 @@ pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
 mod tests {
     use super::*;
     use crate::mechanism::{Lamp, Sheet, SheetAtStart};
+    use crate::protocol::event::Event;
     use crate::session::testing::{
         ScriptedOperator, TestInstrument, hold_reply, light_lamp, ok_after_event, position, start,
         statuses,
@@ -606,7 +607,7 @@ mod tests {
         assert_eq!(script.now(), TRIGGER_POLL_INTERVAL * 2);
         // A press of the button does not start the page in this mode.
         let mut operator = ScriptedOperator::armed_after(1, Armed::Abort);
-        instrument.events_mut().button_pressed = true;
+        instrument.events_mut().record(Event::ButtonPressed);
         assert_eq!(
             wait_for_trigger(
                 &mut instrument,
@@ -627,7 +628,7 @@ mod tests {
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let mut operator = ScriptedOperator::default();
         // A press left from before the wait is forgotten.
-        instrument.events_mut().button_pressed = true;
+        instrument.events_mut().record(Event::ButtonPressed);
         for _ in 0..3 {
             script.ok(&position(0, 0));
         }
@@ -644,7 +645,7 @@ mod tests {
         assert_eq!(script.read_timeouts(), 0);
         // The operator was asked after each poll but the last; the press is forgotten.
         assert_eq!((operator.armed_calls, operator.triggered_calls), (3, 1));
-        assert!(!instrument.events().button_pressed);
+        assert!(!instrument.events().button_pressed());
     }
 
     #[test]
@@ -705,7 +706,7 @@ mod tests {
         assert_eq!(script.sent(), ["XY", "XY", "IS 01", "IS 01"]);
         assert_eq!(operator.triggered_calls, 0);
         let events = *instrument.events();
-        assert!(!events.button_held && !events.button_pressed && !events.user_abort_status);
+        assert!(!events.button_held() && !events.button_pressed() && !events.user_abort_status());
     }
 
     #[test]
@@ -731,7 +732,7 @@ mod tests {
         );
         assert_eq!(script.sent(), ["XY", "XY", "IS 01", "IS 01", "IS 01", "IS 01"]);
         let events = *instrument.events();
-        assert!(!events.button_held && !events.button_pressed && !events.user_abort_status);
+        assert!(!events.button_held() && !events.button_pressed() && !events.user_abort_status());
         // The release poll set the LED ready, so the next page's IS 01 is not needed; the
         // next wait starts at once.
         assert_eq!(instrument.led(), Some(LedState::Ready));

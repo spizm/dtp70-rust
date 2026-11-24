@@ -4,6 +4,8 @@
 //! layer is the only code that calls them, so a test or the simulated instrument can
 //! stand in for the USB device and for time.
 
+use std::fmt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Size of a USB packet on both endpoints, bytes (`wMaxPacketSize`).
@@ -31,25 +33,88 @@ pub enum TransportError {
     /// The device is gone (unplugged or switched off).
     #[error("the DTP70 is disconnected")]
     Disconnected,
-    /// Any other failure, with the host's description.
+    /// Any other failure: the host's error, or the transport's description.
     #[error("USB transfer failed: {0}")]
-    Io(String),
+    Io(IoError),
 }
+
+/// A transfer failure other than a timeout, a cancellation or a disconnection: the
+/// host's own error where there is one (kept as it is, for [`IoError::get_ref`]), or the
+/// transport's description. Cheap to clone; two are equal if they read the same.
+#[derive(Clone)]
+pub struct IoError(Arc<dyn std::error::Error + Send + Sync>);
+
+/// A transport's own description of a failure, as an error.
+#[derive(Debug)]
+struct Described(String);
+
+impl fmt::Display for Described {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Described {}
+
+impl IoError {
+    /// The host's error `error`, kept.
+    pub fn new(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self(Arc::new(error))
+    }
+
+    /// A failure the transport describes itself.
+    pub fn described(description: impl Into<String>) -> Self {
+        Self(Arc::new(Described(description.into())))
+    }
+
+    /// The error kept: the host's, or the description's.
+    #[must_use]
+    pub fn get_ref(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        &*self.0
+    }
+}
+
+impl fmt::Debug for IoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("IoError").field(&self.0).finish()
+    }
+}
+
+impl fmt::Display for IoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for IoError {
+    /// The kept error's own source: the kept error is shown by `Display`, not repeated.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
+impl PartialEq for IoError {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_string() == other.to_string()
+    }
+}
+
+impl Eq for IoError {}
 
 /// The USB connection to the instrument: whole frames out, packets in.
 ///
 /// An implementation adds nothing to what it is given: no framing, no retry and no
 /// zero-length packet after a write whose length is a multiple of 64 bytes.
 pub trait Transport {
-    /// Writes `frame` to the bulk OUT endpoint 0x01 in **one** transfer and returns the
-    /// number of bytes written. The caller never retries: a retry after a partial write
+    /// Writes `frame` to the bulk OUT endpoint 0x01 in **one** transfer; `Ok` only if the
+    /// whole frame was written. The caller never retries: a retry after a partial write
     /// would corrupt the next frame.
     ///
     /// # Errors
     ///
-    /// The transfer's failure. A short write may be reported either as
-    /// [`TransportError::ShortWrite`] or as `Ok` with fewer bytes than `frame.len()`.
-    fn write(&mut self, frame: &[u8], timeout: Duration) -> Result<usize, TransportError>;
+    /// The transfer's failure; [`TransportError::ShortWrite`] if fewer bytes than
+    /// `frame.len()` were written.
+    fn write(&mut self, frame: &[u8], timeout: Duration) -> Result<(), TransportError>;
 
     /// Reads one packet from the interrupt IN endpoint 0x81 into `packet` and returns its
     /// length, 0 to 64 bytes. A short packet is normal. Asks for exactly one packet: a

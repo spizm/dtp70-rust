@@ -35,45 +35,56 @@ use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 
 /// USB write timeout. A write that does not finish promptly means trouble; it is never
 /// retried.
-pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Shortest read timeout. A read that times out makes the macOS USB layer send a
 /// clear-halt to the instrument, so the endpoint is never polled with short timeouts.
-pub const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
+pub(crate) const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Largest stream data kept, bytes: 20,000 records of 40 bytes. Beyond it the frames are
 /// read and dropped and the stream is an error.
-pub const MAX_STREAM_BYTES: usize = 800_000;
+pub(crate) const MAX_STREAM_BYTES: usize = 800_000;
 
 /// Hex bytes shown in a log line before it is cut.
 const HEX_LOG_BYTES: usize = 64;
 
-/// The events the link has recorded since the flags were last cleared. The layers above
-/// clear them when they have acted on them.
+/// The events the link has recorded since each was last cleared. The layers above clear
+/// each once they have acted on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "four independent facts, each cleared on its own"
 )]
 pub struct EventLog {
-    /// Event 3: the button was pressed.
-    pub button_pressed: bool,
-    /// Event 4: the button was held.
-    pub button_held: bool,
-    /// Event 5: the lamp went off.
-    pub lamp_off: bool,
-    /// A reply or stream frame had status 0x14 ("aborted by user").
-    pub user_abort_status: bool,
+    button_pressed: bool,
+    button_held: bool,
+    lamp_off: bool,
+    user_abort_status: bool,
 }
 
 impl EventLog {
-    /// Records an event.
-    pub const fn record(&mut self, event: Event) {
-        match event {
-            Event::ButtonPressed => self.button_pressed = true,
-            Event::ButtonHeld => self.button_held = true,
-            Event::LampOff => self.lamp_off = true,
-        }
+    /// Event 3: the button was pressed.
+    #[must_use]
+    pub const fn button_pressed(&self) -> bool {
+        self.button_pressed
+    }
+
+    /// Event 4: the button was held.
+    #[must_use]
+    pub const fn button_held(&self) -> bool {
+        self.button_held
+    }
+
+    /// Event 5: the lamp went off.
+    #[must_use]
+    pub const fn lamp_off(&self) -> bool {
+        self.lamp_off
+    }
+
+    /// A reply or stream frame had status 0x14 ("aborted by user").
+    #[must_use]
+    pub const fn user_abort_status(&self) -> bool {
+        self.user_abort_status
     }
 
     /// Whether a button hold or a status 0x14 has been seen and not yet waited out: the
@@ -82,11 +93,50 @@ impl EventLog {
     pub const fn release_wait_pending(&self) -> bool {
         self.button_held || self.user_abort_status
     }
+
+    /// Records an event.
+    pub(crate) const fn record(&mut self, event: Event) {
+        match event {
+            Event::ButtonPressed => self.button_pressed = true,
+            Event::ButtonHeld => self.button_held = true,
+            Event::LampOff => self.lamp_off = true,
+        }
+    }
+
+    /// Records a status 0x14.
+    pub(crate) const fn note_user_abort_status(&mut self) {
+        self.user_abort_status = true;
+    }
+
+    /// Clears the button press, once acted on.
+    pub(crate) const fn clear_button_press(&mut self) {
+        self.button_pressed = false;
+    }
+
+    /// Clears the button hold, once waited out.
+    pub(crate) const fn clear_button_hold(&mut self) {
+        self.button_held = false;
+    }
+
+    /// Clears the status 0x14, once waited out.
+    pub(crate) const fn clear_user_abort_status(&mut self) {
+        self.user_abort_status = false;
+    }
+
+    /// Clears everything: a session start.
+    pub(crate) const fn clear(&mut self) {
+        *self = Self {
+            button_pressed: false,
+            button_held: false,
+            lamp_off: false,
+            user_abort_status: false,
+        };
+    }
 }
 
 /// A complete frame found in the receive buffer before a command was sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Drained {
+pub(crate) enum Drained {
     /// An event the driver acts on.
     Event(Event),
     /// A reply no command was waiting for: the last exchange may have taken the wrong
@@ -101,18 +151,18 @@ pub enum Drained {
 
 /// A reply, with the events that came before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reply {
+pub(crate) struct Reply {
     /// Events that arrived while the reply was awaited, in order.
-    pub events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
     /// The status byte.
-    pub status: u8,
+    pub(crate) status: u8,
     /// The payload.
-    pub payload: Vec<u8>,
+    pub(crate) payload: Vec<u8>,
 }
 
 /// What a read for a reply that may not come found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MaybeReply {
+pub(crate) enum MaybeReply {
     /// A reply came.
     Reply(Reply),
     /// The read timed out with nothing received and nothing buffered; the session is
@@ -125,7 +175,7 @@ pub enum MaybeReply {
 
 /// How a stream ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StreamEnd {
+pub(crate) enum StreamEnd {
     /// The end token came: the data frames' payloads, concatenated.
     Complete(Vec<u8>),
     /// The end token came, but the data passed [`MAX_STREAM_BYTES`]; the frames beyond it
@@ -141,11 +191,11 @@ pub enum StreamEnd {
 
 /// A stream's outcome, with the events that came during it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamReply {
+pub(crate) struct StreamReply {
     /// Events that arrived during the stream, in order.
-    pub events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
     /// How it ended.
-    pub end: StreamEnd,
+    pub(crate) end: StreamEnd,
 }
 
 /// The result of one receive: a frame, or (only where allowed) a clean timeout.
@@ -186,7 +236,7 @@ impl fmt::Display for Hex<'_> {
 ///
 /// A dead session stays dead: start a new session (after a power cycle) with a new link,
 /// [`Link::into_parts`] gives the transport back.
-pub struct Link<T, C> {
+pub(crate) struct Link<T, C> {
     transport: T,
     clock: C,
     reassembler: Reassembler,
@@ -208,7 +258,7 @@ impl<T, C> fmt::Debug for Link<T, C> {
 
 impl<T: Transport, C: Clock> Link<T, C> {
     /// A new session over `transport`, timed by `clock`. Sends nothing.
-    pub const fn new(transport: T, clock: C) -> Self {
+    pub(crate) const fn new(transport: T, clock: C) -> Self {
         Self {
             transport,
             clock,
@@ -225,53 +275,53 @@ impl<T: Transport, C: Clock> Link<T, C> {
     }
 
     /// Ends the session and gives back the transport and the clock.
-    pub fn into_parts(self) -> (T, C) {
+    pub(crate) fn into_parts(self) -> (T, C) {
         (self.transport, self.clock)
     }
 
     /// The failure that killed the session, if one did.
     #[must_use]
-    pub const fn death(&self) -> Option<&FatalError> {
+    pub(crate) const fn death(&self) -> Option<&FatalError> {
         self.death.as_ref()
     }
 
     /// Whether the session is dead.
     #[must_use]
-    pub const fn is_dead(&self) -> bool {
+    pub(crate) const fn is_dead(&self) -> bool {
         self.death.is_some()
     }
 
     /// The events recorded.
     #[must_use]
-    pub const fn events(&self) -> &EventLog {
+    pub(crate) const fn events(&self) -> &EventLog {
         &self.events
     }
 
     /// The events recorded, to clear the ones acted on.
-    pub const fn events_mut(&mut self) -> &mut EventLog {
+    pub(crate) const fn events_mut(&mut self) -> &mut EventLog {
         &mut self.events
     }
 
     /// Frames sent in this session.
     #[must_use]
-    pub const fn frames_sent(&self) -> u64 {
+    pub(crate) const fn frames_sent(&self) -> u64 {
         self.frames_sent
     }
 
     /// The clock's time.
     #[must_use]
-    pub fn now(&self) -> Duration {
+    pub(crate) fn now(&self) -> Duration {
         self.clock.now()
     }
 
     /// Waits on the clock.
-    pub fn sleep(&mut self, duration: Duration) {
+    pub(crate) fn sleep(&mut self, duration: Duration) {
         self.clock.sleep(duration);
     }
 
     /// Kills the session because the replies were found out of step (the session start's
     /// check of `VI 01`). Returns the error to report.
-    pub fn declare_out_of_step(&mut self) -> Error {
+    pub(crate) fn declare_out_of_step(&mut self) -> Error {
         self.kill(FatalError::OutOfStep)
     }
 
@@ -282,7 +332,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     /// # Errors
     ///
     /// [`Error::SessionDead`]; or lost framing in the buffer (the session is then dead).
-    pub fn prepare(&mut self) -> Result<Prepared<'_, T, C>, Error> {
+    pub(crate) fn prepare(&mut self) -> Result<Prepared<'_, T, C>, Error> {
         self.check_alive()?;
         let drained = self.drain()?;
         Ok(Prepared { link: self, drained })
@@ -295,7 +345,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     /// # Errors
     ///
     /// [`Error::SessionDead`]; or the receive failure that killed the session.
-    pub fn read_reply(&mut self, timeout: Duration) -> Result<Reply, Error> {
+    pub(crate) fn read_reply(&mut self, timeout: Duration) -> Result<Reply, Error> {
         self.check_alive()?;
         let start = self.clock.now();
         let mut events = Vec::new();
@@ -315,7 +365,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     ///
     /// [`Error::SessionDead`]; or the receive failure that killed the session (a timeout
     /// after part of a frame included).
-    pub fn read_reply_if_any(&mut self, timeout: Duration) -> Result<MaybeReply, Error> {
+    pub(crate) fn read_reply_if_any(&mut self, timeout: Duration) -> Result<MaybeReply, Error> {
         self.check_alive()?;
         let start = self.clock.now();
         let mut events = Vec::new();
@@ -391,7 +441,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
             Incoming::Event(None) | Incoming::Other => None,
             Incoming::Reply => {
                 if frame.status == InstrumentStatus::UserAbort.code() {
-                    self.events.user_abort_status = true;
+                    self.events.note_user_abort_status();
                 }
                 debug!(
                     "dtp70: reply status {:#04x}, {} bytes [{}]",
@@ -442,14 +492,10 @@ impl<T: Transport, C: Clock> Link<T, C> {
         debug!("dtp70: sending {request} [{}]", Hex(&frame));
         self.frames_sent = self.frames_sent.saturating_add(1);
         match self.transport.write(&frame, WRITE_TIMEOUT) {
-            Ok(written) if written == frame.len() => {
-                trace!("dtp70: wrote {written} bytes to ep 0x01");
+            Ok(()) => {
+                trace!("dtp70: wrote {} bytes to ep 0x01", frame.len());
                 Ok(())
             }
-            Ok(written) => Err(self.kill(FatalError::Transport(TransportError::ShortWrite {
-                written,
-                length: frame.len(),
-            }))),
             Err(error) => Err(self.kill(FatalError::Transport(error))),
         }
     }
@@ -510,7 +556,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
 
 /// An exchange whose receive buffer has been drained: what was drained, and the right to
 /// send one request.
-pub struct Prepared<'a, T, C> {
+pub(crate) struct Prepared<'a, T, C> {
     link: &'a mut Link<T, C>,
     drained: Vec<Drained>,
 }
@@ -524,7 +570,7 @@ impl<T, C> fmt::Debug for Prepared<'_, T, C> {
 impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// What the drain found, in arrival order.
     #[must_use]
-    pub fn drained(&self) -> &[Drained] {
+    pub(crate) fn drained(&self) -> &[Drained] {
         &self.drained
     }
 
@@ -534,7 +580,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// # Errors
     ///
     /// The write or receive failure that killed the session.
-    pub fn exchange(self, command: &Command) -> Result<Reply, Error> {
+    pub(crate) fn exchange(self, command: &Command) -> Result<Reply, Error> {
         let request = Request::Command(*command);
         self.link.send(&request)?;
         let start = self.link.clock.now();
@@ -561,7 +607,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// # Errors
     ///
     /// The write or receive failure that killed the session.
-    pub fn stream(self, stream: &StreamCommand) -> Result<StreamReply, Error> {
+    pub(crate) fn stream(self, stream: &StreamCommand) -> Result<StreamReply, Error> {
         let request = Request::Stream(*stream);
         let mnemonic = stream.mnemonic();
         self.link.send(&request)?;
@@ -603,7 +649,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                     frame.status
                 );
                 if frame.status == InstrumentStatus::UserAbort.code() {
-                    self.link.events.user_abort_status = true;
+                    self.link.events.note_user_abort_status();
                 }
                 return Ok(StreamReply { events, end: StreamEnd::Failed { status: frame.status } });
             }
@@ -640,6 +686,7 @@ mod tests {
     use crate::error::ProtocolError;
     use crate::protocol::command::{GripSheet, ReadHeadPosition, ReadModelName, ReadingCount};
     use crate::test_support::{Script, ScriptedClock, ScriptedTransport, event, frame, reply};
+    use crate::transport::IoError;
 
     type TestLink = Link<ScriptedTransport, ScriptedClock>;
 
@@ -702,13 +749,13 @@ mod tests {
         assert_eq!(answer.events, [Event::ButtonPressed, Event::ButtonHeld]);
         assert_eq!(answer.status, 0x14);
         let events = *link.events();
-        assert!(events.button_pressed && events.button_held && events.user_abort_status);
-        assert!(!events.lamp_off);
+        assert!(events.button_pressed() && events.button_held() && events.user_abort_status());
+        assert!(!events.lamp_off());
         assert!(events.release_wait_pending());
         // An instrument error status leaves the session alive.
         assert!(!link.is_dead());
-        link.events_mut().button_held = false;
-        link.events_mut().user_abort_status = false;
+        link.events_mut().clear_button_hold();
+        link.events_mut().clear_user_abort_status();
         assert!(!link.events().release_wait_pending());
     }
 
@@ -736,7 +783,7 @@ mod tests {
         bytes.extend(event(0xFF, 5));
         script.packet(&bytes);
         exchange(&mut link, xy()).unwrap();
-        assert!(!link.events().button_held);
+        assert!(!link.events().button_held());
         let unread = script.unread();
         let prepared = link.prepare().unwrap();
         assert_eq!(
@@ -750,7 +797,7 @@ mod tests {
         drop(prepared);
         // The drain reads nothing from the device, and the session goes on.
         assert_eq!(script.unread(), unread);
-        assert!(link.events().button_held && link.events().lamp_off);
+        assert!(link.events().button_held() && link.events().lamp_off());
         assert!(!link.is_dead());
         script.ok(&[0, 0, 0, 0]);
         assert_eq!(exchange(&mut link, xy()).unwrap().payload, [0, 0, 0, 0]);
@@ -760,15 +807,13 @@ mod tests {
     fn a_failed_write_kills_the_session() {
         let script = Script::new();
         let mut link = script.link();
-        script.next_write(Err(TransportError::Io("pipe error".to_owned())));
+        let pipe = || TransportError::Io(IoError::described("pipe error"));
+        script.next_write(Err(pipe()));
         let error = exchange(&mut link, xy()).unwrap_err();
-        assert_eq!(error, Error::Transport(TransportError::Io("pipe error".to_owned())));
+        assert_eq!(error, Error::Transport(pipe()));
         assert!(error.is_session_dead());
         assert_dead(&script, &mut link);
-        assert_eq!(
-            link.death(),
-            Some(&FatalError::Transport(TransportError::Io("pipe error".to_owned())))
-        );
+        assert_eq!(link.death(), Some(&FatalError::Transport(pipe())));
     }
 
     #[test]
@@ -776,7 +821,7 @@ mod tests {
         // test_core.c: a short write kills the session; then nothing is sent.
         let script = Script::new();
         let mut link = script.link();
-        script.next_write(Ok(3));
+        script.next_write(Err(TransportError::ShortWrite { written: 3, length: 8 }));
         let error = exchange(&mut link, xy()).unwrap_err();
         assert_eq!(error, Error::Transport(TransportError::ShortWrite { written: 3, length: 8 }));
         assert_dead(&script, &mut link);
@@ -951,7 +996,7 @@ mod tests {
         let mut link = script.link();
         script.bytes(&stream_bytes(&[event(0x06, 1), record(1), frame(0x06, 0x14, &[])]));
         assert_eq!(stream(&mut link, cs(2)).unwrap().end, StreamEnd::Failed { status: 0x14 });
-        assert!(link.events().user_abort_status);
+        assert!(link.events().user_abort_status());
         assert!(!link.is_dead());
         // Before the start token too.
         script.bytes(&frame(0x06, 0x04, &[]));

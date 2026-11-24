@@ -154,9 +154,11 @@ pub struct RowRescan {
 /// What happened in one row.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RowInfo {
-    /// The Y offset added to the chart mapping before the row (rows 1 and on).
+    /// The Y offset added to the chart mapping before the row (rows 1 and on); after a
+    /// failed alignment, the offset found beyond its limit.
     pub offset_y: Option<Millimetres>,
-    /// The X offset added before the row (even rows from row 2).
+    /// The X offset added before the row (even rows from row 2); after a failed
+    /// alignment, the offset found beyond its limit.
     pub offset_x: Option<Millimetres>,
     /// Instrument Y where the row's scan started, mm.
     pub scan_start_y: Option<Millimetres>,
@@ -194,7 +196,14 @@ pub struct ReadInfo {
     pub nominal_offset_x: Option<Millimetres>,
     /// Where the page alignment found the chart.
     pub chart_found: Option<ChartFound>,
-    /// The rows' head speed.
+    /// The alignment scans sent to find the left and the right mark's top edge: also
+    /// after an alignment that failed (as [`ChartFound::top_edge_scans`] once found).
+    pub top_edge_scans: [u32; 2],
+    /// The run-out of the forward-offset scans, once they were started: also after an
+    /// alignment that failed there.
+    pub forward_offset_runout: Option<XTicks>,
+    /// The rows' head speed; `None` before it is set, or if the instrument reported an
+    /// `HS` outside 50..=1000 ticks/s after a row's scan.
     pub head_speed: Option<HeadSpeed>,
     /// Each row started, in order.
     pub row_info: Vec<RowInfo>,

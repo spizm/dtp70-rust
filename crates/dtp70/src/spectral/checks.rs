@@ -57,11 +57,10 @@ impl fmt::Display for HealthWarning {
 ///
 /// - lamp brightness failure: `factory_white_560 * 0.65 > white[560 nm]`;
 /// - sensor channel failure: any channel `500.0 > white[c]`;
-/// - lamp brightness warning: `factory_white_560 * 0.70 > white[560 nm]`;
-/// - lamp life warning: `lamp_usage / 3600.0 > 360.0`.
+/// - the warning, as [`health_warning`] finds it.
 ///
-/// If both warnings apply the lamp brightness one is returned. Warnings never fail a
-/// calibration.
+/// A failure is returned in place of the warning, which is found all the same (and a
+/// calibration records it before it fails). Warnings never fail a calibration.
 ///
 /// `white_raw` is the raw (not dark subtracted) white mean, `factory_white_560` the `SS`
 /// reply and `lamp_usage` the `GG 00` reply.
@@ -83,13 +82,30 @@ pub fn check_health(
     if white_raw.values().any(|&counts| SENSOR_CHANNEL_MIN_COUNTS > counts) {
         return Err(CalibrationError::SensorChannelLow);
     }
-    if factory * LAMP_DIM_WARN_FRACTION > white_560 {
-        return Ok(Some(HealthWarning::LampDim));
+    Ok(health_warning(white_raw, factory_white_560, lamp_usage))
+}
+
+/// The warning of the health check, whether or not the check fails:
+///
+/// - lamp brightness warning: `factory_white_560 * 0.70 > white[560 nm]`;
+/// - lamp life warning: `lamp_usage / 3600.0 > 360.0`.
+///
+/// If both apply the lamp brightness one is returned. A brightness failure is always a
+/// brightness warning too.
+#[must_use]
+pub fn health_warning(
+    white_raw: &PerBand<f64>,
+    factory_white_560: u16,
+    lamp_usage: u32,
+) -> Option<HealthWarning> {
+    let white_560 = white_raw[Band::WHITE_BASELINE];
+    if f64::from(factory_white_560) * LAMP_DIM_WARN_FRACTION > white_560 {
+        Some(HealthWarning::LampDim)
+    } else if f64::from(lamp_usage) / LAMP_USAGE_SECONDS_PER_HOUR > LAMP_LIFE_WARN_HOURS {
+        Some(HealthWarning::LampLife)
+    } else {
+        None
     }
-    if f64::from(lamp_usage) / LAMP_USAGE_SECONDS_PER_HOUR > LAMP_LIFE_WARN_HOURS {
-        return Ok(Some(HealthWarning::LampLife));
-    }
-    Ok(None)
 }
 
 /// The dark reference check: the lamp-on dark reading, converted like any sample and
@@ -109,7 +125,11 @@ impl DarkReference {
     ///
     /// # Errors
     ///
-    /// [`CalibrationError::NoWhiteCalibration`] if there are no samples.
+    /// [`CalibrationError::NoWhiteCalibration`] if there are no samples. Deliberately not
+    /// [`CalibrationError::DarkReferenceHigh`], which the specification returns there:
+    /// no reading was judged, so "reads above 2 %" would be false. The case cannot arise
+    /// in a calibration (a stream without a reading is refused as too short, and the
+    /// average of the same stream fails first), so nothing the instrument sees differs.
     pub fn measure(
         calibration: &ScanCalibration,
         constants: &SpectralConstants,
@@ -266,14 +286,13 @@ mod tests {
 
     #[test]
     fn the_failure_boundary_is_exclusive() {
-        // Hand-made: SS 20000 -> 0.65 SS = 13000 exactly; a white of 13000 does not fail
-        // (the rule is "SS * 0.65 > white"). SS * 0.65 is inexact in floating point, so
-        // use SS 10000: 6500.0000000000009? check with the same expression.
+        // The rule is "SS * 0.65 > white". With SS 10000 the product rounds to 6500.0
+        // exactly in f64, so a white of exactly 6500 counts does not fail and the next
+        // double below it does.
         let factory = 10_000_u16;
-        let limit = f64::from(factory) * LAMP_DIM_FAIL_FRACTION;
-        assert!(check_health(&white_with_560(limit), factory, 0).is_ok());
+        assert!(check_health(&white_with_560(6_500.0), factory, 0).is_ok());
         assert_eq!(
-            check_health(&white_with_560(limit.next_down()), factory, 0),
+            check_health(&white_with_560(6_500.0_f64.next_down()), factory, 0),
             Err(CalibrationError::LampDim)
         );
     }

@@ -3,13 +3,14 @@
 
 use log::debug;
 
-use crate::align::{ChartMapping, RUNUP_TICKS};
+use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
 use crate::chart::{ChartPoint, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::mechanism::{MOVE_UNCERTAINTY_TICKS, X_MAX, X_MIN, x_outside_travel_after_move};
 use crate::options::Tolerances;
+use crate::protocol::command::FormError;
 use crate::spectral::Sample;
-use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{HeadSpeed, Millimetres, OutOfRange, ScaleFactors, XTicks, YTicks};
 
 /// Extra reading steps across the patch window, beyond `ExpectedReads + 1`. The patch
 /// cutting window is the speed rule's window less one reading step, so without the margin
@@ -81,16 +82,28 @@ pub(crate) fn row_head_speed(
     Ok(speed)
 }
 
-/// The head speed sent for a rule speed: truncated to whole ticks/s. The rule keeps it
-/// within [`HeadSpeed::MIN`] and the cap, so it is always a valid speed.
-pub(crate) fn truncated_speed(speed: f64) -> HeadSpeed {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the rule keeps the speed within 50..=1000 ticks/s"
-    )]
-    let ticks_per_second = speed as u16;
-    HeadSpeed::new(ticks_per_second).unwrap_or(HeadSpeed::MIN)
+/// A rule speed truncated toward zero to whole ticks/s, as it is sent (saturating; NaN
+/// gives 0, which [`settable_head_speed`] refuses).
+#[expect(clippy::cast_possible_truncation, reason = "a truncating, saturating conversion")]
+pub(crate) const fn truncated_speed(speed: f64) -> i64 {
+    speed as i64
+}
+
+/// The head speed of an `HS` set to `ticks_per_second`, computed or as the instrument
+/// reported it.
+///
+/// # Errors
+///
+/// [`FormError::OutOfRange`] outside 50..=1000 ticks/s: the allow list refuses such an
+/// `HS`, and nothing is sent. The rule keeps its speeds within the range, so this is
+/// never expected.
+pub(crate) fn settable_head_speed(ticks_per_second: i64) -> Result<HeadSpeed, FormError> {
+    let speed = u16::try_from(ticks_per_second).map_err(|_| OutOfRange {
+        quantity: "head speed",
+        value: ticks_per_second,
+        range: "50..=1000 ticks/s",
+    });
+    speed.and_then(HeadSpeed::new).map_err(FormError::OutOfRange)
 }
 
 /// A left to right row as the run-up fit sees it, in chart mm.
@@ -132,11 +145,16 @@ pub(crate) struct NoFit {
 /// run-up at the end that would cross a limit is shortened, one correction per round for
 /// at most [`RUNUP_FIT_ROUNDS`] rounds, then the fit is tested once more.
 ///
+/// Returns [`NoFit`] if a run-up became negative or the row still does not fit after the
+/// last correction.
+///
 /// # Errors
 ///
-/// [`NoFit`] if a run-up became negative or the row still does not fit after the last
-/// correction.
-pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunUp, NoFit> {
+/// [`NotFiniteTicks`] if the row maps to no finite head position.
+pub(crate) fn fit_row_runup(
+    mapping: &ChartMapping,
+    row: RowLine,
+) -> Result<Result<RunUp, NoFit>, NotFiniteTicks> {
     let x_mm_per_tick = mapping.scale().x_mm_per_tick();
     let runup_mm = f64::from(RUNUP_TICKS) * x_mm_per_tick;
     let (mut runin_mm, mut runout_mm) = (runup_mm, runup_mm);
@@ -147,11 +165,11 @@ pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunU
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
         let start = mapping
-            .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm));
+            .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm))?;
         let (row_dx, _) = mapping.chart_offset_to_instrument(
             Millimetres(row.length_mm + runin_mm + runout_mm),
             Millimetres(0.0),
-        );
+        )?;
         let start_x = start.x.get();
         let end_x = start_x.saturating_add(row_dx.get());
         if !x_outside_travel_after_move(XTicks::new(start_x))
@@ -170,11 +188,11 @@ pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunU
         shortened = true;
         round += 1;
     };
-    if fits && runin_mm >= 0.0 && runout_mm >= 0.0 {
+    Ok(if fits && runin_mm >= 0.0 && runout_mm >= 0.0 {
         Ok(RunUp { runin_mm, runout_mm, shortened })
     } else {
         Err(NoFit { shortened, start_x: XTicks::new(start_x), end_x: XTicks::new(end_x) })
-    }
+    })
 }
 
 /// Where a row scan started and the travel it was asked for.

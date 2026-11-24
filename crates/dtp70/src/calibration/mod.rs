@@ -58,8 +58,8 @@ pub(crate) const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
 pub(crate) struct PageCalibration {
     spectral: SpectralConstants,
     required: RequiredDetection,
-    initial_interval: Duration,
-    max_interval: Duration,
+    initial_interval_s: f64,
+    max_interval_s: f64,
     timer: LampTimer,
     info: CalibrationInfo,
 }
@@ -82,8 +82,8 @@ impl PageCalibration {
         Self {
             spectral: *constants.spectral(),
             required: options.required,
-            initial_interval: options.tolerances.init_recal_time(),
-            max_interval: options.tolerances.recal_time(),
+            initial_interval_s: options.tolerances.init_recal_time_s(),
+            max_interval_s: options.tolerances.recal_time_s(),
             timer,
             info: CalibrationInfo::default(),
         }
@@ -111,20 +111,6 @@ impl PageCalibration {
     #[must_use]
     pub(crate) const fn unexpected_restarts(&self) -> u32 {
         self.timer.unexpected_restarts()
-    }
-
-    /// Whether the lamp went off (event 5) since the page start or the last full
-    /// calibration: a row then starts with a full calibration if the lamp mode is on.
-    #[must_use]
-    #[expect(
-        clippy::unused_self,
-        reason = "the page's lamp-off record, kept in the instrument record where events land"
-    )]
-    pub(crate) fn lamp_went_off<T: Transport, C: Clock>(
-        &self,
-        instrument: &Instrument<T, C>,
-    ) -> bool {
-        instrument.mechanism().lamp_off_events_in_read() > 0
     }
 
     /// Adds the lamp-off events seen since they were last collected to the record, and

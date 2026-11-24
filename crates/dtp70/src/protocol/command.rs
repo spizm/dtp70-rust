@@ -387,13 +387,13 @@ impl HeadMove {
 }
 
 /// A scan while moving, for `MS`: travel dx (never 0) and dy (0, or a small feed for a
-/// rotated sheet), at most [`MAX_MOVE_TICKS`] on each axis. `speed` is the head speed the
+/// rotated sheet), at most [`MAX_MOVE_TICKS`] on each axis. It carries the head speed the
 /// row runs at (set with `HS` before): it is not sent, but sets the stream's timeout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RowScan {
     dx: XTicks,
     dy: YTicks,
-    speed: HeadSpeed,
+    timeout_speed: u16,
 }
 
 impl RowScan {
@@ -403,11 +403,28 @@ impl RowScan {
     ///
     /// [`FormError::MoveTooLarge`] (checked first), then [`FormError::ScanWithoutX`].
     pub fn new(dx: XTicks, dy: YTicks, speed: HeadSpeed) -> Result<Self, FormError> {
+        Self::with_reported_speed(dx, dy, speed.ticks_per_second())
+    }
+
+    /// A row scan by dx, dy at the head speed the instrument reported for `HS`, in
+    /// ticks/s, which may lie outside the speeds the driver sets; 0 times the scan as
+    /// [`HeadSpeed::MIN`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_reported_speed(
+        dx: XTicks,
+        dy: YTicks,
+        ticks_per_second: u16,
+    ) -> Result<Self, FormError> {
         check_magnitude(dx, dy)?;
         if dx.is_zero() {
             return Err(FormError::ScanWithoutX);
         }
-        Ok(Self { dx, dy, speed })
+        let timeout_speed =
+            if ticks_per_second > 0 { ticks_per_second } else { HeadSpeed::MIN.ticks_per_second() };
+        Ok(Self { dx, dy, timeout_speed })
     }
 
     /// The head travel.
@@ -422,10 +439,10 @@ impl RowScan {
         self.dy
     }
 
-    /// The head speed the timeout is computed from.
+    /// The head speed the timeout is computed from, ticks/s (never 0).
     #[must_use]
-    pub const fn speed(self) -> HeadSpeed {
-        self.speed
+    pub const fn timeout_speed(self) -> u16 {
+        self.timeout_speed
     }
 }
 
@@ -757,6 +774,20 @@ macro_rules! command_forms {
                 }
             }
         }
+
+        #[cfg(test)]
+        impl Command {
+            /// The name of every form, in declaration order: the allow-list test checks
+            /// that it builds every one.
+            pub(crate) const FORM_NAMES: &[&str] = &[$(stringify!($name)),*];
+
+            /// The name of the form.
+            pub(crate) const fn form_name(&self) -> &'static str {
+                match self {
+                    $(Self::$name(_) => stringify!($name),)*
+                }
+            }
+        }
     };
 }
 
@@ -1019,7 +1050,7 @@ fn action(payload: &[u8]) -> Result<(), ReplyError> {
 impl Command {
     /// The payload, big endian, in the order the command reference gives.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match *self {
             Self::ReadModelName(_)
             | Self::ReadScaleFactors(_)
@@ -1033,44 +1064,46 @@ impl Command {
             | Self::ReadWhiteBaseline(_)
             | Self::GripSheet(_)
             | Self::EjectSheet(_)
-            | Self::Reset(_) => Vec::new(),
-            Self::ReadVersion(ReadVersion(id)) => vec![match id {
+            | Self::Reset(_) => Payload::new([]),
+            Self::ReadVersion(ReadVersion(id)) => Payload::new([match id {
                 VersionId::Boot => 0,
                 VersionId::Firmware => 1,
                 VersionId::Application => 2,
-            }],
-            Self::ReadSerialNumber(ReadSerialNumber(slot)) => vec![match slot {
+            }]),
+            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([match slot {
                 SerialSlot::Instrument => 0,
                 SerialSlot::DigitalBoard => 1,
                 SerialSlot::Optics => 2,
                 SerialSlot::Plaque => 3,
-            }],
+            }]),
             Self::ReadChannelWavelength(ReadChannelWavelength(band))
             | Self::ReadLampCompensation(ReadLampCompensation(band))
             | Self::ReadPlaqueReflectance(ReadPlaqueReflectance(band)) => {
-                band.wavelength_nm().to_be_bytes().to_vec()
+                Payload::new(band.wavelength_nm().to_be_bytes())
             }
-            Self::ReadUvRatio(ReadUvRatio(index)) => vec![match index {
+            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([match index {
                 UvRatioIndex::Zero => 0,
                 UvRatioIndex::One => 1,
-            }],
+            }]),
             Self::ReadBlob(ReadBlob { offset, length }) => {
-                [offset.to_be_bytes(), length.to_be_bytes()].concat()
+                let [offset_high, offset_low] = offset.to_be_bytes();
+                let [length_high, length_low] = length.to_be_bytes();
+                Payload::new([offset_high, offset_low, length_high, length_low])
             }
-            Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => vec![0],
-            Self::SetLed(SetLed(state)) => vec![match state {
+            Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => Payload::new([0]),
+            Self::SetLed(SetLed(state)) => Payload::new([match state {
                 LedState::Idle => 0,
                 LedState::Ready => 1,
                 LedState::Error => 2,
-            }],
+            }]),
             Self::SetHeadSpeed(SetHeadSpeed(speed)) => {
-                speed.ticks_per_second().to_be_bytes().to_vec()
+                Payload::new(speed.ticks_per_second().to_be_bytes())
             }
             Self::SetSampleRate(SetSampleRate(rate)) => {
-                rate.readings_per_second().to_be_bytes().to_vec()
+                Payload::new(rate.readings_per_second().to_be_bytes())
             }
-            Self::SetLampMode(SetLampMode(mode)) => vec![mode.byte()],
-            Self::MoveToLocation(MoveToLocation(location)) => vec![location.byte()],
+            Self::SetLampMode(SetLampMode(mode)) => Payload::new([mode.byte()]),
+            Self::MoveToLocation(MoveToLocation(location)) => Payload::new([location.byte()]),
             Self::MoveHead(MoveHead(head_move)) => move_payload(head_move.dx, head_move.dy),
         }
     }
@@ -1083,8 +1116,60 @@ impl Command {
 }
 
 /// The payload of `MH` and `MS`: i32 dx, then i32 dy.
-fn move_payload(dx: XTicks, dy: YTicks) -> Vec<u8> {
-    [dx.get().to_be_bytes(), dy.get().to_be_bytes()].concat()
+fn move_payload(dx: XTicks, dy: YTicks) -> Payload {
+    let [x0, x1, x2, x3] = dx.get().to_be_bytes();
+    let [y0, y1, y2, y3] = dy.get().to_be_bytes();
+    Payload::new([x0, x1, x2, x3, y0, y1, y2, y3])
+}
+
+/// Most payload bytes of a request: `MH` and `MS` carry 8.
+pub const MAX_REQUEST_PAYLOAD: usize = 8;
+
+/// A request's payload: at most [`MAX_REQUEST_PAYLOAD`] bytes, held inline. Its length is
+/// fixed when it is built, from an array whose size is checked at compile time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Payload {
+    bytes: [u8; MAX_REQUEST_PAYLOAD],
+    length: u8,
+}
+
+impl Payload {
+    /// The payload of `bytes`. An array longer than [`MAX_REQUEST_PAYLOAD`] does not
+    /// compile.
+    #[must_use]
+    pub fn new<const N: usize>(bytes: [u8; N]) -> Self {
+        #[expect(clippy::cast_possible_truncation, reason = "N is at most 8, checked first")]
+        let length = const {
+            assert!(N <= MAX_REQUEST_PAYLOAD, "a request payload has at most 8 bytes");
+            N as u8
+        };
+        let mut inline = [0; MAX_REQUEST_PAYLOAD];
+        for (slot, byte) in inline.iter_mut().zip(bytes) {
+            *slot = byte;
+        }
+        Self { bytes: inline, length }
+    }
+
+    /// The bytes.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        self.bytes.get(..usize::from(self.length)).unwrap_or_default()
+    }
+
+    /// The number of bytes, as the frame's size field carries it.
+    #[must_use]
+    pub const fn size(&self) -> u32 {
+        // Lossless: at most 8.
+        self.length as u32
+    }
+}
+
+impl std::ops::Deref for Payload {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1131,22 +1216,22 @@ impl StreamCommand {
 
     /// The payload, big endian.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match *self {
-            Self::Stationary(count) => count.get().to_be_bytes().to_vec(),
+            Self::Stationary(count) => Payload::new(count.get().to_be_bytes()),
             Self::Moving(scan) => move_payload(scan.dx, scan.dy),
             Self::Alignment(scan) => {
                 let [wavelength_high, wavelength_low] =
                     Band::ALIGNMENT.wavelength_nm().to_be_bytes();
                 let [steps_high, steps_low] = scan.steps.to_be_bytes();
-                vec![
+                Payload::new([
                     wavelength_high,
                     wavelength_low,
                     steps_high,
                     steps_low,
                     scan.direction.byte(),
                     AlignmentScan::WHOLE_STEPS,
-                ]
+                ])
             }
         }
     }
@@ -1162,7 +1247,7 @@ impl StreamCommand {
             Self::Moving(scan) => {
                 ROW_SCAN_BASE_SECONDS
                     + ROW_SCAN_TIMEOUT_FACTOR * f64::from(scan.dx.unsigned_abs())
-                        / f64::from(scan.speed.ticks_per_second())
+                        / f64::from(scan.timeout_speed)
             }
             Self::Alignment(scan) => {
                 ALIGNMENT_SCAN_BASE_SECONDS
@@ -1170,15 +1255,6 @@ impl StreamCommand {
             }
         };
         Duration::from_secs_f64(seconds)
-    }
-
-    /// Bytes of one record of the stream.
-    #[must_use]
-    pub const fn record_bytes(&self) -> usize {
-        match self {
-            Self::Stationary(_) | Self::Moving(_) => MEASUREMENT_RECORD_BYTES,
-            Self::Alignment(_) => ALIGNMENT_RECORD_BYTES,
-        }
     }
 }
 
@@ -1213,7 +1289,7 @@ impl Request {
 
     /// The payload.
     #[must_use]
-    pub fn payload(&self) -> Vec<u8> {
+    pub fn payload(&self) -> Payload {
         match self {
             Self::Command(command) => command.payload(),
             Self::Stream(stream) => stream.payload(),
@@ -1251,7 +1327,7 @@ impl From<StreamCommand> for Request {
 impl fmt::Display for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.mnemonic())?;
-        for byte in self.payload() {
+        for byte in self.payload().iter() {
             write!(f, " {byte:02x}")?;
         }
         Ok(())
@@ -1299,80 +1375,205 @@ mod tests {
         table
     }
 
-    /// Every form the crate can encode, with every value of each ranged parameter that
-    /// its type accepts (every raw value is tried).
-    fn every_encodable_request() -> Vec<Request> {
-        let mut commands: Vec<Command> = vec![
+    /// Moves and row scans whose payload layout is checked: both signs, both axes, the
+    /// magnitude limit.
+    const MOVES: [(i32, i32); 6] =
+        [(1, -1), (-1, 1), (600, 0), (-600, 12), (100_000, -100_000), (-100_000, 100_000)];
+
+    /// One command of each form: the allow-list test expands each into every value of its
+    /// form ([`every_value_of_form`]) and checks that every form has a witness.
+    fn command_witnesses() -> Vec<Command> {
+        vec![
             ReadModelName.into(),
+            ReadVersion(VersionId::Boot).into(),
+            ReadSerialNumber(SerialSlot::Instrument).into(),
             ReadScaleFactors.into(),
+            ReadChannelWavelength(Band::ALL[0]).into(),
+            ReadLampCompensation(Band::ALL[0]).into(),
+            ReadPlaqueReflectance(Band::ALL[0]).into(),
+            ReadUvRatio(UvRatioIndex::Zero).into(),
             ReadBlobSize.into(),
             ReadBlob { offset: 0, length: 0x500 }.into(),
             ReadLampTemperature.into(),
             ReadLampUsage.into(),
+            SetLed(LedState::Idle).into(),
             ReadHeadPosition.into(),
             ReadHeadSpeed.into(),
             ReadSampleRate.into(),
             ReadLampMode.into(),
             ReadAlignmentDivisor.into(),
             ReadWhiteBaseline.into(),
+            SetHeadSpeed(HeadSpeed::BASE).into(),
+            SetSampleRate(SampleRate::PerSecond100).into(),
+            SetLampMode(LampMode::On).into(),
             SwitchLampOff.into(),
             GripSheet.into(),
             EjectSheet.into(),
             Reset.into(),
-            SetSampleRate(SampleRate::PerSecond100).into(),
+            MoveToLocation(Location::Park).into(),
             MoveHead(HeadMove::new(XTicks::new(1), YTicks::new(-1)).unwrap()).into(),
+        ]
+    }
+
+    /// Every value of the form `witness` is of that its types accept (every raw value of a
+    /// ranged parameter is tried). The match is exhaustive, so a new form does not compile
+    /// until it is expanded here.
+    fn every_value_of_form(witness: Command) -> Vec<Command> {
+        match witness {
+            Command::ReadModelName(_) => vec![ReadModelName.into()],
+            Command::ReadVersion(_) => {
+                [VersionId::Boot, VersionId::Firmware, VersionId::Application]
+                    .map(|id| ReadVersion(id).into())
+                    .to_vec()
+            }
+            Command::ReadSerialNumber(_) => [
+                SerialSlot::Instrument,
+                SerialSlot::DigitalBoard,
+                SerialSlot::Optics,
+                SerialSlot::Plaque,
+            ]
+            .map(|slot| ReadSerialNumber(slot).into())
+            .to_vec(),
+            Command::ReadScaleFactors(_) => vec![ReadScaleFactors.into()],
+            Command::ReadChannelWavelength(_) => {
+                every_band().map(|band| ReadChannelWavelength(band).into()).collect()
+            }
+            Command::ReadLampCompensation(_) => {
+                every_band().map(|band| ReadLampCompensation(band).into()).collect()
+            }
+            Command::ReadPlaqueReflectance(_) => {
+                every_band().map(|band| ReadPlaqueReflectance(band).into()).collect()
+            }
+            Command::ReadUvRatio(_) => [UvRatioIndex::Zero, UvRatioIndex::One]
+                .map(|index| ReadUvRatio(index).into())
+                .to_vec(),
+            Command::ReadBlobSize(_) => vec![ReadBlobSize.into()],
+            Command::ReadBlob(_) => vec![ReadBlob { offset: 0, length: 0x500 }.into()],
+            Command::ReadLampTemperature(_) => vec![ReadLampTemperature.into()],
+            Command::ReadLampUsage(_) => vec![ReadLampUsage.into()],
+            Command::SetLed(_) => [LedState::Idle, LedState::Ready, LedState::Error]
+                .map(|state| SetLed(state).into())
+                .to_vec(),
+            Command::ReadHeadPosition(_) => vec![ReadHeadPosition.into()],
+            Command::ReadHeadSpeed(_) => vec![ReadHeadSpeed.into()],
+            Command::ReadSampleRate(_) => vec![ReadSampleRate.into()],
+            Command::ReadLampMode(_) => vec![ReadLampMode.into()],
+            Command::ReadAlignmentDivisor(_) => vec![ReadAlignmentDivisor.into()],
+            Command::ReadWhiteBaseline(_) => vec![ReadWhiteBaseline.into()],
+            Command::SetHeadSpeed(_) => (0..=u16::MAX)
+                .filter_map(|speed| HeadSpeed::new(speed).ok())
+                .map(|speed| SetHeadSpeed(speed).into())
+                .collect(),
+            Command::SetSampleRate(_) => vec![SetSampleRate(SampleRate::PerSecond100).into()],
+            Command::SetLampMode(_) => {
+                [LampMode::Off, LampMode::On].map(|mode| SetLampMode(mode).into()).to_vec()
+            }
+            Command::SwitchLampOff(_) => vec![SwitchLampOff.into()],
+            Command::GripSheet(_) => vec![GripSheet.into()],
+            Command::EjectSheet(_) => vec![EjectSheet.into()],
+            Command::Reset(_) => vec![Reset.into()],
+            Command::MoveToLocation(_) => {
+                [Location::Park, Location::Plaque, Location::DarkReference, Location::Backer]
+                    .map(|location| MoveToLocation(location).into())
+                    .to_vec()
+            }
+            Command::MoveHead(_) => MOVES
+                .map(|(dx, dy)| {
+                    MoveHead(HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()).into()
+                })
+                .to_vec(),
+        }
+    }
+
+    /// Every value of the stream form `witness` is of that its types accept. Exhaustive,
+    /// like [`every_value_of_form`].
+    fn every_value_of_stream_form(witness: StreamCommand) -> Vec<StreamCommand> {
+        match witness {
+            StreamCommand::Stationary(_) => (0..=u16::MAX)
+                .filter_map(|count| ReadingCount::new(count).ok())
+                .map(StreamCommand::Stationary)
+                .collect(),
+            StreamCommand::Moving(_) => MOVES
+                .map(|(dx, dy)| {
+                    let scan =
+                        RowScan::new(XTicks::new(dx), YTicks::new(dy), HeadSpeed::BASE).unwrap();
+                    StreamCommand::Moving(scan)
+                })
+                .to_vec(),
+            StreamCommand::Alignment(_) => ScanDirection::ALL
+                .into_iter()
+                .flat_map(|direction| {
+                    (0..=u16::MAX)
+                        .filter_map(move |steps| AlignmentScan::new(direction, steps).ok())
+                })
+                .map(StreamCommand::Alignment)
+                .collect(),
+        }
+    }
+
+    fn every_band() -> impl Iterator<Item = Band> {
+        (0..=u16::MAX).filter_map(|wavelength| Band::from_wavelength_nm(wavelength).ok())
+    }
+
+    /// Every form the crate can encode, with every value of each ranged parameter that
+    /// its type accepts.
+    fn every_encodable_request() -> Vec<Request> {
+        let witnesses = command_witnesses();
+        let names: BTreeSet<&str> = witnesses.iter().map(Command::form_name).collect();
+        let all: BTreeSet<&str> = Command::FORM_NAMES.iter().copied().collect();
+        assert_eq!(names, all, "a command form has no witness");
+        assert_eq!(witnesses.len(), all.len(), "a command form has two witnesses");
+        let stream_witnesses = [
+            StreamCommand::Stationary(ReadingCount::new(1).unwrap()),
+            StreamCommand::Moving(
+                RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::BASE).unwrap(),
+            ),
+            StreamCommand::Alignment(AlignmentScan::new(ScanDirection::Right, 1).unwrap()),
         ];
-        for id in [VersionId::Boot, VersionId::Firmware, VersionId::Application] {
-            commands.push(ReadVersion(id).into());
-        }
-        for slot in [
-            SerialSlot::Instrument,
-            SerialSlot::DigitalBoard,
-            SerialSlot::Optics,
-            SerialSlot::Plaque,
-        ] {
-            commands.push(ReadSerialNumber(slot).into());
-        }
-        for wavelength in 0..=u16::MAX {
-            if let Ok(band) = Band::from_wavelength_nm(wavelength) {
-                commands.push(ReadChannelWavelength(band).into());
-                commands.push(ReadLampCompensation(band).into());
-                commands.push(ReadPlaqueReflectance(band).into());
-            }
-        }
-        commands.push(ReadUvRatio(UvRatioIndex::Zero).into());
-        commands.push(ReadUvRatio(UvRatioIndex::One).into());
-        for state in [LedState::Idle, LedState::Ready, LedState::Error] {
-            commands.push(SetLed(state).into());
-        }
-        for speed in 0..=u16::MAX {
-            if let Ok(speed) = HeadSpeed::new(speed) {
-                commands.push(SetHeadSpeed(speed).into());
-            }
-        }
-        commands.push(SetLampMode(LampMode::Off).into());
-        commands.push(SetLampMode(LampMode::On).into());
-        for location in
-            [Location::Park, Location::Plaque, Location::DarkReference, Location::Backer]
-        {
-            commands.push(MoveToLocation(location).into());
-        }
-        let mut requests: Vec<Request> = commands.into_iter().map(Request::from).collect();
-        for count in 0..=u16::MAX {
-            if let Ok(count) = ReadingCount::new(count) {
-                requests.push(StreamCommand::Stationary(count).into());
-            }
-        }
-        let row = RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::BASE).unwrap();
-        requests.push(StreamCommand::Moving(row).into());
-        for direction in ScanDirection::ALL {
-            for steps in 0..=u16::MAX {
-                if let Ok(scan) = AlignmentScan::new(direction, steps) {
-                    requests.push(StreamCommand::Alignment(scan).into());
-                }
-            }
-        }
+        let mut requests: Vec<Request> =
+            witnesses.into_iter().flat_map(every_value_of_form).map(Request::from).collect();
+        requests.extend(
+            stream_witnesses.into_iter().flat_map(every_value_of_stream_form).map(Request::from),
+        );
         requests
+    }
+
+    #[test]
+    fn the_fixed_fields_and_layouts_of_the_move_and_scan_payloads() {
+        // command-reference.md section 11: MH and MS carry dx then dy as signed 32-bit big
+        // endian; AS carries 540 nm (u16), the steps (u16), the direction byte and step
+        // code 0, and nothing else.
+        for request in every_encodable_request() {
+            let payload = request.payload().to_vec();
+            match request {
+                Request::Command(Command::MoveHead(MoveHead(head_move))) => {
+                    let expected =
+                        [head_move.dx().get().to_be_bytes(), head_move.dy().get().to_be_bytes()]
+                            .concat();
+                    assert_eq!(payload, expected, "{request}");
+                }
+                Request::Stream(StreamCommand::Moving(scan)) => {
+                    let expected =
+                        [scan.dx().get().to_be_bytes(), scan.dy().get().to_be_bytes()].concat();
+                    assert_eq!(payload, expected, "{request}");
+                }
+                Request::Stream(StreamCommand::Alignment(scan)) => {
+                    let [steps_high, steps_low] = scan.steps().to_be_bytes();
+                    assert_eq!(
+                        payload,
+                        [0x02, 0x1C, steps_high, steps_low, scan.direction().byte(), 0],
+                        "{request}"
+                    );
+                }
+                _ => {}
+            }
+        }
+        // The layout with the sign bits spelled out.
+        let back = HeadMove::new(XTicks::new(-2), YTicks::new(189)).unwrap();
+        assert_eq!(
+            Command::from(MoveHead(back)).payload().as_slice(),
+            [0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 0xBD]
+        );
     }
 
     #[test]
@@ -1466,6 +1667,15 @@ mod tests {
         let row =
             RowScan::new(XTicks::new(-600), YTicks::new(3), HeadSpeed::new(200).unwrap()).unwrap();
         assert_eq!(stream(StreamCommand::Moving(row)), Duration::from_secs(16));
+        // A speed the instrument reported outside 50..=1000 times the scan as it is
+        // (dtp70_scan.c: head_speed > 0 ? head_speed : 50).
+        let reported = |speed| {
+            let row = RowScan::with_reported_speed(XTicks::new(600), YTicks::ZERO, speed).unwrap();
+            stream(StreamCommand::Moving(row))
+        };
+        assert_eq!(reported(1200), Duration::from_secs(11));
+        assert_eq!(reported(20), Duration::from_secs(70));
+        assert_eq!(reported(0), Duration::from_secs(34));
     }
 
     #[test]
@@ -1521,9 +1731,7 @@ mod tests {
         assert_eq!(split_records::<MEASUREMENT_RECORD_BYTES>(&data).unwrap().len(), 3);
         assert_eq!(split_records::<MEASUREMENT_RECORD_BYTES>(&data[..119]), Err(119));
         assert_eq!(split_records::<ALIGNMENT_RECORD_BYTES>(&[]).unwrap().len(), 0);
-        assert_eq!(StreamCommand::Stationary(ReadingCount::new(1).unwrap()).record_bytes(), 40);
         let scan = AlignmentScan::new(ScanDirection::Left, 10).unwrap();
-        assert_eq!(StreamCommand::Alignment(scan).record_bytes(), 6);
         assert_eq!((scan.dx(), scan.dy()), (XTicks::new(-10), YTicks::ZERO));
     }
 }

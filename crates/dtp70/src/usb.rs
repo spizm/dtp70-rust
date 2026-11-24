@@ -49,7 +49,7 @@ use nusb::descriptors::TransferType;
 use nusb::transfer::{Buffer, Bulk, Completion, In, Interrupt, Out, TransferError};
 use nusb::{Device, Endpoint, ErrorKind, Interface, MaybeFuture};
 
-use crate::transport::{PACKET_SIZE, Transport, TransportError};
+use crate::transport::{IoError, PACKET_SIZE, Transport, TransportError};
 
 /// USB vendor id of the DTP70 (X-Rite).
 pub const VENDOR_ID: u16 = 0x0765;
@@ -211,7 +211,7 @@ impl From<UsbError> for TransportError {
     fn from(error: UsbError) -> Self {
         match error {
             UsbError::NoDevice => Self::Disconnected,
-            other => Self::Io(other.to_string()),
+            other => Self::Io(IoError::new(other)),
         }
     }
 }
@@ -482,14 +482,13 @@ impl UsbTransport {
             return Ok(done);
         }
         self.out.cancel_all();
-        match self.reap_write() {
-            Some(done) if done.status.is_ok() => Ok(done),
-            Some(_) => Err(TransportError::Timeout),
-            None => {
-                warn!("dtp70: a cancelled USB write has not come back");
-                Err(TransportError::Timeout)
-            }
+        let reaped = self.reap_write();
+        if reaped.is_none() {
+            warn!("dtp70: a cancelled USB write has not come back");
         }
+        let status = reaped.as_ref().map(|done| done.status);
+        reaped_write(status)?;
+        reaped.ok_or(TransportError::Timeout)
     }
 
     /// Waits a bounded time for a cancelled write to come back.
@@ -525,7 +524,7 @@ fn map_transfer_error(error: TransferError) -> TransportError {
     match error {
         TransferError::Cancelled => TransportError::Cancelled,
         TransferError::Disconnected => TransportError::Disconnected,
-        other => TransportError::Io(other.to_string()),
+        other => TransportError::Io(IoError::new(other)),
     }
 }
 
@@ -534,18 +533,32 @@ fn finish_write(
     status: Result<(), TransferError>,
     written: usize,
     length: usize,
-) -> Result<usize, TransportError> {
+) -> Result<(), TransportError> {
     status.map_err(map_transfer_error)?;
     if written < length {
         return Err(TransportError::ShortWrite { written, length });
     }
-    Ok(written)
+    Ok(())
+}
+
+/// The result of a write taken back after its timeout and a cancel: done if it finished
+/// in the meantime; a timeout if it came back cancelled (or never came back); else the
+/// failure it completed with, kept.
+fn reaped_write(status: Option<Result<(), TransferError>>) -> Result<(), TransportError> {
+    match status {
+        Some(Ok(())) => Ok(()),
+        Some(Err(TransferError::Cancelled)) | None => Err(TransportError::Timeout),
+        Some(Err(other)) => Err(map_transfer_error(other)),
+    }
 }
 
 /// Copies a received packet into `packet` and returns its length.
 fn copy_packet(received: &[u8], packet: &mut [u8; PACKET_SIZE]) -> Result<usize, TransportError> {
     let target = packet.get_mut(..received.len()).ok_or_else(|| {
-        TransportError::Io(format!("a packet of {} bytes, more than {PACKET_SIZE}", received.len()))
+        TransportError::Io(IoError::described(format!(
+            "a packet of {} bytes, more than {PACKET_SIZE}",
+            received.len()
+        )))
     })?;
     target.copy_from_slice(received);
     Ok(received.len())
@@ -558,20 +571,22 @@ fn finish_read(
 ) -> Result<usize, TransportError> {
     completion.status.map_err(map_transfer_error)?;
     let received = completion.buffer.get(..completion.actual_len).ok_or_else(|| {
-        TransportError::Io("the transfer reports more bytes than its buffer holds".to_owned())
+        TransportError::Io(IoError::described(
+            "the transfer reports more bytes than its buffer holds",
+        ))
     })?;
     copy_packet(received, packet)
 }
 
 impl Transport for UsbTransport {
-    fn write(&mut self, frame: &[u8], timeout: Duration) -> Result<usize, TransportError> {
+    fn write(&mut self, frame: &[u8], timeout: Duration) -> Result<(), TransportError> {
         if frame.is_empty() {
-            return Ok(0);
+            return Ok(());
         }
         if self.out.pending() != 0 {
-            return Err(TransportError::Io(
-                "an earlier write has not come back from the system".to_owned(),
-            ));
+            return Err(TransportError::Io(IoError::described(
+                "an earlier write has not come back from the system",
+            )));
         }
         self.out.submit(Buffer::from(frame));
         let completion = self.finish_or_cancel_write(timeout.max(MIN_TIMEOUT))?;
@@ -688,7 +703,7 @@ mod tests {
 
     #[test]
     fn write_results() {
-        assert_eq!(finish_write(Ok(()), 10, 10), Ok(10));
+        assert_eq!(finish_write(Ok(()), 10, 10), Ok(()));
         assert_eq!(
             finish_write(Ok(()), 6, 10),
             Err(TransportError::ShortWrite { written: 6, length: 10 })
@@ -697,6 +712,26 @@ mod tests {
             finish_write(Err(TransferError::Disconnected), 0, 10),
             Err(TransportError::Disconnected)
         );
+    }
+
+    #[test]
+    fn a_write_taken_back_after_its_timeout() {
+        // Finished meanwhile: done. Cancelled, or not back: the timeout. Completed with
+        // another failure: that failure, not a timeout.
+        assert_eq!(reaped_write(Some(Ok(()))), Ok(()));
+        assert_eq!(reaped_write(Some(Err(TransferError::Cancelled))), Err(TransportError::Timeout));
+        assert_eq!(reaped_write(None), Err(TransportError::Timeout));
+        assert_eq!(
+            reaped_write(Some(Err(TransferError::Disconnected))),
+            Err(TransportError::Disconnected)
+        );
+        // A stall is kept as the host's error, not only its text.
+        let stall = reaped_write(Some(Err(TransferError::Stall)));
+        assert!(matches!(
+            &stall,
+            Err(TransportError::Io(io))
+                if io.get_ref().downcast_ref::<TransferError>() == Some(&TransferError::Stall)
+        ));
     }
 
     #[test]

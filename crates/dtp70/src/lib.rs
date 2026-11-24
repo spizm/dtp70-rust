@@ -66,7 +66,7 @@ pub mod chart;
 pub(crate) mod device;
 pub mod error;
 pub mod instrument;
-pub mod link;
+pub(crate) mod link;
 pub mod mechanism;
 pub mod operator;
 pub mod options;
@@ -94,7 +94,6 @@ pub use error::{
     FatalError, MeasurementError, OptionError, ProtocolError, SheetError,
 };
 pub use instrument::Instrument;
-pub use link::Link;
 pub use mechanism::{Mechanism, Refusal, SheetAtStart};
 pub use operator::{Armed, Measuring, NoOperator, Operator};
 pub use options::{
@@ -106,7 +105,7 @@ pub use scan::{
 };
 pub use session::Identity;
 pub use spectral::Spectrum;
-pub use transport::{Clock, SystemClock, Transport, TransportError};
+pub use transport::{Clock, IoError, SystemClock, Transport, TransportError};
 pub use units::{Band, Celsius, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 #[cfg(feature = "usb")]
 pub use usb::{DeviceInfo, DeviceSelector, UsbError, UsbTransport, list_devices};

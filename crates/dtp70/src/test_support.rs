@@ -12,11 +12,13 @@ use crate::link::Link;
 use crate::mechanism::SheetAtStart;
 use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 
+pub(crate) mod oracle;
+
 #[derive(Debug, Default)]
 struct State {
     now: Duration,
     reads: VecDeque<(Duration, Result<Vec<u8>, TransportError>)>,
-    write_results: VecDeque<Result<usize, TransportError>>,
+    write_results: VecDeque<Result<(), TransportError>>,
     writes: Vec<Vec<u8>>,
     read_timeouts: usize,
 }
@@ -107,7 +109,7 @@ impl Script {
     }
 
     /// Makes the next write return this instead of writing everything.
-    pub(crate) fn next_write(&self, result: Result<usize, TransportError>) {
+    pub(crate) fn next_write(&self, result: Result<(), TransportError>) {
         self.0.borrow_mut().write_results.push_back(result);
     }
 
@@ -156,12 +158,15 @@ impl Script {
 }
 
 impl Transport for ScriptedTransport {
-    fn write(&mut self, frame: &[u8], _timeout: Duration) -> Result<usize, TransportError> {
+    fn write(&mut self, frame: &[u8], _timeout: Duration) -> Result<(), TransportError> {
         let mut state = self.0.0.borrow_mut();
-        let result = state.write_results.pop_front().unwrap_or(Ok(frame.len()));
-        if let Ok(written) = result {
-            state.writes.push(frame.iter().take(written).copied().collect());
-        }
+        let result = state.write_results.pop_front().unwrap_or(Ok(()));
+        let written = match &result {
+            Ok(()) => frame.len(),
+            Err(TransportError::ShortWrite { written, .. }) => *written,
+            Err(_) => return result,
+        };
+        state.writes.push(frame.iter().take(written).copied().collect());
         result
     }
 

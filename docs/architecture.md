@@ -43,7 +43,7 @@ C sources say what was run on the unit; note the disagreement in your report.
 
 | Crate | Kind | Contents |
 |---|---|---|
-| `dtp70` (`crates/dtp70`) | library | The driver. No file formats, no terminal, no colour science beyond reflectance. Feature `usb` (default): the nusb transport. Feature `sim`: the simulated instrument |
+| `dtp70` (`crates/dtp70`) | library | The driver. No file formats, no terminal, no colour science beyond reflectance. Feature `usb` (default): the nusb transport. Feature `sim`: the simulated instrument. Feature `test-hooks` (for this crate's integration tests only): makes `Instrument::set_y_ceiling` and `Instrument::with_reverse_moves` public |
 | `dtp70-cli` (`crates/dtp70-cli`) | library + binary `dtp70` | The command: subcommands, `.ti2` charts, `.ti3`/JSON/CSV output, colorimetry, the operator's console. The binary is a thin `main`; everything testable is in the library |
 
 The driver crate is usable on its own: a program that wants reflectances
@@ -62,20 +62,20 @@ internal, and what a user needs of them is re-exported at the crate root.
 |---|---|---|
 | `units` | pub | Newtypes for the quantities the driver computes with: ticks per axis, millimetres, head speed, temperature, wavelength/band. Scale factors (mm per tick) and the conversions between them |
 | `error` | pub | The error types (section 5) |
-| `transport` | pub | `Transport` (write one frame, read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock` |
+| `transport` | pub | `Transport` (write one whole frame or fail, a short write included; read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock`. `TransportError`, whose `Io` keeps the host's error (`IoError`) |
 | `usb` (feature `usb`) | pub | `UsbTransport`: `Transport` over nusb. Device discovery by VID:PID 0765:D070 |
 | `protocol` | pub | Pure, no I/O. `frame`: encoding a request, reassembling frames from 64-byte packets. `command`: every command the driver can send, as types (section 4). `status`: the instrument's status byte. `event`: unsolicited events |
-| `link` | pub | `Link<T, C>`: owns the transport and the clock. One command/reply exchange, one stream exchange, event recording, stale-frame drain, the dead-session rule. The only code that calls `Transport` |
-| `mechanism` | pub | What the driver knows about the mechanism (head position, sheet, lamp, tracked settings) and the guards that decide, from that record alone, whether a move or scan may be sent. Pure: `check(&Mechanism, &request) -> Result<(), Refusal>` and `apply(&mut Mechanism, &request, &outcome)` |
-| `instrument` | pub | `Instrument<T, C>`: `Link` + `Mechanism`. Every command goes through it: guard, send, reply, bookkeeping. One method per thing the instrument can do (`grip_sheet()`, `move_head_by()`, `scan_moving()`, ...). Public for the simulated instrument's tests and for probes |
+| `link` | crate | `Link<T, C>`: owns the transport and the clock. One command/reply exchange, one stream exchange, event recording (`EventLog`, re-exported from `instrument`), stale-frame drain, the dead-session rule. The only code that calls `Transport`. Crate-private, so that nothing reaches the wire without the instrument's guards |
+| `mechanism` | pub | What the driver knows about the mechanism (head position, sheet, lamp, tracked settings as typed `Setting`s) and the guards that decide, from that record alone, whether a move or scan may be sent. Pure: `Mechanism::check(&request) -> Result<(), Refusal>` (public) and the bookkeeping `apply_reply` and friends (crate-internal: only the instrument keeps the record) |
+| `instrument` | pub | `Instrument<T, C>`: link + `Mechanism`. Every command goes through it: guard, send, reply, bookkeeping. One method per thing the instrument can do (`grip_sheet()`, `move_head_by()`, `scan_moving()`, ...), all guarded. Public for the simulated instrument's tests and for probes; what sets the guards' bounds (the Y ceiling, the reverse moves of a read, scoped by `with_reverse_moves`) is crate-internal |
 | `operator`, `options` | pub | `Operator`: how the driver asks the application whether to start or abort. `Options`, `Tolerances`, `TriggerMode` |
 | `session` | crate | Session start, identity and initialisation, LED, button, trigger wait, page start (lamp temperature, grip) and finish (lamp off, eject), the clean-up of a failed page, abort checks, close |
 | `spectral` | pub | Pure maths: stream records, raw counts to reflectance, calibration maths, health and UV/backer evaluation. `Spectrum` |
 | `calibration` | crate | Calibration constants read at start-up (`LoadedConstants`, re-exported); stationary and moving scans with the lamp clock; full and mid-page calibration; lamp cool-down; `CalibrationInfo` (re-exported) |
 | `chart` | pub | `ChartGrid` (what the caller describes) and `Chart` (validated geometry): the grid checks, bar layout |
 | `align` | crate | Alignment scans, the edge rule, the coordinate mapping from chart mm to ticks, per-row offsets |
-| `scan` | crate | The page read: row head speed, row loop, run-up fit, sample checks, gaps, rescans, patch cutting (pure, `scan::cut`), MinReads, the error exit. `SheetReading` and `ReadInfo` (re-exported) |
-| `device` | crate | `Dtp70<T, C>`, the public face: start (or `open_usb`), identity, constants, options, chart check, `hold_sheet` giving a `HeldSheet` guard that reads and releases (and ejects, best-effort, when dropped), close |
+| `scan` | crate | The page read: row head speed, row loop, run-up fit, sample checks, gaps, rescans, patch cutting (pure, `scan::cut`), MinReads, the error exit. `SheetReading` and `ReadInfo` (re-exported; a failed read's `ReadInfo` keeps what the read found up to the failure, the alignment's scans and offsets included) |
+| `device` | crate | `Dtp70<T, C>`, the public face: start (or `open_usb`), identity, constants, options, chart check, `hold_sheet` giving a `HeldSheet` guard that reads and releases (and ejects, best-effort, when dropped, unless its last read failed: that read's error exit has ejected already), close |
 | `sim` (feature `sim`) | pub | `SimulatedInstrument`: implements `Transport` and `Clock` with virtual time. Answers as the unit does, renders a chart for the scans, records every frame it receives, can inject faults |
 
 `lib.rs` re-exports the public API so that users write `dtp70::Dtp70`,
@@ -147,14 +147,14 @@ inside `InstrumentStatus`.
 
 | Variant | Meaning |
 |---|---|
-| `Transport(TransportError)` | USB failed while a reply was due: I/O error, timeout, short write, disconnection. The session is dead |
+| `Transport(TransportError)` | USB failed while a reply was due: I/O error, timeout, short write, disconnection. The session is dead. Made only by the link when it kills the session (no `From<TransportError>`) |
 | `SessionDead(FatalError)` | An earlier failure lost the framing; nothing more is sent. Power-cycle the instrument |
 | `Protocol(ProtocolError)` | A reply that cannot be right: framing lost or out of step (the session is dead), wrong length, oversized, an unexpected status |
 | `Instrument { command, status }` | The instrument answered with a non-zero status |
 | `Refused(Refusal)` | The allow list or a guard refused a move or scan; nothing was sent. `Refusal` says which rule |
 | `Chart(ChartError)` | The chart geometry failed a check (which, and why), or a row does not fit the head's travel where the sheet lies |
 | `Calibration(CalibrationError)` | Constants missing or implausible (`Constant` names which), lamp dim, dark reference, lamp reset, cool-down timeout, UV filter or backer not the one required |
-| `Alignment(AlignmentError)` | No edge, mark not found, skew, forward offset or row offset beyond tolerance, an edge window outside the limits, head position mismatch, no `AF` |
+| `Alignment(AlignmentError)` | No edge, mark not found, skew, forward offset or row offset beyond tolerance, an edge window outside the limits, head position mismatch, no `AF`, a chart position that maps to no finite number of ticks |
 | `Measurement(MeasurementError)` | Empty patch, readings skipped, too few readings (`MinReads`), a record or stream of the wrong size |
 | `Aborted(AbortSource)` | Button press, button hold, the operator, a button that stays down |
 | `Sheet(SheetError)` | Lamp too hot to start, eject failed, page already read |

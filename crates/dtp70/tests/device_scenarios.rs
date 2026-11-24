@@ -987,6 +987,17 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     let page = sent_since(&sim, before);
     assert_eq!(count(&page, "MS "), 2);
     assert_error_clean_up(&page);
+    // The diagnostics of the failed read: the alignment found, and the row 2 offset
+    // beyond its limit as in the C's read info.
+    let Error::Alignment(AlignmentError::RowOffsetExceeded { offset, .. }) = error else {
+        unreachable!()
+    };
+    let info = sheet.device().last_read_info().unwrap();
+    assert_eq!(info.top_edge_scans, [1, 1]);
+    assert_eq!(info.forward_offset_runout, Some(dtp70::XTicks::new(61)));
+    assert_eq!(info.row_info.len(), 3);
+    assert_eq!(info.row_info[2].offset_y, Some(offset));
+    assert!(info.row_info[1].offset_y.is_some());
     let before = sent_count(&sim);
     sheet.release().unwrap();
     assert_eq!(sent_since(&sim, before), ["IS 1"]);
@@ -1001,6 +1012,10 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     assert_eq!(count(&page, "AS 540 189 2 0"), 8);
     assert_eq!(count(&page, "AS 540 378 2 0"), 8);
     assert_error_clean_up(&page);
+    // test_dtp70.c: the read info counts the 16 scans of the left mark after "no edge".
+    let info = sheet.device().last_read_info().unwrap();
+    assert_eq!((info.top_edge_scans, info.chart_found), ([16, 0], None));
+    assert_eq!(info.forward_offset_runout, None);
     drop(sheet);
     sim.clear_injections();
     dtp70.close().unwrap();
@@ -1066,4 +1081,73 @@ fn an_led_that_fails_is_not_used_again() {
     dtp70.close().unwrap();
     assert_eq!(sim.recording().count(Mnemonic::Is), 1);
     assert_clean(&sim);
+}
+
+/// A failed read (no edge found) on a held sheet, with the clean-up's `EP` failing
+/// `failed_eps` times. Returns the session.
+fn a_failed_read(sim: &SimulatedInstrument, failed_eps: u32) -> SimDtp70 {
+    let dtp70 = start(sim, Options::default());
+    sim.inject(
+        Trigger::nth(Matcher::AlignmentAlongFeed, 1).times(16),
+        Injection::FlatAlignmentScan(9000),
+    );
+    if failed_eps > 0 {
+        sim.inject(
+            Trigger::next(Mnemonic::Ep).times(failed_eps),
+            Injection::Status { status: 0x01, performed: false },
+        );
+    }
+    dtp70
+}
+
+#[test]
+fn after_a_failed_read_the_drop_sends_nothing_and_the_release_finishes() {
+    // test_core.c: the error exit of a read sends one clean-up (the LED red, LP 00, EP and
+    // its retries); the application's clear then sends what is left (dtp70_core_clear_sheet:
+    // EP again only if every EP failed, then the LED ready), and its next hold ejects again
+    // before it grips if every EP failed. Dropping the guard is no clear: it sends nothing.
+    for (failed_eps, release) in [(0, false), (0, true), (3, false), (3, true)] {
+        let sim = SimulatedInstrument::new();
+        let mut dtp70 = a_failed_read(&sim, failed_eps);
+        let chart = letter(&dtp70);
+        let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
+        let before = sent_count(&sim);
+        let error = sheet.read(&chart, &mut NoOperator).unwrap_err();
+        assert_eq!(error, Error::Alignment(AlignmentError::NoEdge));
+        let read = sent_since(&sim, before);
+        let led = read.iter().rposition(|command| command == "IS 2").unwrap();
+        let clean_up: Vec<&str> = read[led..].iter().map(String::as_str).collect();
+        if failed_eps == 0 {
+            assert_eq!(clean_up, ["IS 2", "LP 0", "EP"]);
+        } else {
+            assert_eq!(clean_up, ["IS 2", "LP 0", "EP", "EP", "EP"]);
+        }
+        let before = sent_count(&sim);
+        if release {
+            let result = sheet.release();
+            let sent = sent_since(&sim, before);
+            if failed_eps == 0 {
+                result.unwrap();
+                assert_eq!(sent, ["IS 1"]);
+            } else {
+                result.unwrap();
+                assert_eq!(sent, ["EP", "IS 1"]);
+            }
+        } else {
+            drop(sheet);
+            assert_eq!(sent_since(&sim, before), [] as [String; 0]);
+        }
+        // The next hold: the sheet ejected again first if it may still be gripped.
+        let before = sent_count(&sim);
+        let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
+        let sent = sent_since(&sim, before);
+        match (failed_eps, release) {
+            (0, false) => assert_eq!(sent, ["IS 1", "MT", "GP"]),
+            (3, false) => assert_eq!(sent, ["EP", "IS 1", "MT", "GP"]),
+            _ => assert_eq!(sent, ["MT", "GP"]),
+        }
+        sheet.release().unwrap();
+        dtp70.close().unwrap();
+        assert_clean(&sim);
+    }
 }

@@ -329,7 +329,7 @@ fn middle_mean_560(calibration: &crate::calibration::Calibration, samples: &[Sam
 }
 
 /// Queues the replies of a full calibration whose streams are the unit's saved reads.
-fn queue_saved_full_calibration(
+pub(super) fn queue_saved_full_calibration(
     script: &Script,
     f: &[MeasurementRecord],
     br: &[MeasurementRecord],

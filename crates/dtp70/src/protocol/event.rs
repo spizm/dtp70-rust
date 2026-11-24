@@ -4,7 +4,7 @@
 //! to 6 come on the event id 0xFF and can arrive at any time: before, between or after
 //! the frames of a reply or a stream. Events are never acknowledged.
 
-use super::frame::{EVENT_ID, STREAM_ID};
+use super::frame::EVENT_ID;
 
 /// The token of an event frame (its one payload byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,18 +94,6 @@ impl Event {
     }
 }
 
-/// Whether an event frame on the stream id carries a stream token: the start or end of
-/// the stream.
-#[must_use]
-pub fn stream_token(reply_id: u8, token: Option<Token>) -> Option<Token> {
-    match token {
-        Some(token @ (Token::StreamStart | Token::StreamEnd)) if reply_id == STREAM_ID => {
-            Some(token)
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +116,5 @@ mod tests {
         assert_eq!(Event::from_frame(0xFF, None), None);
         assert_eq!(Event::from_frame(0x06, Some(Token::ButtonHeld)), None);
         assert_eq!(Event::from_frame(0x02, Some(Token::ButtonPressed)), None);
-        assert_eq!(stream_token(0x06, Some(Token::StreamStart)), Some(Token::StreamStart));
-        assert_eq!(stream_token(0xFF, Some(Token::StreamStart)), None);
     }
 }

@@ -10,7 +10,7 @@
 //! Frames and packets are unrelated: one packet can hold several frames, and one frame
 //! can span many packets.
 
-use super::command::Request;
+use super::command::{MAX_REQUEST_PAYLOAD, Request};
 
 /// Reply id of a command and its reply.
 pub const COMMAND_ID: u8 = 0x02;
@@ -34,21 +34,49 @@ pub const REPLY_HEADER_BYTES: usize = 6;
 /// `GC` blob, whose length is a u16, so a larger size means the framing is lost.
 pub const MAX_REPLY_PAYLOAD: u32 = 0x10000 + 16;
 
+/// Most bytes of a sent frame: the header, the largest payload, the terminator.
+pub const MAX_REQUEST_FRAME: usize = REQUEST_HEADER_BYTES + MAX_REQUEST_PAYLOAD + 1;
+
+/// A request's whole frame, built inline, ready for one write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncodedFrame {
+    bytes: [u8; MAX_REQUEST_FRAME],
+    length: usize,
+}
+
+impl EncodedFrame {
+    /// The frame's bytes.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        self.bytes.get(..self.length).unwrap_or_default()
+    }
+}
+
+impl std::ops::Deref for EncodedFrame {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
 /// Builds the whole frame of a request: reply id 0x06 for a stream, else 0x02; the
 /// payload size; the mnemonic; the payload; the terminator.
 #[must_use]
-pub fn encode(request: &Request) -> Vec<u8> {
+pub fn encode(request: &Request) -> EncodedFrame {
     let payload = request.payload();
     let reply_id = if request.is_stream() { STREAM_ID } else { COMMAND_ID };
-    // A request's payload is at most 8 bytes; the conversion cannot fail.
-    let size = u32::try_from(payload.len()).unwrap_or(u32::MAX);
-    let mut frame = Vec::with_capacity(REQUEST_HEADER_BYTES + payload.len() + 1);
-    frame.push(reply_id);
-    frame.extend_from_slice(&size.to_be_bytes());
-    frame.extend_from_slice(&request.mnemonic().letters());
-    frame.extend_from_slice(&payload);
-    frame.push(TERMINATOR);
-    frame
+    let [s0, s1, s2, s3] = payload.size().to_be_bytes();
+    let [m0, m1] = request.mnemonic().letters();
+    let mut bytes = [0; MAX_REQUEST_FRAME];
+    let header = [reply_id, s0, s1, s2, s3, m0, m1];
+    let parts = header.iter().chain(payload.iter()).chain(std::iter::once(&TERMINATOR));
+    let mut length = 0;
+    for (slot, byte) in bytes.iter_mut().zip(parts) {
+        *slot = *byte;
+        length += 1;
+    }
+    EncodedFrame { bytes, length }
 }
 
 /// A complete frame from the instrument.
@@ -61,14 +89,6 @@ pub struct ReceivedFrame {
     pub status: u8,
     /// The payload.
     pub payload: Vec<u8>,
-}
-
-impl ReceivedFrame {
-    /// Bytes of the frame on the wire.
-    #[must_use]
-    pub fn wire_length(&self) -> usize {
-        REPLY_HEADER_BYTES + self.payload.len()
-    }
 }
 
 /// A frame declared a payload larger than any legal reply: the framing is lost.
@@ -146,7 +166,7 @@ mod tests {
     use crate::units::{HeadSpeed, XTicks, YTicks};
 
     fn bytes(request: impl Into<Request>) -> Vec<u8> {
-        encode(&request.into())
+        encode(&request.into()).to_vec()
     }
 
     #[test]
@@ -220,7 +240,7 @@ mod tests {
         assert_eq!(wire.chunks(64).count(), 21);
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].payload.len(), 1280);
-        assert_eq!(frames[0].wire_length(), 1286);
+        assert_eq!(REPLY_HEADER_BYTES + frames[0].payload.len(), 1286);
         // A header split inside the size field.
         reassembler.push(&[0x02, 0, 0]);
         assert_eq!(reassembler.next_frame().unwrap(), None);
