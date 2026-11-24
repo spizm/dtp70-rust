@@ -113,20 +113,6 @@ impl PageCalibration {
         self.timer.unexpected_restarts()
     }
 
-    /// Whether the lamp went off (event 5) since the page start or the last full
-    /// calibration: a row then starts with a full calibration if the lamp mode is on.
-    #[must_use]
-    #[expect(
-        clippy::unused_self,
-        reason = "the page's lamp-off record, kept in the instrument record where events land"
-    )]
-    pub(crate) fn lamp_went_off<T: Transport, C: Clock>(
-        &self,
-        instrument: &Instrument<T, C>,
-    ) -> bool {
-        instrument.mechanism().lamp_off_events_in_read() > 0
-    }
-
     /// Adds the lamp-off events seen since they were last collected to the record, and
     /// clears the instrument record's count (the lamp-off flag).
     fn collect_lamp_off_events<T: Transport, C: Clock>(

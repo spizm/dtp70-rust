@@ -91,14 +91,6 @@ pub struct ReceivedFrame {
     pub payload: Vec<u8>,
 }
 
-impl ReceivedFrame {
-    /// Bytes of the frame on the wire.
-    #[must_use]
-    pub fn wire_length(&self) -> usize {
-        REPLY_HEADER_BYTES + self.payload.len()
-    }
-}
-
 /// A frame declared a payload larger than any legal reply: the framing is lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a frame declared {declared_length} payload bytes")]
@@ -248,7 +240,7 @@ mod tests {
         assert_eq!(wire.chunks(64).count(), 21);
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].payload.len(), 1280);
-        assert_eq!(frames[0].wire_length(), 1286);
+        assert_eq!(REPLY_HEADER_BYTES + frames[0].payload.len(), 1286);
         // A header split inside the size field.
         reassembler.push(&[0x02, 0, 0]);
         assert_eq!(reassembler.next_frame().unwrap(), None);

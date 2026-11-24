@@ -420,6 +420,14 @@ impl Mechanism {
         self.lamp_off_events_in_read
     }
 
+    /// Whether the lamp went off (event 5) inside the sheet read since the count was last
+    /// taken (at the page start and by each full calibration): a row then starts with a
+    /// full calibration if the lamp mode is on.
+    #[must_use]
+    pub const fn lamp_went_off_in_read(&self) -> bool {
+        self.lamp_off_events_in_read > 0
+    }
+
     /// Takes the count of lamp-off events in a sheet read, clearing it.
     pub const fn take_lamp_off_events_in_read(&mut self) -> u32 {
         std::mem::replace(&mut self.lamp_off_events_in_read, 0)

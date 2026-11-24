@@ -1256,15 +1256,6 @@ impl StreamCommand {
         };
         Duration::from_secs_f64(seconds)
     }
-
-    /// Bytes of one record of the stream.
-    #[must_use]
-    pub const fn record_bytes(&self) -> usize {
-        match self {
-            Self::Stationary(_) | Self::Moving(_) => MEASUREMENT_RECORD_BYTES,
-            Self::Alignment(_) => ALIGNMENT_RECORD_BYTES,
-        }
-    }
 }
 
 /// Splits a stream's concatenated data into records of `N` bytes.
@@ -1740,9 +1731,7 @@ mod tests {
         assert_eq!(split_records::<MEASUREMENT_RECORD_BYTES>(&data).unwrap().len(), 3);
         assert_eq!(split_records::<MEASUREMENT_RECORD_BYTES>(&data[..119]), Err(119));
         assert_eq!(split_records::<ALIGNMENT_RECORD_BYTES>(&[]).unwrap().len(), 0);
-        assert_eq!(StreamCommand::Stationary(ReadingCount::new(1).unwrap()).record_bytes(), 40);
         let scan = AlignmentScan::new(ScanDirection::Left, 10).unwrap();
-        assert_eq!(StreamCommand::Alignment(scan).record_bytes(), 6);
         assert_eq!((scan.dx(), scan.dy()), (XTicks::new(-10), YTicks::ZERO));
     }
 }

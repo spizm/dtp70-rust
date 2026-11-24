@@ -378,7 +378,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
 
         // The lamp went off (event 5) with the lamp mode on: a full calibration first.
         let lamp_mode = self.instrument.lamp_mode()?;
-        if lamp_mode == LampMode::On.byte() && self.calibration.lamp_went_off(self.instrument) {
+        if lamp_mode == LampMode::On.byte() && self.instrument.mechanism().lamp_went_off_in_read() {
             info!(" The lamp went off: full calibration before the row");
             let row_speed = settable_head_speed(i64::from(state.head_speed))?;
             *calibration =
