@@ -489,6 +489,12 @@ impl Mechanism {
         self.sheet = Sheet::Out;
     }
 
+    /// Records that the lamp is off without an `LP 00`: the firmware switched it off
+    /// itself (a button hold).
+    pub const fn assume_lamp_off(&mut self) {
+        self.lamp = Lamp::Off;
+    }
+
     // -----------------------------------------------------------------------------------
     // Limits
 
