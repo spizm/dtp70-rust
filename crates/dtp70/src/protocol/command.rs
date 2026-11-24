@@ -757,6 +757,20 @@ macro_rules! command_forms {
                 }
             }
         }
+
+        #[cfg(test)]
+        impl Command {
+            /// The name of every form, in declaration order: the allow-list test checks
+            /// that it builds every one.
+            pub(crate) const FORM_NAMES: &[&str] = &[$(stringify!($name)),*];
+
+            /// The name of the form.
+            pub(crate) const fn form_name(&self) -> &'static str {
+                match self {
+                    $(Self::$name(_) => stringify!($name),)*
+                }
+            }
+        }
     };
 }
 
@@ -1299,80 +1313,205 @@ mod tests {
         table
     }
 
-    /// Every form the crate can encode, with every value of each ranged parameter that
-    /// its type accepts (every raw value is tried).
-    fn every_encodable_request() -> Vec<Request> {
-        let mut commands: Vec<Command> = vec![
+    /// Moves and row scans whose payload layout is checked: both signs, both axes, the
+    /// magnitude limit.
+    const MOVES: [(i32, i32); 6] =
+        [(1, -1), (-1, 1), (600, 0), (-600, 12), (100_000, -100_000), (-100_000, 100_000)];
+
+    /// One command of each form: the allow-list test expands each into every value of its
+    /// form ([`every_value_of_form`]) and checks that every form has a witness.
+    fn command_witnesses() -> Vec<Command> {
+        vec![
             ReadModelName.into(),
+            ReadVersion(VersionId::Boot).into(),
+            ReadSerialNumber(SerialSlot::Instrument).into(),
             ReadScaleFactors.into(),
+            ReadChannelWavelength(Band::ALL[0]).into(),
+            ReadLampCompensation(Band::ALL[0]).into(),
+            ReadPlaqueReflectance(Band::ALL[0]).into(),
+            ReadUvRatio(UvRatioIndex::Zero).into(),
             ReadBlobSize.into(),
             ReadBlob { offset: 0, length: 0x500 }.into(),
             ReadLampTemperature.into(),
             ReadLampUsage.into(),
+            SetLed(LedState::Idle).into(),
             ReadHeadPosition.into(),
             ReadHeadSpeed.into(),
             ReadSampleRate.into(),
             ReadLampMode.into(),
             ReadAlignmentDivisor.into(),
             ReadWhiteBaseline.into(),
+            SetHeadSpeed(HeadSpeed::BASE).into(),
+            SetSampleRate(SampleRate::PerSecond100).into(),
+            SetLampMode(LampMode::On).into(),
             SwitchLampOff.into(),
             GripSheet.into(),
             EjectSheet.into(),
             Reset.into(),
-            SetSampleRate(SampleRate::PerSecond100).into(),
+            MoveToLocation(Location::Park).into(),
             MoveHead(HeadMove::new(XTicks::new(1), YTicks::new(-1)).unwrap()).into(),
+        ]
+    }
+
+    /// Every value of the form `witness` is of that its types accept (every raw value of a
+    /// ranged parameter is tried). The match is exhaustive, so a new form does not compile
+    /// until it is expanded here.
+    fn every_value_of_form(witness: Command) -> Vec<Command> {
+        match witness {
+            Command::ReadModelName(_) => vec![ReadModelName.into()],
+            Command::ReadVersion(_) => {
+                [VersionId::Boot, VersionId::Firmware, VersionId::Application]
+                    .map(|id| ReadVersion(id).into())
+                    .to_vec()
+            }
+            Command::ReadSerialNumber(_) => [
+                SerialSlot::Instrument,
+                SerialSlot::DigitalBoard,
+                SerialSlot::Optics,
+                SerialSlot::Plaque,
+            ]
+            .map(|slot| ReadSerialNumber(slot).into())
+            .to_vec(),
+            Command::ReadScaleFactors(_) => vec![ReadScaleFactors.into()],
+            Command::ReadChannelWavelength(_) => {
+                every_band().map(|band| ReadChannelWavelength(band).into()).collect()
+            }
+            Command::ReadLampCompensation(_) => {
+                every_band().map(|band| ReadLampCompensation(band).into()).collect()
+            }
+            Command::ReadPlaqueReflectance(_) => {
+                every_band().map(|band| ReadPlaqueReflectance(band).into()).collect()
+            }
+            Command::ReadUvRatio(_) => [UvRatioIndex::Zero, UvRatioIndex::One]
+                .map(|index| ReadUvRatio(index).into())
+                .to_vec(),
+            Command::ReadBlobSize(_) => vec![ReadBlobSize.into()],
+            Command::ReadBlob(_) => vec![ReadBlob { offset: 0, length: 0x500 }.into()],
+            Command::ReadLampTemperature(_) => vec![ReadLampTemperature.into()],
+            Command::ReadLampUsage(_) => vec![ReadLampUsage.into()],
+            Command::SetLed(_) => [LedState::Idle, LedState::Ready, LedState::Error]
+                .map(|state| SetLed(state).into())
+                .to_vec(),
+            Command::ReadHeadPosition(_) => vec![ReadHeadPosition.into()],
+            Command::ReadHeadSpeed(_) => vec![ReadHeadSpeed.into()],
+            Command::ReadSampleRate(_) => vec![ReadSampleRate.into()],
+            Command::ReadLampMode(_) => vec![ReadLampMode.into()],
+            Command::ReadAlignmentDivisor(_) => vec![ReadAlignmentDivisor.into()],
+            Command::ReadWhiteBaseline(_) => vec![ReadWhiteBaseline.into()],
+            Command::SetHeadSpeed(_) => (0..=u16::MAX)
+                .filter_map(|speed| HeadSpeed::new(speed).ok())
+                .map(|speed| SetHeadSpeed(speed).into())
+                .collect(),
+            Command::SetSampleRate(_) => vec![SetSampleRate(SampleRate::PerSecond100).into()],
+            Command::SetLampMode(_) => {
+                [LampMode::Off, LampMode::On].map(|mode| SetLampMode(mode).into()).to_vec()
+            }
+            Command::SwitchLampOff(_) => vec![SwitchLampOff.into()],
+            Command::GripSheet(_) => vec![GripSheet.into()],
+            Command::EjectSheet(_) => vec![EjectSheet.into()],
+            Command::Reset(_) => vec![Reset.into()],
+            Command::MoveToLocation(_) => {
+                [Location::Park, Location::Plaque, Location::DarkReference, Location::Backer]
+                    .map(|location| MoveToLocation(location).into())
+                    .to_vec()
+            }
+            Command::MoveHead(_) => MOVES
+                .map(|(dx, dy)| {
+                    MoveHead(HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()).into()
+                })
+                .to_vec(),
+        }
+    }
+
+    /// Every value of the stream form `witness` is of that its types accept. Exhaustive,
+    /// like [`every_value_of_form`].
+    fn every_value_of_stream_form(witness: StreamCommand) -> Vec<StreamCommand> {
+        match witness {
+            StreamCommand::Stationary(_) => (0..=u16::MAX)
+                .filter_map(|count| ReadingCount::new(count).ok())
+                .map(StreamCommand::Stationary)
+                .collect(),
+            StreamCommand::Moving(_) => MOVES
+                .map(|(dx, dy)| {
+                    let scan =
+                        RowScan::new(XTicks::new(dx), YTicks::new(dy), HeadSpeed::BASE).unwrap();
+                    StreamCommand::Moving(scan)
+                })
+                .to_vec(),
+            StreamCommand::Alignment(_) => ScanDirection::ALL
+                .into_iter()
+                .flat_map(|direction| {
+                    (0..=u16::MAX)
+                        .filter_map(move |steps| AlignmentScan::new(direction, steps).ok())
+                })
+                .map(StreamCommand::Alignment)
+                .collect(),
+        }
+    }
+
+    fn every_band() -> impl Iterator<Item = Band> {
+        (0..=u16::MAX).filter_map(|wavelength| Band::from_wavelength_nm(wavelength).ok())
+    }
+
+    /// Every form the crate can encode, with every value of each ranged parameter that
+    /// its type accepts.
+    fn every_encodable_request() -> Vec<Request> {
+        let witnesses = command_witnesses();
+        let names: BTreeSet<&str> = witnesses.iter().map(Command::form_name).collect();
+        let all: BTreeSet<&str> = Command::FORM_NAMES.iter().copied().collect();
+        assert_eq!(names, all, "a command form has no witness");
+        assert_eq!(witnesses.len(), all.len(), "a command form has two witnesses");
+        let stream_witnesses = [
+            StreamCommand::Stationary(ReadingCount::new(1).unwrap()),
+            StreamCommand::Moving(
+                RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::BASE).unwrap(),
+            ),
+            StreamCommand::Alignment(AlignmentScan::new(ScanDirection::Right, 1).unwrap()),
         ];
-        for id in [VersionId::Boot, VersionId::Firmware, VersionId::Application] {
-            commands.push(ReadVersion(id).into());
-        }
-        for slot in [
-            SerialSlot::Instrument,
-            SerialSlot::DigitalBoard,
-            SerialSlot::Optics,
-            SerialSlot::Plaque,
-        ] {
-            commands.push(ReadSerialNumber(slot).into());
-        }
-        for wavelength in 0..=u16::MAX {
-            if let Ok(band) = Band::from_wavelength_nm(wavelength) {
-                commands.push(ReadChannelWavelength(band).into());
-                commands.push(ReadLampCompensation(band).into());
-                commands.push(ReadPlaqueReflectance(band).into());
-            }
-        }
-        commands.push(ReadUvRatio(UvRatioIndex::Zero).into());
-        commands.push(ReadUvRatio(UvRatioIndex::One).into());
-        for state in [LedState::Idle, LedState::Ready, LedState::Error] {
-            commands.push(SetLed(state).into());
-        }
-        for speed in 0..=u16::MAX {
-            if let Ok(speed) = HeadSpeed::new(speed) {
-                commands.push(SetHeadSpeed(speed).into());
-            }
-        }
-        commands.push(SetLampMode(LampMode::Off).into());
-        commands.push(SetLampMode(LampMode::On).into());
-        for location in
-            [Location::Park, Location::Plaque, Location::DarkReference, Location::Backer]
-        {
-            commands.push(MoveToLocation(location).into());
-        }
-        let mut requests: Vec<Request> = commands.into_iter().map(Request::from).collect();
-        for count in 0..=u16::MAX {
-            if let Ok(count) = ReadingCount::new(count) {
-                requests.push(StreamCommand::Stationary(count).into());
-            }
-        }
-        let row = RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::BASE).unwrap();
-        requests.push(StreamCommand::Moving(row).into());
-        for direction in ScanDirection::ALL {
-            for steps in 0..=u16::MAX {
-                if let Ok(scan) = AlignmentScan::new(direction, steps) {
-                    requests.push(StreamCommand::Alignment(scan).into());
-                }
-            }
-        }
+        let mut requests: Vec<Request> =
+            witnesses.into_iter().flat_map(every_value_of_form).map(Request::from).collect();
+        requests.extend(
+            stream_witnesses.into_iter().flat_map(every_value_of_stream_form).map(Request::from),
+        );
         requests
+    }
+
+    #[test]
+    fn the_fixed_fields_and_layouts_of_the_move_and_scan_payloads() {
+        // command-reference.md section 11: MH and MS carry dx then dy as signed 32-bit big
+        // endian; AS carries 540 nm (u16), the steps (u16), the direction byte and step
+        // code 0, and nothing else.
+        for request in every_encodable_request() {
+            let payload = request.payload();
+            match request {
+                Request::Command(Command::MoveHead(MoveHead(head_move))) => {
+                    let expected =
+                        [head_move.dx().get().to_be_bytes(), head_move.dy().get().to_be_bytes()]
+                            .concat();
+                    assert_eq!(payload, expected, "{request}");
+                }
+                Request::Stream(StreamCommand::Moving(scan)) => {
+                    let expected =
+                        [scan.dx().get().to_be_bytes(), scan.dy().get().to_be_bytes()].concat();
+                    assert_eq!(payload, expected, "{request}");
+                }
+                Request::Stream(StreamCommand::Alignment(scan)) => {
+                    let [steps_high, steps_low] = scan.steps().to_be_bytes();
+                    assert_eq!(
+                        payload,
+                        [0x02, 0x1C, steps_high, steps_low, scan.direction().byte(), 0],
+                        "{request}"
+                    );
+                }
+                _ => {}
+            }
+        }
+        // The layout with the sign bits spelled out.
+        let back = HeadMove::new(XTicks::new(-2), YTicks::new(189)).unwrap();
+        assert_eq!(
+            Command::from(MoveHead(back)).payload(),
+            [0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 0xBD]
+        );
     }
 
     #[test]
