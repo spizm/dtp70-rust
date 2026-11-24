@@ -12,7 +12,7 @@ use crate::protocol::command::{FormError, Mnemonic, ReplyError};
 use crate::protocol::frame::FramingLost;
 use crate::protocol::status::InstrumentStatus;
 use crate::transport::TransportError;
-use crate::units::{Band, Celsius, Millimetres, OutOfRange, XTicks, YTicks};
+use crate::units::{Band, Celsius, ImplausibleScale, Millimetres, OutOfRange, XTicks, YTicks};
 
 /// Everything that can go wrong in the driver.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -422,6 +422,50 @@ pub enum CalibrationError {
     /// The cross-talk matrix cannot be inverted.
     #[error("DTP70 cross-talk matrix is singular")]
     SingularCrossTalk,
+    /// A constant needed for a read could not be read at start-up: its query failed (the
+    /// failure was logged then).
+    #[error("DTP70 calibration constants not loaded (the {constant} could not be read)")]
+    ConstantNotRead {
+        /// Which constant.
+        constant: Constant,
+    },
+    /// The scale factors (`SF`) lie outside 0.5 to 2 times their nominal values.
+    #[error(transparent)]
+    ImplausibleScale(#[from] ImplausibleScale),
+    /// The protected blob (`GC`) is too small to hold the cross-talk matrix, so it was not
+    /// read.
+    #[error(
+        "DTP70 calibration constants not loaded (the protected blob has {size} bytes, too few \
+         for the cross-talk matrix)"
+    )]
+    BlobTooSmall {
+        /// The blob's size as the instrument reported it, bytes.
+        size: u16,
+    },
+}
+
+/// A calibration constant the driver needs for a read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Constant {
+    /// `SF`: the scale factors, mm per tick.
+    ScaleFactors,
+    /// `FS`: the actual centre wavelength of each channel.
+    ChannelWavelengths,
+    /// `LW`: the white plaque's reflectance in each channel.
+    PlaqueReflectance,
+    /// The cross-talk matrix, in the protected blob (`GC`).
+    CrossTalk,
+}
+
+impl std::fmt::Display for Constant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::ScaleFactors => "scale factors (SF)",
+            Self::ChannelWavelengths => "channel wavelengths (FS)",
+            Self::PlaqueReflectance => "plaque reflectance (LW)",
+            Self::CrossTalk => "cross-talk matrix (GC)",
+        })
+    }
 }
 
 /// The chart could not be located on the sheet.
