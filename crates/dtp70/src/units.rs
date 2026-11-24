@@ -320,9 +320,9 @@ impl Default for ScaleFactors {
     }
 }
 
-/// The head speed setting `HS`, in ticks per second: the speed of row scans and, it is
-/// assumed, of moves. The driver sends 50 to 1000 (a driver rule; 1000 is the power-on
-/// value, the fastest ever set on the unit).
+/// The head speed setting `HS`, in ticks per second: the speed of row scans and of the
+/// instrument's head moves. The driver sends 50 to 1000 (a driver rule; 1000 is the documented
+/// maximum setting, the power-on value and the fastest ever set on the unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadSpeed(u16);
 
@@ -330,7 +330,8 @@ impl HeadSpeed {
     /// The slowest speed the driver sends, ticks/s.
     pub const MIN: Self = Self(50);
 
-    /// The fastest speed the driver sends, ticks/s: the power-on value.
+    /// The fastest speed the driver sends, ticks/s: the instrument's documented maximum
+    /// setting and the power-on value.
     pub const MAX: Self = Self(1000);
 
     /// The speed of every move and alignment scan outside a page's rows, and the

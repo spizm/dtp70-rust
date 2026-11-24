@@ -18,29 +18,45 @@ pub enum TriggerMode {
 }
 
 /// One of the ten chart navigation tolerances, under its customary name. The ranges are
-/// safety limits of the driver.
+/// safety limits of the driver. The vendor documents eight of the names (all but
+/// `RecalTime` and `InitRecalTime`); each variant gives the vendor's meaning and what this
+/// driver does with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tolerance {
-    /// `BarOffset`, mm: single-bar marks only, unused by this driver.
+    /// `BarOffset`, mm: the vendor's search distance for finding the offset of a
+    /// horizontal or vertical alignment bar. The driver aligns on patch alignment
+    /// columns only and does not use it.
     BarOffset,
-    /// `PatchOffset`, mm: the outer-edge scan window is twice this.
+    /// `PatchOffset`, mm: the vendor's search distance for finding the offset of a patch
+    /// alignment bar. In the driver, the outer-edge scan window is twice this.
     PatchOffset,
-    /// `BarLocation`, mm: single-bar marks only, unused by this driver.
+    /// `BarLocation`, mm: the vendor's search distance for finding the location of a bar.
+    /// The driver aligns on patch alignment columns only and does not use it.
     BarLocation,
-    /// `PatchLocation`, mm: the top-edge scan window is twice this.
+    /// `PatchLocation`, mm: the vendor's search distance for finding the location of a
+    /// patch alignment bar. In the driver, the top-edge scan window is twice this.
     PatchLocation,
-    /// `PatchExclusion`, mm: a head-speed margin; shrinks the patch window.
+    /// `PatchExclusion`, mm: the vendor's width of additional area from which readings
+    /// are excluded from the patch average. In the driver it narrows the window a patch's
+    /// readings are taken from by this width in all, and the patch window the row head
+    /// speed is set from.
     PatchExclusion,
-    /// `MinReads`: the fewest readings a real patch may be averaged from (a whole
-    /// number).
+    /// `MinReads`: the vendor's minimum number of readings required for each patch
+    /// average. In the driver, the fewest readings a real patch may be averaged from (a
+    /// whole number).
     MinReads,
-    /// `ExpectedReads`: the least readings per patch window; sets the head speed.
+    /// `ExpectedReads`: the vendor's desired (not guaranteed) number of readings per
+    /// patch average. In the driver, the readings per patch window the row head speed is
+    /// set for.
     ExpectedReads,
-    /// `HeadSlowdown`, mm: a head-speed margin.
+    /// `HeadSlowdown`, mm: the vendor's additional distance assumed in computing the head
+    /// speed. In the driver it narrows the patch window the row head speed is set from.
     HeadSlowdown,
-    /// `RecalTime`, s: the longest interval between mid-page recalibrations.
+    /// `RecalTime`, s: the longest interval between mid-page recalibrations. Not in the
+    /// vendor's documentation.
     RecalTime,
-    /// `InitRecalTime`, s: the first recalibration interval.
+    /// `InitRecalTime`, s: the first recalibration interval. Not in the vendor's
+    /// documentation.
     InitRecalTime,
 }
 

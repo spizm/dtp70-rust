@@ -39,7 +39,7 @@ pub struct CalibrationInfo {
 pub struct HealthCheck {
     /// `SS`: the factory 560 nm white count.
     pub factory_white_560: u16,
-    /// `GG 00`: the lamp usage counter (assumed, not verified, to count seconds).
+    /// `GG 00`: the lamp usage counter, seconds of lamp-on time.
     pub lamp_usage: u32,
     /// The raw (not dark subtracted) mean 560 nm white count judged, counts.
     pub white_560_counts: f64,

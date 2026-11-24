@@ -10,7 +10,7 @@
 use crate::mechanism::Refusal;
 use crate::protocol::command::{FormError, Mnemonic, ReplyError};
 use crate::protocol::frame::FramingLost;
-use crate::protocol::status::InstrumentStatus;
+use crate::protocol::status::{InstrumentStatus, UnexpectedStatusDetail};
 use crate::transport::TransportError;
 use crate::units::{Band, Celsius, ImplausibleScale, Millimetres, OutOfRange, XTicks, YTicks};
 
@@ -206,8 +206,12 @@ pub enum ProtocolError {
         length: usize,
     },
     /// The instrument answered with a status the driver raises itself, or one of 0x80
-    /// and above; none has been seen on the unit.
-    #[error("Unexpected status from the DTP70 ({command} answered {status:#04x})")]
+    /// and above; none has been seen on the unit. For a status with bit 7 set, the
+    /// message also gives the meaning of the bit and of the low seven bits.
+    #[error(
+        "Unexpected status from the DTP70 ({command} answered {status:#04x}{detail})",
+        detail = UnexpectedStatusDetail(*.status)
+    )]
     UnexpectedStatus {
         /// The command answered.
         command: Mnemonic,
@@ -763,5 +767,17 @@ mod tests {
             })
             .is_session_dead()
         );
+    }
+
+    #[test]
+    fn unexpected_statuses_explain_bit_7() {
+        let high = ProtocolError::UnexpectedStatus { command: Mnemonic::Gp, status: 0x94 };
+        assert_eq!(
+            high.to_string(),
+            "Unexpected status from the DTP70 (GP answered 0x94: bit 7 set (documented as \
+             \"earlier errors are pending\"), low bits 0x14 Aborted by user)"
+        );
+        let driver = ProtocolError::UnexpectedStatus { command: Mnemonic::Gp, status: 0x3A };
+        assert_eq!(driver.to_string(), "Unexpected status from the DTP70 (GP answered 0x3a)");
     }
 }

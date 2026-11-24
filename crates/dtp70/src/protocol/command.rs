@@ -215,11 +215,11 @@ pub const MAX_MOVE_TICKS: u32 = 100_000;
 /// The version string `VI` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VersionId {
-    /// 0: boot version.
+    /// 0: the boot code.
     Boot,
-    /// 1: firmware version.
+    /// 1: the firmware stored in flash.
     Firmware,
-    /// 2: application ("software") version.
+    /// 2: the application currently executing.
     Application,
 }
 
@@ -247,7 +247,8 @@ pub enum UvRatioIndex {
     One,
 }
 
-/// The LED colour `IS` sets.
+/// The LED colour `IS` sets. The instrument's indicator is documented as amber (yellow)
+/// when ready for commands, green when ready to scan or scanning, and red on an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LedState {
     /// 0: idle, amber.
@@ -278,8 +279,8 @@ impl LampMode {
     }
 }
 
-/// The sample rate `SR` sets: only 100 readings per second, the power-on value and the
-/// only one ever sent. Other rates have never been sent.
+/// The sample rate `SR` sets: only 100 readings per second, the instrument's specified
+/// rate, the power-on value and the only one ever sent. Other rates have never been sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SampleRate {
     /// 100 readings per second.
@@ -296,17 +297,19 @@ impl SampleRate {
     }
 }
 
-/// A fixed head location `ML` moves to. Y is unchanged. Location 4 (optics cleaning)
-/// has never been sent and does not exist here.
+/// A fixed head location `ML` moves to. Y is unchanged. Location 4, the optics cleaning
+/// position (the head at the centre of the measurement path, where the operator can reach
+/// the optics glass, the UV filter lever and the calibration reference), has never been
+/// sent and does not exist here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Location {
-    /// 0: park and measuring start, X 0.
+    /// 0: home or park, and measuring start, X 0.
     Park,
-    /// 1: the white plaque, X 32 on the unit.
+    /// 1: the white calibration plaque, X 32 on the unit.
     Plaque,
-    /// 2: the dark reference, X -2 on the unit.
+    /// 2: the black calibration region (the dark reference), X -2 on the unit.
     DarkReference,
-    /// 3: the backer check, X 86 on the unit.
+    /// 3: the black/white backer test location, X 86 on the unit.
     Backer,
 }
 
@@ -814,7 +817,7 @@ command_forms! {
     ReadBlob => Gc, Query;
     /// `MT`: the lamp temperature, sent without a parameter.
     ReadLampTemperature => Mt, Query;
-    /// `GG 00`: the lamp usage counter (read form).
+    /// `GG 00`: the lamp-on time, seconds (read form).
     ReadLampUsage => Gg, Query;
     /// `IS v`: set the LED (the query form is never sent).
     SetLed => Is, Query;
@@ -902,7 +905,8 @@ pub struct ReadBlob {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampTemperature;
 
-/// `GG 00`: the lamp usage counter (probably seconds of lamp-on time; assumed).
+/// `GG 00`: the lamp usage counter, seconds of lamp-on time. Gauges 1 and 2 (reserved X
+/// and Y tick odometers) are not read and do not exist here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampUsage;
 
@@ -935,7 +939,7 @@ pub struct ReadAlignmentDivisor;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadWhiteBaseline;
 
-/// `HS v`: set the head speed.
+/// `HS v`: set the head speed, ticks/s; 1000 is the documented maximum setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SetHeadSpeed(pub HeadSpeed);
 

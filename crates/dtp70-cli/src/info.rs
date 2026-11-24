@@ -1,13 +1,17 @@
 //! What `dtp70 info` reports: the identity, the calibration constants and
 //! the settings of a session, as text or JSON.
 //!
-//! The JSON, with `null` for what the instrument did not say:
+//! The JSON, with `null` for what the instrument did not say. The dates are ISO 8601 and
+//! come from the date code a version string ends in (`null` if it has none);
+//! `lamp_usage` is the lamp's on time in seconds, `lamp_on_hours` the same in hours:
 //!
 //! ```json
 //! {
 //!   "model": "DTP70",
 //!   "firmware_version": "X-Rite DTP70 Firmware Version: G718",
+//!   "firmware_date": "2006-07-18",
 //!   "boot_version": "...",
+//!   "boot_date": null,
 //!   "serial_number": "002367",
 //!   "initialised": true,
 //!   "constants": {
@@ -16,7 +20,8 @@
 //!     "plaque_reflectance": { "loaded": true },
 //!     "cross_talk": { "loaded": true },
 //!     "lamp_temperature_c": 31.2,
-//!     "lamp_usage": 1234
+//!     "lamp_usage": 4562,
+//!     "lamp_on_hours": 1.2672222222222222
 //!   },
 //!   "settings": {
 //!     "tolerances": [ { "name": "BarOffset", "value": 10.0 } ],
@@ -36,6 +41,9 @@ use dtp70::{Backer, CalibrationError, Dtp70, Options, Tolerance, UvIndex};
 use dtp70::{Clock, LoadedConstants, Transport};
 use serde::Serialize;
 
+/// Seconds in an hour, to give the lamp's on time in hours.
+const SECONDS_PER_HOUR: f64 = 3600.0;
+
 /// The report of `dtp70 info`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InfoReport {
@@ -43,8 +51,13 @@ pub struct InfoReport {
     pub model: String,
     /// The firmware version, if the instrument said.
     pub firmware_version: Option<String>,
+    /// The date the firmware version's date code gives, ISO 8601 (`2006-07-18`), if the
+    /// version has one.
+    pub firmware_date: Option<String>,
     /// The boot version, if the instrument said.
     pub boot_version: Option<String>,
+    /// The date the boot version's date code gives, ISO 8601, if the version has one.
+    pub boot_date: Option<String>,
     /// The serial number, if the instrument said.
     pub serial_number: Option<String>,
     /// Whether the session is initialised: always true for a report.
@@ -87,8 +100,10 @@ pub struct ConstantsReport {
     pub cross_talk: ConstantStatus,
     /// The lamp temperature at the start, if read, degrees Celsius.
     pub lamp_temperature_c: Option<f64>,
-    /// The lamp usage counter (`GG 00`), if read.
+    /// The lamp's on time in seconds (`GG 00`), if read.
     pub lamp_usage: Option<u32>,
+    /// The lamp's on time in hours: `lamp_usage` over 3600.
+    pub lamp_on_hours: Option<f64>,
 }
 
 impl ConstantsReport {
@@ -100,6 +115,9 @@ impl ConstantsReport {
             cross_talk: ConstantStatus::of(&constants.cross_talk),
             lamp_temperature_c: constants.lamp_temperature.map(dtp70::Celsius::get),
             lamp_usage: constants.lamp_usage,
+            lamp_on_hours: constants
+                .lamp_usage
+                .map(|seconds| f64::from(seconds) / SECONDS_PER_HOUR),
         }
     }
 }
@@ -166,7 +184,9 @@ impl InfoReport {
         Self {
             model: identity.model.clone(),
             firmware_version: identity.firmware_version.clone(),
+            firmware_date: identity.firmware_date().map(|date| date.to_string()),
             boot_version: identity.boot_version.clone(),
+            boot_date: identity.boot_date().map(|date| date.to_string()),
             serial_number: identity.serial_number.clone(),
             initialised: true,
             constants: ConstantsReport::of(dtp70.constants()),
@@ -179,6 +199,10 @@ impl InfoReport {
     pub fn to_text(&self) -> String {
         let text =
             |value: &Option<String>| value.clone().unwrap_or_else(|| "(not read)".to_owned());
+        let version = |version: &Option<String>, date: &Option<String>| match date {
+            Some(date) => format!("{} ({date})", text(version)),
+            None => text(version),
+        };
         let status = |status: &ConstantStatus| match &status.reason {
             None => "loaded".to_owned(),
             Some(reason) => format!("NOT LOADED: {reason}"),
@@ -186,8 +210,13 @@ impl InfoReport {
         let mut out = String::new();
         // Writing to a String cannot fail.
         let _ = writeln!(out, "Model:             {}", self.model);
-        let _ = writeln!(out, "Firmware version:  {}", text(&self.firmware_version));
-        let _ = writeln!(out, "Boot version:      {}", text(&self.boot_version));
+        let _ = writeln!(
+            out,
+            "Firmware version:  {}",
+            version(&self.firmware_version, &self.firmware_date)
+        );
+        let _ =
+            writeln!(out, "Boot version:      {}", version(&self.boot_version, &self.boot_date));
         let _ = writeln!(out, "Serial number:     {}", text(&self.serial_number));
         let _ = writeln!(out, "Initialised:       {}", if self.initialised { "yes" } else { "no" });
         out.push_str("Calibration constants:\n");
@@ -210,11 +239,11 @@ impl InfoReport {
             }
             None => out.push_str("  Lamp temperature (MT):      (not read)\n"),
         }
-        match constants.lamp_usage {
-            Some(usage) => {
-                let _ = writeln!(out, "  Lamp usage (GG 00):         {usage}");
+        match (constants.lamp_usage, constants.lamp_on_hours) {
+            (Some(seconds), Some(hours)) => {
+                let _ = writeln!(out, "  Lamp on time (GG 00):       {seconds} s ({hours:.1} h)");
             }
-            None => out.push_str("  Lamp usage (GG 00):         (not read)\n"),
+            _ => out.push_str("  Lamp on time (GG 00):       (not read)\n"),
         }
         out.push_str("Tolerances:\n");
         for tolerance in &self.settings.tolerances {

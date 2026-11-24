@@ -27,6 +27,8 @@ fn info_prints_the_identity_the_constants_and_the_settings() {
     let said = run.said();
     for line in [
         "Model:             DTP70\n",
+        "Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)\n",
+        "Boot version:      X-Rite DTP70 Boot Version: G718 (2006-07-18)\n",
         "Serial number:     002367\n",
         "Initialised:       yes\n",
         "  Scale factors (SF):         loaded\n",
@@ -42,6 +44,8 @@ fn info_prints_the_identity_the_constants_and_the_settings() {
     ] {
         assert!(said.contains(line), "{line:?} not in\n{said}");
     }
+    assert!(said.contains("  Lamp on time (GG 00):       45"), "{said}");
+    assert!(said.contains(" s (1.") && said.contains(" h)\n"), "{said}");
     // The session was opened and closed, and nothing mechanical happened but the start-up eject.
     let commands = run.commands();
     assert_eq!(commands.first().map(String::as_str), Some("MN"));
@@ -93,9 +97,14 @@ fn info_as_json() {
     let json: serde_json::Value = serde_json::from_str(&run.said()).unwrap();
     assert_eq!(json["model"], "DTP70");
     assert_eq!(json["serial_number"], "002367");
+    assert_eq!(json["firmware_date"], "2006-07-18");
+    assert_eq!(json["boot_date"], "2006-07-18");
     assert_eq!(json["initialised"], true);
     assert_eq!(json["constants"]["scale_factors"], serde_json::json!({ "loaded": true }));
     assert!(json["constants"]["lamp_temperature_c"].is_f64());
+    let seconds = json["constants"]["lamp_usage"].as_u64().unwrap();
+    let hours = json["constants"]["lamp_on_hours"].as_f64().unwrap();
+    assert!(seconds >= 4562 && (hours - seconds as f64 / 3600.0).abs() < 1e-9, "{json}");
     let tolerances = json["settings"]["tolerances"].as_array().unwrap();
     assert_eq!(tolerances.len(), 10);
     assert_eq!(tolerances[0], serde_json::json!({ "name": "BarOffset", "value": 10.0 }));
