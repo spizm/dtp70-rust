@@ -66,6 +66,7 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
         Command::Info(args) => commands::info(args, &mut app.connect, &mut app.console),
         Command::List(args) => commands::list(args, &mut app.connect, &mut app.console),
         Command::Eject(args) => commands::eject(args, &mut app.connect, &mut app.console),
+        Command::Head(args) => commands::head(&args.action, &mut app.connect, &mut app.console),
     }
 }
 

@@ -33,10 +33,12 @@ Examples:
   dtp70 read -v chart.ti2 chart.ti3       also show what the instrument is doing
   dtp70 read --resume chart.ti2 chart.ti3 continue a read that stopped
   dtp70 eject                             clear a sheet an earlier run left gripped
+  dtp70 head clean                        head to the optics cleaning position
+  dtp70 head park                         head back home after the cleaning
 
 Exit status:
   0  done: the result is written, or the instrument was listed, described
-     or ejected
+     or ejected, or the head moved
   1  an internal error of the program (please report it)
   2  bad command line, or an option value the driver refuses
   3  the chart, the partial file or the output path cannot be used (an
@@ -46,7 +48,8 @@ Exit status:
   4  no instrument could be opened or initialised (none attached, no
      permission, not a DTP70), or `list` found none
   5  an instrument or measurement error ended the read, and you gave up
-     after it; or the session of `info` or `eject` could not be closed
+     after it; or the session of `info` or `eject` could not be closed; or
+     `head` could not move the head
   6  communication with the instrument failed: switch it off and on again
   7  you gave up (q, Esc, or the instrument's button), or the program was
      interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was
@@ -75,9 +78,10 @@ Not yet run on a real DTP70: only against the simulated instrument.";
         `dtp70 read` reads a chart made with `printtarg -i 70`, sheet by sheet, and writes \
         the spectrum and D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` \
         writes (which `colprof` reads), or as JSON or CSV. It needs no ArgyllCMS. `info`, \
-        `list` and `eject` look at, and clear, the instrument.\n\n\
+        `list` and `eject` look at, and clear, the instrument; `head` moves the head for \
+        cleaning.\n\n\
         Only `--help`, `--version` and `list` leave the instrument alone: `read`, \
-        `info` and `eject` open it.",
+        `info`, `eject` and `head` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
     after_long_help = AFTER_LONG_HELP,
     propagate_version = true,
@@ -182,6 +186,71 @@ pub enum Command {
     ///
     /// With --no-led no `IS` is sent.
     Eject(EjectArgs),
+    /// Move the head for cleaning, and park it again
+    ///
+    /// `dtp70 head clean` moves the head to the optics cleaning position and
+    /// leaves it there; `dtp70 head park` moves it back home. Not yet
+    /// verified on the author's DTP70.
+    Head(HeadArgs),
+}
+
+/// `dtp70 head`.
+#[derive(Debug, Clone, Args)]
+pub struct HeadArgs {
+    /// Where the head goes.
+    #[command(subcommand)]
+    pub action: HeadAction,
+}
+
+/// The moves of `dtp70 head`.
+#[derive(Debug, Clone, Subcommand)]
+pub enum HeadAction {
+    /// Move the head to the optics cleaning position and leave it there
+    ///
+    /// Not yet verified on the author's DTP70: this program has never sent
+    /// `ML 04` to the instrument. The move is documented by X-Rite.
+    ///
+    /// Starts a session as `dtp70 eject` does (the same read-only queries,
+    /// `EP`, the settings `HS 1000`, `LM 1` and `SR 100`, and `IS 00`), then
+    /// sends `ML 04`, which moves the head to the centre of the measurement
+    /// path, and ends the session. The lamp is not switched on and nothing
+    /// is scanned. Refused, with the head not moved, if a sheet may still be
+    /// gripped after the start-up eject.
+    ///
+    /// With the head there you may clean the optics glass (from below:
+    /// switch the instrument off and disconnect its power first, and leave
+    /// the head where it is), change the UV filter lever, or clean the white
+    /// calibration reference (behind the front cover). Never move the head
+    /// by hand.
+    ///
+    /// Then run `dtp70 head park` before the next read: nothing else parks
+    /// the head (starting a session does not), and switching the instrument
+    /// off and on is not known to.
+    ///
+    /// With --no-led no `IS` is sent.
+    Clean(HeadMoveArgs),
+    /// Park the head: move it back to its home position
+    ///
+    /// Starts a session as `dtp70 eject` does (the same read-only queries,
+    /// `EP`, the settings `HS 1000`, `LM 1` and `SR 100`, and `IS 00`), then
+    /// sends `ML 00`, which moves the head to its home position, and ends
+    /// the session. `ML 00` is the park every read ends with; from the
+    /// optics cleaning position it is not yet verified on the author's DTP70.
+    /// Refused, with the head not moved, if a sheet may still be gripped
+    /// after the start-up eject.
+    ///
+    /// With --no-led no `IS` is sent.
+    Park(HeadMoveArgs),
+}
+
+impl HeadAction {
+    /// The arguments of the move.
+    #[must_use]
+    pub const fn args(&self) -> &HeadMoveArgs {
+        match self {
+            Self::Clean(args) | Self::Park(args) => args,
+        }
+    }
 }
 
 /// Which instrument, when several are attached.
@@ -469,6 +538,18 @@ pub struct ListArgs {
 /// `dtp70 eject`.
 #[derive(Debug, Clone, Args)]
 pub struct EjectArgs {
+    /// Never set the instrument's LED
+    #[arg(long)]
+    pub no_led: bool,
+
+    /// Which instrument.
+    #[command(flatten)]
+    pub device: DeviceArgs,
+}
+
+/// `dtp70 head clean` and `dtp70 head park`.
+#[derive(Debug, Clone, Args)]
+pub struct HeadMoveArgs {
     /// Never set the instrument's LED
     #[arg(long)]
     pub no_led: bool,

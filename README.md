@@ -88,6 +88,8 @@ dtp70 [-v|-vv|-vvv] [-q] <command>
   info                          print the instrument's identity, constants and settings
   list                          list the attached DTP70s without opening them
   eject                         eject a sheet an earlier run left in the instrument
+  head clean                    move the head to the optics cleaning position
+  head park                     move the head back home
 ```
 
 `-v` (repeatable) and `-q` set what is shown on standard error: `-q` errors
@@ -96,7 +98,7 @@ only; the default adds warnings; `-v` adds a line per step of the instrument;
 after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
 `dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB.
 
-Which instrument, when several are attached (`read`, `info`, `eject`):
+Which instrument, when several are attached (`read`, `info`, `eject`, `head`):
 `--serial SERIAL`, or `--bus BUS --address N` as `dtp70 list` shows them.
 
 ### `dtp70 list`
@@ -171,6 +173,31 @@ then the settings `HS 1000`, `LM 1` and `SR 100`; then `IS 00` (LED idle). Endin
 the session sends nothing more. The head is never moved, the lamp never lit and
 nothing scanned. A test checks this list against what the simulated instrument
 receives.
+
+### `dtp70 head`
+
+*Not yet verified on the author's DTP70*: `ML 04` has never been sent to the
+instrument by this program; the move is documented by X-Rite.
+
+`dtp70 head clean` starts a session as `eject` does (so a sheet left gripped is
+ejected first), sends `ML 04`, which moves the head to the optics cleaning
+position at the centre of the measurement path, and ends the session with the
+head left there. The lamp is not lit and nothing is scanned. It prints what
+may now be done (see *Inside* under [At the instrument](#at-the-instrument)).
+
+`dtp70 head park` starts a session the same way, sends `ML 00`, which moves the
+head to its home position (the park every read ends with), and ends the
+session.
+
+Both refuse, with the head not moved and status 5, while a sheet may still be
+gripped (every `EP` of the start-up eject failed). Run `dtp70 head park` after
+the cleaning and before the next read: nothing else parks the head. Starting a
+session does not, and a new session does not know where an earlier one left
+it, so a read started with the head at the cleaning position would grip the
+sheet with the head there (never tried). Whether switching the instrument off
+and on parks the head is not known. Within one session the driver itself
+refuses every scan and every move but `ML 00` after `ML 04`, until `ML 00` is
+answered. `--no-led` sends no `IS`.
 
 ### `dtp70 read`
 
@@ -312,7 +339,7 @@ sheet) is answered by giving up, but a sheet prompt waits for the instrument's
 button, without end: `dtp70 read ... < /dev/null` reads every sheet with the
 button alone. Ctrl-C or `SIGTERM` stops such a wait.
 
-**Signals.** While `read`, `info` or `eject` runs, Ctrl-C (`SIGINT`), `Ctrl-\`
+**Signals.** While `read`, `info`, `eject` or `head` runs, Ctrl-C (`SIGINT`), `Ctrl-\`
 (`SIGQUIT`), `SIGTERM` and `SIGHUP` do not end the program at once. Before the
 instrument is opened the command stops with nothing sent; once it is open, the
 signal is answered like Esc at the next poll (a row being scanned finishes
@@ -358,8 +385,12 @@ this to clear a jammed sheet. Never move the reading head by hand: it damages
 the transport.
 
 **Inside.** The UV filter lever and the white calibration reference are behind
-the front cover, and are reached with the head at the centre of the path. This
-program has no command to put the head there.
+the front cover, and are reached with the head at the centre of the path, the
+optics cleaning position: `dtp70 head clean` puts it there (*not yet verified
+on the author's DTP70*) and `dtp70 head park` brings it back. The optics glass
+is cleaned from below with the head there, the instrument switched off and its
+power disconnected, and the head left where it is. Never move the head by
+hand.
 
 ## Output formats
 
@@ -456,12 +487,12 @@ matters.
 
 | Status | Meaning |
 |---|---|
-| 0 | Done: the result is written, or the instrument was listed, described or ejected |
+| 0 | Done: the result is written, or the instrument was listed, described or ejected, or the head moved |
 | 1 | An internal error of the program (please report it) |
 | 2 | Bad command line, or an option value the driver refuses |
 | 3 | The chart, the partial file or the output path cannot be used (an `OUTPUT.partial` left without `--resume` included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started |
 | 4 | No instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none |
-| 5 | An instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed |
+| 5 | An instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed; or `head` could not move the head |
 | 6 | Communication with the instrument failed: switch it off and on again |
 | 7 | You gave up (`q`, Esc, or the instrument's button), or the program was interrupted (Ctrl-C, `Ctrl-\`, `SIGTERM`, `SIGHUP`); the instrument was released first |
 | 8 | The chart is not complete (a sheet was skipped, or `--sheet` left sheets out); the sheets read are in `OUTPUT.partial` |
@@ -476,7 +507,7 @@ already told in the dialogue (giving up, an incomplete chart) is not repeated.
 error prompt with its skip, the wrong-sheet check, the partial file and
 `--resume`, `--sheet`, the checks before the instrument is opened. It differs in:
 
-- Subcommands (`read`, `info`, `list`, `eject`), `--format json|csv`, `--json`.
+- Subcommands (`read`, `info`, `list`, `eject`, `head`), `--format json|csv`, `--json`.
 - Exit statuses: the C tool's six are replaced by the ten above, which tell a
   user's giving up, an instrument error and a dead session apart.
 - Logging is `-v`/`-q` and the `log` crate; there is no `-d N`. The chart

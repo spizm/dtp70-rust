@@ -15,6 +15,7 @@ use std::fmt;
 use crate::protocol::command::{
     AlignmentScan, Command, FormError, LampMode, Location, Mnemonic, MoveHead, MoveToLocation,
     Position, Request, SampleRate, SetHeadSpeed, SetLampMode, SetSampleRate, StreamCommand,
+    TimeoutClass,
 };
 use crate::protocol::event::Event;
 use crate::units::{AxisY, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
@@ -120,6 +121,41 @@ pub enum SheetAtStart {
     MayBeGripped,
     /// The caller says no sheet is in the instrument.
     NotGripped,
+}
+
+/// Whether the head may be at the optics cleaning position (`ML 04`), as far as this
+/// session knows. A session does not know where an earlier one left the head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CleaningPosition {
+    /// No `ML 04` has been sent in this session since the last `ML 00` answered (or
+    /// since the session started).
+    #[default]
+    NotSent,
+    /// An `ML 04` was answered, or failed with a status (it may have moved the head),
+    /// and no `ML 00` has been answered since. Only queries and settings, `ML 00` and
+    /// `ML 04` are sent until an `ML 00` is answered.
+    MayBeThere,
+}
+
+/// Why the head may not go to a location now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Busy {
+    /// A sheet is, or may be, gripped (also after an eject that failed).
+    SheetHeld,
+    /// A sheet read is in progress.
+    ReadInProgress,
+    /// The lamp may be on.
+    LampMayBeOn,
+}
+
+impl fmt::Display for Busy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::SheetHeld => "a sheet is or may be gripped (eject it first)",
+            Self::ReadInProgress => "a sheet read is in progress",
+            Self::LampMayBeOn => "the lamp may be on",
+        })
+    }
 }
 
 /// The lamp, as far as the driver knows.
@@ -292,15 +328,32 @@ pub enum Refusal {
     },
     /// A backward alignment scan outside a sheet read.
     BackwardScanOutsideRead,
+    /// A move to a fixed location while the instrument is busy: `ML 04`, the optics
+    /// cleaning position, is sent only with no sheet held, outside a sheet read and with
+    /// the lamp off; the operator's park ([`Dtp70::park_head`](crate::Dtp70::park_head))
+    /// only with no sheet held.
+    MoveWhileBusy {
+        /// Where the head was to go.
+        location: Location,
+        /// What is in the way.
+        reason: Busy,
+    },
+    /// A mechanical command or a scan while the head may be at the optics cleaning
+    /// position: only `ML 00` (and `ML 04` again) may move it until `ML 00` is answered.
+    HeadAtCleaningPosition {
+        /// The command refused.
+        command: Mnemonic,
+    },
 }
 
 impl Refusal {
     /// Whether a position guard refused (a move outside the safe range), rather than the
-    /// allow list (a form never sent).
+    /// allow list (a form never sent) or the optics cleaning position's rules.
     #[must_use]
     pub const fn is_position_guard(&self) -> bool {
         match self {
             Self::Form(form) => form.is_position_guard(),
+            Self::MoveWhileBusy { .. } | Self::HeadAtCleaningPosition { .. } => false,
             _ => true,
         }
     }
@@ -312,6 +365,22 @@ impl fmt::Display for Refusal {
             && !form.is_position_guard()
         {
             return write!(f, "Command not on the DTP70 driver's allow list (not sent): {form}");
+        }
+        match self {
+            Self::MoveWhileBusy { location, reason } => {
+                return write!(
+                    f,
+                    "The DTP70 head was not moved to {location}; nothing was sent: {reason}"
+                );
+            }
+            Self::HeadAtCleaningPosition { command } => {
+                return write!(
+                    f,
+                    "{command} was refused (nothing sent): the DTP70 head may be at the optics \
+                     cleaning position - park it first (ML 00)"
+                );
+            }
+            _ => {}
         }
         f.write_str("A DTP70 move outside the safe range was refused (nothing sent): ")?;
         match self {
@@ -346,6 +415,7 @@ impl fmt::Display for Refusal {
             Self::BackwardScanOutsideRead => {
                 f.write_str("a backward alignment scan outside a sheet read")?;
             }
+            Self::MoveWhileBusy { .. } | Self::HeadAtCleaningPosition { .. } => {}
         }
         f.write_str(" - is the chart printed at 100% scale and placed where the chart file says?")
     }
@@ -387,6 +457,7 @@ const fn whole_ticks(value: f64) -> i64 {
 pub struct Mechanism {
     position: HeadPosition,
     location: Option<Location>,
+    cleaning: CleaningPosition,
     sheet: Sheet,
     lamp: Lamp,
     lamp_epoch_pending: bool,
@@ -404,6 +475,7 @@ impl Mechanism {
         Self {
             position: HeadPosition::Unknown,
             location: None,
+            cleaning: CleaningPosition::NotSent,
             sheet: match sheet {
                 SheetAtStart::MayBeGripped => Sheet::Held(HeldSheet::default()),
                 SheetAtStart::NotGripped => Sheet::Out,
@@ -430,6 +502,12 @@ impl Mechanism {
     #[must_use]
     pub const fn location(&self) -> Option<Location> {
         self.location
+    }
+
+    /// Whether the head may be at the optics cleaning position (`ML 04`).
+    #[must_use]
+    pub const fn cleaning_position(&self) -> CleaningPosition {
+        self.cleaning
     }
 
     /// The sheet.
@@ -620,8 +698,15 @@ impl Mechanism {
     // -----------------------------------------------------------------------------------
     // Guards
 
-    /// Decides from the record alone whether `request` may be sent now. Only `MH`, `MS`
-    /// and `AS` are guarded; their forms were checked when they were built.
+    /// Decides from the record alone whether `request` may be sent now. `MH`, `MS` and
+    /// `AS` are guarded by position; their forms were checked when they were built. The
+    /// optics cleaning position adds two rules, checked first:
+    ///
+    /// - `ML 04` only with no sheet held (nor one an eject failed to push out), outside a
+    ///   sheet read, and with the lamp off;
+    /// - while the head may be at the cleaning position, no stream and no mechanical
+    ///   command (`GP`, `EP`, `MR`, `MH`, `ML 01` to `ML 03`); `ML 00` and `ML 04` are
+    ///   allowed, and queries and settings.
     ///
     /// For `MH` and `MS` the rules are checked in this order: position known, reverse
     /// feed only inside a sheet read, end X in range, the Y rules (a sheet held, the
@@ -633,6 +718,7 @@ impl Mechanism {
     ///
     /// The first rule the request breaks.
     pub fn check(&self, request: &Request) -> Result<(), Refusal> {
+        self.check_cleaning_position(request)?;
         match *request {
             Request::Command(Command::MoveHead(MoveHead(head_move))) => {
                 self.check_move(Mnemonic::Mh, head_move.dx(), head_move.dy())
@@ -651,6 +737,40 @@ impl Mechanism {
             Request::Stream(StreamCommand::Alignment(scan)) => self.check_alignment_scan(scan),
             Request::Command(_) | Request::Stream(StreamCommand::Stationary(_)) => Ok(()),
         }
+    }
+
+    /// The optics cleaning position's rules (see [`Self::check`]).
+    fn check_cleaning_position(&self, request: &Request) -> Result<(), Refusal> {
+        if let Request::Command(Command::MoveToLocation(MoveToLocation(
+            location @ Location::OpticsCleaning,
+        ))) = *request
+        {
+            let reason = if self.sheet.is_held() {
+                Some(Busy::SheetHeld)
+            } else if self.reverse_moves_allowed {
+                Some(Busy::ReadInProgress)
+            } else if self.lamp == Lamp::MayBeOn {
+                Some(Busy::LampMayBeOn)
+            } else {
+                None
+            };
+            return reason
+                .map_or(Ok(()), |reason| Err(Refusal::MoveWhileBusy { location, reason }));
+        }
+        if self.cleaning == CleaningPosition::NotSent {
+            return Ok(());
+        }
+        let mechanical = match *request {
+            Request::Stream(_) => true,
+            Request::Command(Command::MoveToLocation(MoveToLocation(location))) => {
+                location != Location::Park
+            }
+            Request::Command(command) => command.timeout_class() == TimeoutClass::Move,
+        };
+        if mechanical {
+            return Err(Refusal::HeadAtCleaningPosition { command: request.mnemonic() });
+        }
+        Ok(())
     }
 
     fn known_position(&self, command: Mnemonic) -> Result<(XTicks, YTicks, u32), Refusal> {
@@ -781,6 +901,9 @@ impl Mechanism {
     ///   uncertainty); a failed `MH` makes the position unknown.
     /// - `ML`, `GP`, `EP`, `MR`, `MS` and `AS` make the position unknown. `ML` records its
     ///   location if answered; every other command that may move the head forgets it.
+    ///   `ML 04`, answered or not, records that the head may be at the optics cleaning
+    ///   position; only an `ML 00` answered clears that (not a button hold, an `XY` or a
+    ///   stale reply).
     /// - `GP` answered grips the sheet (the floor pending the next `XY`); a `GP` failed
     ///   with a status other than 0x14, and no hold seen, records a sheet as held so that
     ///   the clean-up ejects: the grip runs whether or not a sheet is in.
@@ -804,6 +927,12 @@ impl Mechanism {
         match *request {
             Request::Command(Command::MoveToLocation(MoveToLocation(location))) => {
                 self.location = answered.then_some(location);
+                match location {
+                    // Sent: it may have moved the head whatever the answer.
+                    Location::OpticsCleaning => self.cleaning = CleaningPosition::MayBeThere,
+                    Location::Park if answered => self.cleaning = CleaningPosition::NotSent,
+                    _ => {}
+                }
             }
             Request::Command(
                 Command::MoveHead(_)
@@ -1433,5 +1562,117 @@ mod tests {
             Mechanism::new(SheetAtStart::NotGripped).max_reverse_feed_mm().get().round(),
             20.0
         );
+    }
+
+    fn ml(location: Location) -> Request {
+        request(MoveToLocation(location))
+    }
+
+    #[test]
+    fn the_cleaning_position_needs_an_idle_instrument() {
+        let cleaning = Location::OpticsCleaning;
+        let busy = |reason| Refusal::MoveWhileBusy { location: cleaning, reason };
+        // At a session start a sheet may be gripped until the eject.
+        let start = Mechanism::new(SheetAtStart::MayBeGripped);
+        assert_eq!(refusal(&start, &ml(cleaning)), busy(Busy::SheetHeld));
+        let mut idle = Mechanism::new(SheetAtStart::MayBeGripped);
+        idle.apply_reply(&request(EjectSheet), OK, false);
+        assert_eq!(idle.check(&ml(cleaning)), Ok(()));
+        // Without a known position: ML needs none.
+        assert_eq!(idle.position(), HeadPosition::Unknown);
+        // An eject that failed.
+        let mut failed = Mechanism::new(SheetAtStart::MayBeGripped);
+        failed.mark_eject_failed();
+        assert_eq!(refusal(&failed, &ml(cleaning)), busy(Busy::SheetHeld));
+        // A sheet gripped.
+        assert_eq!(refusal(&on_sheet(0, 274), &ml(cleaning)), busy(Busy::SheetHeld));
+        // Inside a sheet read (not reachable without a sheet, refused all the same).
+        let mut reading = Mechanism::new(SheetAtStart::NotGripped);
+        reading.set_reverse_moves_allowed(true);
+        assert_eq!(refusal(&reading, &ml(cleaning)), busy(Busy::ReadInProgress));
+        // The lamp may be on, until LP 00.
+        let mut lit = Mechanism::new(SheetAtStart::NotGripped);
+        lit.note_stream_sent(&StreamCommand::Stationary(ReadingCount::new(1).unwrap()));
+        assert_eq!(refusal(&lit, &ml(cleaning)), busy(Busy::LampMayBeOn));
+        lit.apply_reply(&request(SwitchLampOff), OK, false);
+        assert_eq!(lit.check(&ml(cleaning)), Ok(()));
+        // Not a position guard: a read is not retried for it.
+        assert!(!busy(Busy::SheetHeld).is_position_guard());
+        assert_eq!(
+            busy(Busy::SheetHeld).to_string(),
+            "The DTP70 head was not moved to the optics cleaning position (ML 04); nothing was \
+             sent: a sheet is or may be gripped (eject it first)"
+        );
+    }
+
+    #[test]
+    fn after_the_cleaning_position_only_the_park_moves() {
+        let mut mechanism = Mechanism::new(SheetAtStart::NotGripped);
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::NotSent);
+        mechanism.apply_reply(&ml(Location::OpticsCleaning), OK, false);
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::MayBeThere);
+        assert_eq!(mechanism.location(), Some(Location::OpticsCleaning));
+        assert_eq!(mechanism.position(), HeadPosition::Unknown);
+        // An XY makes the position known; the moves stay refused.
+        read_position(&mut mechanism, 520, 0);
+        assert!(matches!(mechanism.position(), HeadPosition::Known { .. }));
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::MayBeThere);
+        let at_cleaning = |command| Refusal::HeadAtCleaningPosition { command };
+        for (request, mnemonic) in [
+            (mh(10, 0), Mnemonic::Mh),
+            (request(GripSheet), Mnemonic::Gp),
+            (request(EjectSheet), Mnemonic::Ep),
+            (request(Reset), Mnemonic::Mr),
+            (ml(Location::Plaque), Mnemonic::Ml),
+            (ml(Location::DarkReference), Mnemonic::Ml),
+            (ml(Location::Backer), Mnemonic::Ml),
+            (ms(100, 0), Mnemonic::Ms),
+            (scan(ScanDirection::Right, 10), Mnemonic::As),
+            (
+                Request::Stream(StreamCommand::Stationary(ReadingCount::new(1).unwrap())),
+                Mnemonic::Cs,
+            ),
+        ] {
+            assert_eq!(refusal(&mechanism, &request), at_cleaning(mnemonic), "{request}");
+            assert!(!at_cleaning(mnemonic).is_position_guard());
+        }
+        // Queries, settings, the lamp off, ML 04 again and ML 00 are allowed.
+        for allowed in [
+            request(ReadHeadPosition),
+            request(SetHeadSpeed(HeadSpeed::BASE)),
+            request(SwitchLampOff),
+            ml(Location::OpticsCleaning),
+            ml(Location::Park),
+        ] {
+            assert_eq!(mechanism.check(&allowed), Ok(()), "{allowed}");
+        }
+        // A button hold, a stale reply and a failed ML 00 leave the head where it may be.
+        mechanism.apply_event(Event::ButtonHeld);
+        mechanism.apply_stale_reply();
+        mechanism.apply_reply(&ml(Location::Park), FAILED, false);
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::MayBeThere);
+        assert!(mechanism.check(&request(GripSheet)).is_err());
+        // An ML 00 answered parks it: everything is allowed again.
+        mechanism.apply_reply(&ml(Location::Park), OK, false);
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::NotSent);
+        assert_eq!(mechanism.location(), Some(Location::Park));
+        assert_eq!(mechanism.check(&request(GripSheet)), Ok(()));
+        assert_eq!(
+            at_cleaning(Mnemonic::Gp).to_string(),
+            "GP was refused (nothing sent): the DTP70 head may be at the optics cleaning \
+             position - park it first (ML 00)"
+        );
+    }
+
+    #[test]
+    fn a_failed_move_to_the_cleaning_position_may_have_moved() {
+        let mut mechanism = Mechanism::new(SheetAtStart::NotGripped);
+        mechanism.apply_reply(&ml(Location::OpticsCleaning), FAILED, false);
+        assert_eq!(mechanism.cleaning_position(), CleaningPosition::MayBeThere);
+        assert_eq!(mechanism.location(), None);
+        assert!(mechanism.check(&request(GripSheet)).is_err());
+        let mut aborted = Mechanism::new(SheetAtStart::NotGripped);
+        aborted.apply_reply(&ml(Location::OpticsCleaning), ABORTED, true);
+        assert_eq!(aborted.cleaning_position(), CleaningPosition::MayBeThere);
     }
 }

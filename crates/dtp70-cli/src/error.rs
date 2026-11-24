@@ -23,7 +23,7 @@ use crate::output::partial::PartialError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExitStatus {
     /// The work was done: the result is written, or the instrument was
-    /// listed, described or ejected.
+    /// listed, described or ejected, or the head moved.
     Success,
     /// The program found a fault in itself ([`CliError::Internal`]).
     Failure,
@@ -38,7 +38,8 @@ pub enum ExitStatus {
     /// initialised.
     NoInstrument,
     /// An instrument or measurement error ended the read and the user gave
-    /// up after it, or the session of `info` or `eject` could not be closed.
+    /// up after it, or the session of `info` or `eject` could not be closed,
+    /// or `head` could not move the head.
     InstrumentError,
     /// The communication with the instrument failed: the session is dead and
     /// the instrument must be switched off and on again.
@@ -93,7 +94,7 @@ impl ExitStatus {
     pub const fn meaning(self) -> &'static str {
         match self {
             Self::Success => {
-                "done: the result is written, or the instrument was listed, described or ejected"
+                "done: the result is written, or the instrument was listed, described or ejected, or the head moved"
             }
             Self::Failure => "an internal error of the program (please report it)",
             Self::Usage => "bad command line, or an option value the driver refuses",
@@ -104,7 +105,7 @@ impl ExitStatus {
                 "no instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none"
             }
             Self::InstrumentError => {
-                "an instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed"
+                "an instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed; or `head` could not move the head"
             }
             Self::SessionDead => {
                 "communication with the instrument failed: switch it off and on again"
@@ -271,6 +272,10 @@ pub enum CliError {
     /// still be gripped, or the communication failed.
     #[error("the session with the instrument could not be closed: {0}")]
     Instrument(Error),
+    /// `head clean` or `head park` could not move the head: the move was
+    /// refused (nothing sent) or failed. The session was closed.
+    #[error("the head move was refused or failed: {0}")]
+    Head(Error),
     /// The user gave up, or an error ended the read and the user gave up
     /// after it. Already shown in the dialogue.
     #[error("stopped before the chart was complete")]
@@ -328,7 +333,7 @@ impl CliError {
             Self::Usage(_) => ExitStatus::Usage,
             Self::Input(_) => ExitStatus::Input,
             Self::NoInstrument(_) | Self::NoneAttached(_) => ExitStatus::NoInstrument,
-            Self::Instrument(error) => status_of(error),
+            Self::Instrument(error) | Self::Head(error) => status_of(error),
             Self::GaveUp { cause } => cause.as_ref().map_or(ExitStatus::UserAbort, status_of),
             Self::Interrupted { .. } => ExitStatus::UserAbort,
             Self::Incomplete => ExitStatus::Incomplete,

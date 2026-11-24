@@ -23,7 +23,7 @@
 use crate::error::ChartError;
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
-use crate::protocol::command::Location;
+use crate::protocol::command::PLAQUE_NOMINAL_X;
 use crate::units::{Millimetres, ScaleFactors, YTicks};
 
 /// Most rows (steps) of a chart.
@@ -302,7 +302,7 @@ impl Chart {
         // 10. The bars' outer edges, at the nominal position (centre line at the plaque's
         // X plus 122 mm, the plaque at its nominal X), within the head's X range.
         if let Some(scale) = scale {
-            let centre_line_mm = nominal_centre_line_x(Location::Plaque.nominal_x(), scale).get();
+            let centre_line_mm = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale).get();
             let x_mm_per_tick = scale.x_mm_per_tick();
             let left_ticks = self.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
             let right_ticks = self.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;

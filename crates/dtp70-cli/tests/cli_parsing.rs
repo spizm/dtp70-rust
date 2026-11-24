@@ -13,7 +13,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 use dtp70::usb::DeviceSelector;
 use dtp70::{Tolerance, TriggerMode};
-use dtp70_cli::cli::{Cli, Command, ReadArgs, StandardArg};
+use dtp70_cli::cli::{Cli, Command, HeadAction, ReadArgs, StandardArg};
 use dtp70_cli::colorimetry::CalibrationStandard;
 use dtp70_cli::error::{CliError, ExitStatus};
 use dtp70_cli::output::OutputFormat;
@@ -196,6 +196,16 @@ fn a_command_is_needed_and_the_global_options_work_anywhere() {
     let cli = parse(&["info", "-q", "--json"]).unwrap();
     assert!(cli.quiet);
     assert!(matches!(cli.command, Command::Info(ref args) if args.json));
+    let cli = parse(&["head", "clean", "--serial", "002367", "--no-led"]).unwrap();
+    let Command::Head(args) = cli.command else { panic!() };
+    assert!(matches!(args.action, HeadAction::Clean(ref args) if args.no_led));
+    assert_eq!(args.action.args().device.selector(), DeviceSelector::Serial("002367".to_owned()));
+    let cli = parse(&["head", "park"]).unwrap();
+    assert!(
+        matches!(cli.command, Command::Head(ref args) if matches!(args.action, HeadAction::Park(_)))
+    );
+    assert!(parse(&["head"]).is_err());
+    assert!(parse(&["head", "elsewhere"]).is_err());
     let cli = parse(&["eject", "--bus", "3", "--address", "7"]).unwrap();
     let Command::Eject(args) = cli.command else { panic!() };
     assert_eq!(
@@ -215,6 +225,8 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
         "info",
         "list",
         "eject",
+        "head",
+        "dtp70 head clean",
         "Examples:",
         "Exit status:",
         "ARGYLL_XCALSTD",

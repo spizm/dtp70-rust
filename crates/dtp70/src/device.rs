@@ -17,10 +17,10 @@ use crate::calibration::{CalibrationConstants, LoadedConstants, load_constants};
 use crate::chart::{Chart, ChartGrid};
 use crate::error::{ChartError, Error, OptionError, SheetError};
 use crate::instrument::Instrument;
-use crate::mechanism::Sheet;
+use crate::mechanism::{Busy, CleaningPosition, Refusal, Sheet};
 use crate::operator::Operator;
 use crate::options::{Options, TriggerMode};
-use crate::protocol::command::LedState;
+use crate::protocol::command::{LedState, Location, Mnemonic};
 use crate::scan::{PageRequest, ReadInfo, SheetReading, read_page};
 use crate::session::{
     Identity, SessionStage, close_session, eject_again_after_failed_eject, finish_initialisation,
@@ -223,9 +223,10 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     ///
     /// Refused, with nothing sent, if the calibration constants a read needs are not
     /// loaded, if the trigger is [`TriggerMode::Operator`] and `operator` cannot trigger,
-    /// or on a dead session. If every `EP` of the last eject failed, the sheet is ejected
-    /// again first (`LP 00` if the lamp may be on, `EP`). If a sheet is held already
-    /// nothing is sent.
+    /// on a dead session, or while the head may be at the optics cleaning position
+    /// ([`Refusal::HeadAtCleaningPosition`]; park it with [`Dtp70::park_head`]). If every
+    /// `EP` of the last eject failed, the sheet is ejected again first (`LP 00` if the
+    /// lamp may be on, `EP`). If a sheet is held already nothing is sent.
     ///
     /// If `GP` fails the page is cleaned up: a button hold waited out, the LED red unless
     /// the error is a user abort, the lamp off, the sheet ejected.
@@ -233,8 +234,8 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// # Errors
     ///
     /// The missing constant's [`Error::Calibration`];
-    /// [`OptionError::OperatorCannotTrigger`]; [`Error::SessionDead`]; the error of the
-    /// eject before the grip; [`Error::Aborted`] if the operator or the button gives up
+    /// [`OptionError::OperatorCannotTrigger`]; [`Error::SessionDead`];
+    /// [`Refusal::HeadAtCleaningPosition`]; the error of the eject before the grip; [`Error::Aborted`] if the operator or the button gives up
     /// the wait; [`SheetError::LampTooHot`] (nothing moved); the `MT` or `GP` error.
     pub fn hold_sheet(
         &mut self,
@@ -252,6 +253,11 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         if let Some(cause) = self.instrument.link().death() {
             return Err(Error::SessionDead(cause.clone()));
         }
+        if self.instrument.mechanism().cleaning_position() == CleaningPosition::MayBeThere {
+            let refusal = Refusal::HeadAtCleaningPosition { command: Mnemonic::Gp };
+            debug!("dtp70: sheet hold refused: {refusal}");
+            return Err(refusal.into());
+        }
         eject_again_after_failed_eject(&mut self.instrument)?;
         if self.instrument.mechanism().sheet().is_held() {
             debug!("dtp70: sheet hold: a sheet is held already");
@@ -260,6 +266,53 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
             start_page(&mut self.instrument, &self.options, operator, self.options.trigger)?;
         }
         Ok(HeldSheet { device: self, on_drop: OnDrop::FinishPage })
+    }
+
+    /// Moves the head to the optics cleaning position and leaves it there: sends
+    /// `ML 04`, which **moves the head** to the centre of the measurement path, where the
+    /// operator can reach the optics glass (from below), the UV filter lever and the white
+    /// calibration reference (behind the front cover). The paper does not move and the
+    /// lamp is not switched on. Never sent to the instrument by this driver; documented by
+    /// the vendor, who says never to move the head by hand.
+    ///
+    /// From then on the session sends no scan and no mechanical command but `ML 00`
+    /// ([`Dtp70::park_head`]) and `ML 04`, until an `ML 00` is answered: a sheet hold is
+    /// refused. [`Dtp70::close`] does not park the head, and the next session does not
+    /// know where this one left it: park it before a later session reads a sheet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SessionDead`] (nothing sent); [`Refusal::MoveWhileBusy`] (nothing sent)
+    /// if a sheet is or may be gripped (an eject failed), or the lamp may be on; the `ML`
+    /// error (the head may then be anywhere between: it is treated as at the cleaning
+    /// position).
+    pub fn move_head_to_cleaning_position(&mut self) -> Result<(), Error> {
+        info!("dtp70: head to the optics cleaning position (ML 04)");
+        self.instrument.move_to_location(Location::OpticsCleaning)
+    }
+
+    /// Parks the head: sends `ML 00`, which **moves the head** to its home position at
+    /// X 0. The paper does not move. The way back from the optics cleaning position
+    /// ([`Dtp70::move_head_to_cleaning_position`]); harmless when the head is parked
+    /// already.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SessionDead`] (nothing sent); [`Refusal::MoveWhileBusy`] (nothing sent)
+    /// if a sheet is or may be gripped (an eject failed); the `ML` error (the head is then
+    /// still treated as at the cleaning position if it may have been there).
+    pub fn park_head(&mut self) -> Result<(), Error> {
+        if let Some(cause) = self.instrument.link().death() {
+            return Err(Error::SessionDead(cause.clone()));
+        }
+        if self.instrument.mechanism().sheet().is_held() {
+            let refusal =
+                Refusal::MoveWhileBusy { location: Location::Park, reason: Busy::SheetHeld };
+            debug!("dtp70: head park refused: {refusal}");
+            return Err(refusal.into());
+        }
+        info!("dtp70: park the head (ML 00)");
+        self.instrument.move_to_location(Location::Park)
     }
 
     /// Holds a sheet, reads `chart` on it and releases it: [`Dtp70::hold_sheet`],

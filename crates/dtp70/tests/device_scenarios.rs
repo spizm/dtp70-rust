@@ -20,7 +20,8 @@ use common::{
     PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, count, find, grid, letter, letter_grid,
     patch_error, sent_count, sent_since, start,
 };
-use dtp70::protocol::command::{LedState, Mnemonic};
+use dtp70::mechanism::{Busy, CleaningPosition};
+use dtp70::protocol::command::{LedState, Location, Mnemonic};
 use dtp70::sim::{
     DiagonalMoves, EventPlacement, HoldTiming, Injection, Matcher, Mechanics, Optics, Placement,
     PrintedChart, Rollers, Sheet, SimulatedInstrument, Trigger, UserAbortPeriod,
@@ -28,8 +29,8 @@ use dtp70::sim::{
 use dtp70::spectral::HealthWarning;
 use dtp70::{
     AbortSource, AlignmentError, Backer, CalibrationError, Chart, ChartError, Constant, Dtp70,
-    Error, HeadSpeed, MeasurementError, NoOperator, OptionError, Options, RequiredDetection,
-    SheetError, SheetReading, Tolerance, TransportError, TriggerMode, UvIndex,
+    Error, HeadSpeed, MeasurementError, NoOperator, OptionError, Options, Refusal,
+    RequiredDetection, SheetError, SheetReading, Tolerance, TransportError, TriggerMode, UvIndex,
 };
 
 /// A sheet held, read and released with no operator.
@@ -629,6 +630,73 @@ fn eject_failures() {
     std::mem::forget(sheet);
     sim.inject(Trigger::next(Mnemonic::Ep).times(3), failed_ep());
     assert_eq!(dtp70.close().unwrap_err(), Error::Sheet(SheetError::EjectFailed));
+    assert_clean(&sim);
+}
+
+#[test]
+fn the_optics_cleaning_position_and_back() {
+    // The operator's head moves: ML 04 and ML 00, nothing else; a hold between them is
+    // refused with nothing sent; after the park a read goes on as usual. The simulated
+    // instrument only: ML 04 has never been sent to the unit.
+    let sim = SimulatedInstrument::new();
+    let mut dtp70 = start(&sim, Options::default());
+    let chart = letter(&dtp70);
+    let before = sent_count(&sim);
+    dtp70.move_head_to_cleaning_position().unwrap();
+    assert_eq!(sim.state().location, Some(Location::OpticsCleaning));
+    assert!(!sim.state().lamp_on);
+    assert_eq!(sent_since(&sim, before), ["ML 4"]);
+    assert_eq!(dtp70.instrument().mechanism().cleaning_position(), CleaningPosition::MayBeThere);
+
+    let before = sent_count(&sim);
+    let error = dtp70.hold_sheet(&mut NoOperator).unwrap_err();
+    assert_eq!(error, Error::Refused(Refusal::HeadAtCleaningPosition { command: Mnemonic::Gp }));
+    assert!(!error.is_retryable_by_reinserting());
+    assert!(dtp70.read_sheet(&chart, &mut NoOperator).is_err());
+    assert_eq!(sent_count(&sim), before);
+
+    dtp70.park_head().unwrap();
+    assert_eq!(sent_since(&sim, before), ["ML 0"]);
+    assert_eq!(sim.state().location, Some(Location::Park));
+    assert_eq!(dtp70.instrument().mechanism().cleaning_position(), CleaningPosition::NotSent);
+    let reading = read_and_release(&mut dtp70, &chart).unwrap();
+    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    dtp70.close().unwrap();
+    assert_clean(&sim);
+}
+
+#[test]
+fn the_cleaning_position_is_refused_with_a_sheet_held() {
+    // Three failed EPs leave a sheet that may be gripped: neither head move is sent.
+    let sim = SimulatedInstrument::new();
+    let mut dtp70 = start(&sim, Options::default());
+    let failed_ep = || Injection::Status { status: 0x01, performed: false };
+    let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
+    sim.inject(Trigger::next(Mnemonic::Ep).times(3), failed_ep());
+    assert!(sheet.release().is_err());
+    let before = sent_count(&sim);
+    assert_eq!(
+        dtp70.move_head_to_cleaning_position().unwrap_err(),
+        Error::Refused(Refusal::MoveWhileBusy {
+            location: Location::OpticsCleaning,
+            reason: Busy::SheetHeld
+        })
+    );
+    assert_eq!(
+        dtp70.park_head().unwrap_err(),
+        Error::Refused(Refusal::MoveWhileBusy {
+            location: Location::Park,
+            reason: Busy::SheetHeld
+        })
+    );
+    assert_eq!(sent_count(&sim), before);
+    assert_ne!(sim.state().location, Some(Location::OpticsCleaning));
+    // The close ejects; the session is then idle and the move is allowed.
+    dtp70.close().unwrap();
+    let mut dtp70 = start(&sim, Options::default());
+    dtp70.move_head_to_cleaning_position().unwrap();
+    dtp70.park_head().unwrap();
+    dtp70.close().unwrap();
     assert_clean(&sim);
 }
 

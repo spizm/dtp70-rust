@@ -668,10 +668,13 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 
     /// `ML n`: **moves the head** to a fixed location; Y is unchanged. No pause follows
     /// here (the readings need about 30 ms to settle after it; the calibration waits).
+    /// `ML 04`, the optics cleaning position, has never been sent to the instrument; the
+    /// guards allow it only when the instrument is idle, and after it nothing mechanical
+    /// but `ML 00` until an `ML 00` is answered.
     ///
     /// # Errors
     ///
-    /// As [`Self::command`].
+    /// As [`Self::command`]; [`Error::Refused`] if a guard refuses (nothing sent).
     pub fn move_to_location(&mut self, location: Location) -> Result<(), Error> {
         self.command(MoveToLocation(location))
     }
