@@ -289,7 +289,9 @@ pub fn read<C: Connect, K: Console>(
         discard_partial(plan, console)?;
     }
 
-    connect.prepare(&chart);
+    let sheets: Vec<usize> =
+        to_read.iter().enumerate().filter(|&(_, &wanted)| wanted).map(|(sheet, _)| sheet).collect();
+    connect.prepare(&chart, &sheets);
     let mut dtp70 = connect.start(&plan.selector, plan.options).map_err(CliError::NoInstrument)?;
     // Now the scale constants are known, check 10 (the head's X range) runs too.
     let grids = match check_grids(plan, &chart, &to_read, |grid| dtp70.check_chart(grid)) {

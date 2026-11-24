@@ -19,11 +19,12 @@ pub trait Connect {
     /// What times the session.
     type Clock: Clock;
 
-    /// Tells the connection which chart is about to be read, before any
+    /// Tells the connection which chart is about to be read, and which of
+    /// its sheets (0-based, in the order they will be asked for), before any
     /// instrument is opened. The real instrument ignores it; the simulated
-    /// one prints the chart's pages and puts them in its feeder.
-    fn prepare(&mut self, chart: &Chart) {
-        let _ = chart;
+    /// one prints those pages of the chart and puts them in its feeder.
+    fn prepare(&mut self, chart: &Chart, sheets: &[usize]) {
+        let _ = (chart, sheets);
     }
 
     /// The DTP70s attached, without opening them.
@@ -138,8 +139,9 @@ mod simulated {
     /// Made [`SimConnect::new`], it serves a Letter calibration sheet, which
     /// matches the calibration chart of the repository. Made
     /// [`SimConnect::printing_the_chart`], it prints the chart it is told
-    /// about ([`Connect::prepare`]) in its feeder, one sheet per page, with
-    /// patches as light as the chart expects. Made
+    /// about ([`Connect::prepare`]) in its feeder, one sheet per page to be
+    /// read, in the order they are asked for, with patches as light as the
+    /// chart expects. Made
     /// [`SimConnect::with_instrument`], it uses an instrument a test has set
     /// up, and keeps a handle to it.
     #[derive(Debug)]
@@ -208,11 +210,10 @@ mod simulated {
         type Transport = SimulatedInstrument;
         type Clock = SimulatedInstrument;
 
-        fn prepare(&mut self, chart: &Chart) {
+        fn prepare(&mut self, chart: &Chart, sheets: &[usize]) {
             if self.prints_chart {
-                let pages: Vec<Sheet> = (0..chart.sheets().len())
-                    .filter_map(|page| printed_sheet(chart, page))
-                    .collect();
+                let pages: Vec<Sheet> =
+                    sheets.iter().filter_map(|&page| printed_sheet(chart, page)).collect();
                 self.instrument.load_feeder(pages);
             }
         }

@@ -842,3 +842,36 @@ fn a_written_result_replaces_an_earlier_one_atomically() {
     assert_eq!(work2.read("out.ti3"), "an earlier result");
     assert!(run.connect.instrument().gripped_sheet().is_none());
 }
+
+/// `--simulate`'s connection prints only the pages a run reads, in order, so a
+/// later sheet and a resume can be demonstrated.
+#[test]
+fn the_printing_simulation_feeds_the_sheets_a_run_reads() {
+    let work = Work::new();
+    let text = chart_text(&[5, 5, 2], 6, 70);
+    let chart_path = work.write("chart.ti2", &text);
+    let chart = Chart::parse(&text).unwrap();
+    let output = work.arg("chart.ti3");
+
+    // --sheet 2: sheets 2 and 3 are read from pages 2 and 3, with no wrong-sheet report.
+    let run = run_command(
+        &["read", "--sheet", "2", &chart_path, &output],
+        SimConnect::printing_the_chart(),
+        ScriptedConsole::new().start(Key::Enter).start(Key::Enter),
+    );
+    assert_eq!(run.error().status(), ExitStatus::Incomplete, "{}", run.said());
+    let said = run.said();
+    assert!(!said.contains("looks like page") && !said.contains("reads like sheet"), "{said}");
+    assert_matches_truth(&chart, &work.read("chart.ti3.partial"), &[1, 2], printed_truth(&chart));
+
+    // --resume: sheet 1 is read from page 1 and the chart is complete.
+    let run = run_command(
+        &["read", "--resume", &chart_path, &output],
+        SimConnect::printing_the_chart(),
+        ScriptedConsole::new().start(Key::Enter),
+    );
+    run.result.as_ref().unwrap();
+    assert!(!run.said().contains("looks like page"), "{}", run.said());
+    assert_matches_truth(&chart, &work.read("chart.ti3"), &[0, 1, 2], printed_truth(&chart));
+    assert_eq!(run.commands().iter().filter(|c| c.starts_with("GP")).count(), 1);
+}
