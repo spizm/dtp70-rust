@@ -113,6 +113,10 @@ pub fn read_text(path: &Path) -> Result<String, FileError> {
 /// Makes a written file's directory entry durable (a rename or a creation).
 /// Only Unix can open a directory to flush it; elsewhere the rename is left
 /// to the file system.
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unnecessary_wraps, reason = "the Unix form of this function can fail")
+)]
 fn sync_directory_of(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
