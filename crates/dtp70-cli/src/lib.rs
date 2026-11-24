@@ -14,4 +14,5 @@
 //! | [`files`] | Reading and atomically writing the files |
 
 pub mod cgats;
+pub mod colorimetry;
 pub mod files;
