@@ -99,6 +99,7 @@ pub use operator::{Armed, Measuring, NoOperator, Operator};
 pub use options::{
     Backer, Options, RequiredDetection, Tolerance, Tolerances, TriggerMode, UvIndex,
 };
+pub use protocol::date_code::DateCode;
 pub use protocol::status::InstrumentStatus;
 pub use scan::{
     ChartFound, Patch, PatchReadings, ReadInfo, ReadingsPerPatch, RowInfo, RowRescan, SheetReading,

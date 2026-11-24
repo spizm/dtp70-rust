@@ -14,6 +14,7 @@ use crate::options::Options;
 use crate::protocol::command::{
     LampMode, LedState, ReadModelName, ReadVersion, SampleRate, SerialSlot, TextReply, VersionId,
 };
+use crate::protocol::date_code::DateCode;
 use crate::transport::{Clock, Transport, TransportError};
 use crate::units::HeadSpeed;
 
@@ -64,6 +65,21 @@ pub struct Identity {
     pub boot_version: Option<String>,
     /// The instrument's serial number, from `SN 00`.
     pub serial_number: Option<String>,
+}
+
+impl Identity {
+    /// The date code the firmware version ends in ("G718" is 2006-07-18), if there is a
+    /// version and it ends in one.
+    #[must_use]
+    pub fn firmware_date(&self) -> Option<DateCode> {
+        DateCode::of_version(self.firmware_version.as_deref()?)
+    }
+
+    /// The date code the boot version ends in, if there is a version and it ends in one.
+    #[must_use]
+    pub fn boot_date(&self) -> Option<DateCode> {
+        DateCode::of_version(self.boot_version.as_deref()?)
+    }
 }
 
 /// How far a session got, for [`close_session`].
@@ -569,6 +585,29 @@ mod tests {
             }
         );
         assert_eq!(scale, Some((0x2006, 0x0D83)));
+    }
+
+    #[test]
+    fn the_identity_dates_come_from_the_version_strings() {
+        let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
+        script.ok(b"DTP70\0");
+        let model = start_session(&mut instrument).unwrap();
+        identity_replies(&script);
+        let (identity, _) =
+            identify(&mut instrument, &Options::default(), &model, load_scale).unwrap();
+        // "G718" is 2006-07-18 and "B101" 2001-01-01 (the vendor's RCI manual,
+        // "Interpreting Date Codes").
+        assert_eq!(
+            identity.firmware_date().map(|date| date.to_string()).as_deref(),
+            Some("2006-07-18")
+        );
+        assert_eq!(
+            identity.boot_date().map(|date| date.to_string()).as_deref(),
+            Some("2001-01-01")
+        );
+        let unknown =
+            Identity { firmware_version: None, boot_version: Some("none".to_owned()), ..identity };
+        assert_eq!((unknown.firmware_date(), unknown.boot_date()), (None, None));
     }
 
     #[test]

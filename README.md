@@ -125,8 +125,8 @@ effect.
 ```
 $ dtp70 info
 Model:             DTP70
-Firmware version:  X-Rite DTP70 Firmware Version: G718
-Boot version:      X-Rite DTP70 Boot Version: G718
+Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)
+Boot version:      X-Rite DTP70 Boot Version: G718 (2006-07-18)
 Serial number:     002367
 Initialised:       yes
 Calibration constants:
@@ -135,7 +135,7 @@ Calibration constants:
   Plaque reflectance (LW):    loaded
   Cross-talk matrix (GC):     loaded
   Lamp temperature (MT):      29.6 C
-  Lamp usage (GG 00):         4562
+  Lamp on time (GG 00):       4562 s (1.3 h)
 Tolerances:
   BarOffset       10
   PatchOffset     10
@@ -148,11 +148,15 @@ Required UV index:   any
 Required backer:     any
 ```
 
-(This session is from the simulated instrument.) With `--json`:
-`model`, `firmware_version`, `boot_version`, `serial_number` (strings or
-`null`), `initialised`, `constants` (`scale_factors`, `channel_wavelengths`,
+(This session is from the simulated instrument.) The date after each version
+is the date code the version string ends in (`G718` is 18 July 2006), decoded
+as the vendor documents it; it is left out when the string has none. `GG 00`
+is the lamp's on time in seconds. With `--json`:
+`model`, `firmware_version`, `firmware_date`, `boot_version`, `boot_date`,
+`serial_number` (strings or `null`; the dates are ISO 8601), `initialised`, `constants` (`scale_factors`, `channel_wavelengths`,
 `plaque_reflectance`, `cross_talk`, each `{ "loaded": true }` or `{ "loaded":
-false, "reason": "..." }`; `lamp_temperature_c`, `lamp_usage`), and `settings`
+false, "reason": "..." }`; `lamp_temperature_c`, `lamp_usage` (the lamp's on time in seconds),
+`lamp_on_hours` (the same in hours)), and `settings`
 (`tolerances`: a list of `{ "name", "value" }`; `max_head_speed_ticks_per_second`,
 `led`, `rescan_rows`, `eject_at_init`, `required_uv_index`, `required_backer`).
 
@@ -326,6 +330,34 @@ If the program fails inside (a panic), the terminal is restored before the
 message is printed, and a sheet being read is released as the stack unwinds
 (lamp off, sheet ejected); the session is not closed, so the LED is not set
 idle.
+
+## At the instrument
+
+What the operator needs to know, from the instrument's manuals.
+
+**Charts.** The instrument takes sheets 88.9 to 225 mm wide and 139.7 to
+381 mm long (320 mm if the chart is aligned once on a bar and not row by row),
+on media 0.08 to 0.36 mm thick. Leave at least 30.5 mm (32 mm is
+recommended) above the first row, so that the instrument keeps its grip on the
+sheet while it scans it, and at least 6.35 mm on the other three sides.
+Patches are at least 6 mm square; patches under 10 mm need an alignment column
+on both sides of the grid, black and white alternating with the top one black,
+as `printtarg -i 70` lays out. The driver itself accepts sheets up to A4 length
+(297 mm) and patches of 6 to 20 mm. The instrument works at 10 to 35 C.
+
+**Loading.** Put the sheet in the centre of the tray, patches up, and push it
+in until it stops against the feed rollers. Thick stock may need a little
+pressure; curled paper goes in with a side-to-side motion.
+
+**Button.** Pressing it while a sheet is read cancels the page and ejects the
+sheet. Pressing and holding it (about 3 to 5 seconds) ejects the sheet,
+returns the head to its home position and resets the indicator to amber: do
+this to clear a jammed sheet. Never move the reading head by hand: it damages
+the transport.
+
+**Inside.** The UV filter lever and the white calibration reference are behind
+the front cover, and are reached with the head at the centre of the path. This
+program has no command to put the head there.
 
 ## Output formats
 

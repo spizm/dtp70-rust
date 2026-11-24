@@ -1,6 +1,7 @@
 //! The wire protocol: frames, commands, statuses and events. Pure; no I/O.
 
 pub mod command;
+pub mod date_code;
 pub mod event;
 pub mod frame;
 pub mod status;
