@@ -312,7 +312,7 @@ fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
     let target = mapping.chart_to_instrument(point)?;
     let mut dx = i64::from(target.x.get()) + i64::from(extra_x) - i64::from(head.x.get());
     let mut dy = i64::from(target.y.get()) - i64::from(head.y.get());
-    while max_reverse > 0 && dy < -max_reverse {
+    while dy < -max_reverse {
         debug!("dtp70: reverse feed of {} ticks split, moving {max_reverse} first", -dy);
         move_head(instrument, dx, -max_reverse)?;
         dx = 0;

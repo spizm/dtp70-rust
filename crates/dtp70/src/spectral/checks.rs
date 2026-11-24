@@ -125,7 +125,11 @@ impl DarkReference {
     ///
     /// # Errors
     ///
-    /// [`CalibrationError::NoWhiteCalibration`] if there are no samples.
+    /// [`CalibrationError::NoWhiteCalibration`] if there are no samples. Deliberately not
+    /// [`CalibrationError::DarkReferenceHigh`], which the specification returns there:
+    /// no reading was judged, so "reads above 2 %" would be false. The case cannot arise
+    /// in a calibration (a stream without a reading is refused as too short, and the
+    /// average of the same stream fails first), so nothing the instrument sees differs.
     pub fn measure(
         calibration: &ScanCalibration,
         constants: &SpectralConstants,
