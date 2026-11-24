@@ -1,94 +1,54 @@
-//! A calendar date and time for the `CREATED` keyword, with no dependency.
+//! The date and time a result is written, for `CREATED` and JSON's
+//! `created`.
 
 use std::fmt;
 
+use jiff::civil::DateTime;
+use jiff::fmt::strtime;
+use jiff::tz::{Offset, TimeZone};
 use thiserror::Error;
 
-/// Days in each month of a non-leap year.
-const DAYS_IN_MONTH: [u8; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/// The layout of C's `asctime`, which `chartread` writes to `CREATED`:
+/// `Fri Nov 20 18:56:29 2026`, the day of the month padded with a space.
+const ASCTIME: &str = "%a %b %e %H:%M:%S %Y";
 
-/// Three-letter day names, Sunday first.
-const DAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/// ISO 8601 with the UTC offset: `2026-11-20T18:56:29+01:00`.
+const ISO_8601: &str = "%Y-%m-%dT%H:%M:%S%:z";
 
-/// Three-letter month names.
-const MONTH_NAMES: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/// Seconds in a day.
-const SECONDS_PER_DAY: i64 = 86_400;
-
-/// A date or time that does not exist.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error(
-    "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} is not a valid date and time"
-)]
+/// A date, time or UTC offset that does not exist.
+#[derive(Debug, Clone, Error)]
+#[error("not a valid date and time: {source}")]
 pub struct InvalidTimestamp {
-    year: i32,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
+    #[source]
+    source: jiff::Error,
 }
 
-/// A date and time without a time zone: the wall clock of the machine that
-/// writes the file, as `chartread` writes `CREATED`.
+/// A date and time on the wall clock of the machine that writes the file,
+/// and its offset from UTC.
 ///
-/// Displayed in the layout of C's `asctime`: `Fri Nov 20 18:56:29 2026`.
+/// Displayed in the layout of C's `asctime`, without the offset, as
+/// `chartread` writes `CREATED`: `Fri Nov 20 18:56:29 2026`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timestamp {
-    year: i32,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
-}
-
-/// Whether a year of the proleptic Gregorian calendar is a leap year.
-const fn is_leap_year(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-/// Days from 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
-    let year = i64::from(year) - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let shifted_month = (i64::from(month) + 9) % 12;
-    let day_of_year = (153 * shifted_month + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+    local: DateTime,
+    offset: Offset,
 }
 
 impl Timestamp {
-    /// 1970-01-01 00:00:00, where a clock that cannot be read starts.
-    const EPOCH: Self = Self { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
-
     /// The wall clock of this machine now, in its time zone. If the zone
-    /// cannot be found the UTC time is used (`jiff` falls back to UTC); a
-    /// clock `jiff` cannot turn into a date gives the epoch.
+    /// cannot be found the UTC time is used (`jiff` falls back to UTC).
     #[must_use]
     pub fn now() -> Self {
         let now = jiff::ZonedDateTime::now();
-        let part = |value: i8| u8::try_from(value).ok();
-        Self::new(
-            i32::from(now.year()),
-            part(now.month()).unwrap_or(0),
-            part(now.day()).unwrap_or(0),
-            part(now.hour()).unwrap_or(0),
-            part(now.minute()).unwrap_or(0),
-            part(now.second()).unwrap_or(0),
-        )
-        .unwrap_or(Self::EPOCH)
+        Self { local: now.datetime(), offset: now.offset() }
     }
 
-    /// A date and time.
+    /// A date and time in UTC (offset zero).
     ///
     /// # Errors
     ///
-    /// [`InvalidTimestamp`] if the month, day, hour, minute or second is out
-    /// of range for the date (a second of 60 is allowed for a leap second).
+    /// [`InvalidTimestamp`] if the year is outside -9999..=9999, or the
+    /// month, day, hour, minute or second is out of range for the date.
     pub fn new(
         year: i32,
         month: u8,
@@ -97,55 +57,34 @@ impl Timestamp {
         minute: u8,
         second: u8,
     ) -> Result<Self, InvalidTimestamp> {
-        let days_in_month = match month {
-            2 if is_leap_year(year) => Some(29),
-            1..=12 => DAYS_IN_MONTH.get(usize::from(month) - 1).copied(),
-            _ => None,
+        let out_of_range = |what: &str| InvalidTimestamp {
+            source: jiff::Error::from_args(format_args!("{what} is out of range")),
         };
-        let valid = days_in_month.is_some_and(|days| (1..=days).contains(&day))
-            && hour < 24
-            && minute < 60
-            && second <= 60;
-        if valid {
-            Ok(Self { year, month, day, hour, minute, second })
-        } else {
-            Err(InvalidTimestamp { year, month, day, hour, minute, second })
-        }
+        let year = i16::try_from(year).map_err(|_| out_of_range("the year"))?;
+        let small = |value: u8, what: &str| i8::try_from(value).map_err(|_| out_of_range(what));
+        let local = DateTime::new(
+            year,
+            small(month, "the month")?,
+            small(day, "the day")?,
+            small(hour, "the hour")?,
+            small(minute, "the minute")?,
+            small(second, "the second")?,
+            0,
+        )
+        .map_err(|source| InvalidTimestamp { source })?;
+        Ok(Self { local, offset: Offset::UTC })
     }
 
-    /// The UTC date and time of a Unix time. For a program that cannot find
-    /// the local time zone; the file then says UTC time without saying so.
-    ///
-    /// Returns `None` for a time more than a few million years from 1970.
-    #[must_use]
-    pub fn from_unix_utc(seconds: i64) -> Option<Self> {
-        let days = seconds.div_euclid(SECONDS_PER_DAY);
-        let second_of_day = seconds.rem_euclid(SECONDS_PER_DAY);
-        let shifted = days.checked_add(719_468)?;
-        let era = shifted.div_euclid(146_097);
-        let day_of_era = shifted.rem_euclid(146_097);
-        let year_of_era =
-            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let shifted_month = (5 * day_of_year + 2) / 153;
-        let day = u8::try_from(day_of_year - (153 * shifted_month + 2) / 5 + 1).ok()?;
-        let month =
-            u8::try_from(if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 })
-                .ok()?;
-        let year = i32::try_from(year_of_era + era * 400 + i64::from(month <= 2)).ok()?;
-        let hour = u8::try_from(second_of_day / 3600).ok()?;
-        let minute = u8::try_from(second_of_day % 3600 / 60).ok()?;
-        let second = u8::try_from(second_of_day % 60).ok()?;
-        Self::new(year, month, day, hour, minute, second).ok()
-    }
-
-    /// The date and time in ISO 8601 form without a zone: `2026-11-20T18:56:29`.
+    /// The date and time in ISO 8601 form with the UTC offset:
+    /// `2026-11-20T18:56:29+01:00` (`+00:00` for UTC).
     #[must_use]
     pub fn to_iso8601(self) -> String {
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            self.year, self.month, self.day, self.hour, self.minute, self.second
-        )
+        self.local
+            .to_zoned_datetime(TimeZone::fixed(self.offset))
+            .ok()
+            .and_then(|zoned| strtime::format(ISO_8601, &zoned).ok())
+            // A date jiff holds always formats; the bare date-time is the fallback.
+            .unwrap_or_else(|| self.local.to_string())
     }
 }
 
@@ -153,15 +92,8 @@ impl fmt::Display for Timestamp {
     /// `Fri Nov 20 18:56:29 2026`: day name, month name, day of the month
     /// padded with a space to two characters, time, year.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let weekday = (days_from_civil(self.year, self.month, self.day) + 4).rem_euclid(7);
-        let day_name =
-            usize::try_from(weekday).ok().and_then(|i| DAY_NAMES.get(i)).unwrap_or(&"???");
-        let month_name = MONTH_NAMES.get(usize::from(self.month) - 1).unwrap_or(&"???");
-        write!(
-            f,
-            "{day_name} {month_name} {:2} {:02}:{:02}:{:02} {}",
-            self.day, self.hour, self.minute, self.second, self.year
-        )
+        let text = strtime::format(ASCTIME, self.local).map_err(|_| fmt::Error)?;
+        f.write_str(&text)
     }
 }
 
@@ -174,25 +106,35 @@ mod tests {
         // From logs/chartread-03/test400.ti3 of the C project.
         let t = Timestamp::new(2026, 11, 20, 18, 56, 29).unwrap();
         assert_eq!(t.to_string(), "Fri Nov 20 18:56:29 2026");
-        assert_eq!(t.to_iso8601(), "2026-11-20T18:56:29");
+        assert_eq!(t.to_iso8601(), "2026-11-20T18:56:29+00:00");
         // A one-digit day is padded with a space, as asctime does.
         let t = Timestamp::new(2026, 1, 5, 0, 0, 0).unwrap();
         assert_eq!(t.to_string(), "Mon Jan  5 00:00:00 2026");
+        assert_eq!(
+            Timestamp::new(1970, 1, 1, 0, 0, 0).unwrap().to_string(),
+            "Thu Jan  1 00:00:00 1970"
+        );
+        assert_eq!(
+            Timestamp::new(2000, 2, 29, 0, 0, 0).unwrap().to_string(),
+            "Tue Feb 29 00:00:00 2000"
+        );
+    }
+
+    /// The same wall-clock time at another offset from UTC.
+    fn at_offset(t: Timestamp, seconds: i32) -> Timestamp {
+        Timestamp { offset: Offset::from_seconds(seconds).unwrap(), ..t }
     }
 
     #[test]
-    fn unix_time() {
-        assert_eq!(Timestamp::from_unix_utc(0).unwrap().to_string(), "Thu Jan  1 00:00:00 1970");
-        assert_eq!(
-            Timestamp::from_unix_utc(1_795_200_989).unwrap().to_iso8601(),
-            "2026-11-20T18:56:29"
-        );
-        assert_eq!(Timestamp::from_unix_utc(-1).unwrap().to_iso8601(), "1969-12-31T23:59:59");
-        assert_eq!(
-            Timestamp::from_unix_utc(951_782_400).unwrap().to_iso8601(),
-            "2000-02-29T00:00:00"
-        );
-        assert_eq!(Timestamp::from_unix_utc(i64::MAX), None);
+    fn the_offset_is_in_iso_8601_only() {
+        let t = Timestamp::new(2026, 11, 20, 18, 56, 29).unwrap();
+        let east = at_offset(t, 3600);
+        assert_eq!(east.to_string(), "Fri Nov 20 18:56:29 2026");
+        assert_eq!(east.to_iso8601(), "2026-11-20T18:56:29+01:00");
+        let west = at_offset(t, -(5 * 3600 + 30 * 60));
+        assert_eq!(west.to_iso8601(), "2026-11-20T18:56:29-05:30");
+        let now = Timestamp::now().to_iso8601();
+        assert!(now.len() == 25 && now.as_bytes()[19].is_ascii_punctuation(), "{now}");
     }
 
     #[test]
@@ -204,5 +146,7 @@ mod tests {
         assert!(Timestamp::new(2026, 4, 31, 0, 0, 0).is_err());
         assert!(Timestamp::new(2026, 4, 30, 24, 0, 0).is_err());
         assert!(Timestamp::new(1900, 2, 29, 0, 0, 0).is_err());
+        assert!(Timestamp::new(2026, 1, 1, 0, 0, 200).is_err());
+        assert!(Timestamp::new(100_000, 1, 1, 0, 0, 0).is_err());
     }
 }

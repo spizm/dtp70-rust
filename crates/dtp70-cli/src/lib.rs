@@ -24,6 +24,7 @@
 //! | [`connect`] | How an instrument is listed and opened: USB, or (feature `simulate`) the simulated instrument |
 //! | [`console`] | The operator: prompts out, single keys in; [`console::ScriptedConsole`] for tests |
 //! | [`terminal`] | The real console, in raw mode with the terminal restored on every exit |
+//! | [`signals`] | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
 //! | [`commands`], [`info`] | `dtp70 info`, `list` and `eject` |
 //! | [`error`] | [`error::CliError`] and the exit status of each |
@@ -43,4 +44,5 @@ pub mod info;
 pub mod logger;
 pub mod output;
 pub mod read;
+pub mod signals;
 pub mod terminal;

@@ -8,7 +8,7 @@
 //!   "schema_version": 1,
 //!   "originator": "dtp70",
 //!   "instrument": "X-Rite DTP70",
-//!   "created": "2026-11-20T18:56:29",
+//!   "created": "2026-11-20T18:56:29+01:00",
 //!   "calibration_standard": "XRDI",
 //!   "units": { "xyz": "...", "spectrum": "..." },
 //!   "chart": {
@@ -17,7 +17,7 @@
 //!     "patch_count": 400,
 //!     "sheet_count": 2,
 //!     "steps_per_pass": 22,
-//!     "keywords": { "SINGLE_DIM_STEPS": "11" }
+//!     "keywords": [{ "name": "SINGLE_DIM_STEPS", "value": "11" }]
 //!   },
 //!   "spectral": { "band_count": 16, "wavelengths_nm": [400.0, 420.0, "..."] },
 //!   "patches": [
@@ -34,11 +34,18 @@
 //!
 //! - `schema` and `schema_version` identify the document; the version
 //!   changes when a field is removed or changes meaning.
-//! - `created` is local time without a zone, as the `.ti3`'s `CREATED` is.
-//! - `chart.keywords` holds the chart's keywords a `.ti3` carries over
-//!   (`SINGLE_DIM_STEPS`, ink limits, ...), values as text; absent keywords
-//!   are left out. `patch_count` is the chart's, `patches` holds those that
-//!   were read.
+//! - `created` is the local time of the machine with its offset from UTC
+//!   (ISO 8601; `+00:00` where the time zone cannot be found). The `.ti3`'s
+//!   `CREATED` is the same wall-clock time, without the offset.
+//! - `chart.keywords` lists the chart's keywords a `.ti3` carries over
+//!   (`SINGLE_DIM_STEPS`, ink limits, ...), as `{ "name", "value" }` objects
+//!   in the order the `.ti3` writes them, values as text; absent keywords are
+//!   left out. A list, not an object, so that the order is kept and a name
+//!   could appear twice; the `.ti3`, as `chartread`, carries the first value
+//!   of a keyword the chart repeats, and so does this list.
+//! - `chart.patch_count` counts the chart's patches without the padding
+//!   patches (`SAMPLE_ID` 0), which are not written: it is the length of
+//!   `patches`, as the result is written only when every sheet is read.
 //! - `spectral.wavelengths_nm` is the wavelength of each element of every
 //!   patch's `spectrum`, which is reflectance in percent, in the calibration
 //!   standard named by `calibration_standard`.
@@ -49,8 +56,6 @@
 //!   field order.
 //! - Patches are in the chart's order, padding patches left out. Numbers are
 //!   not rounded.
-
-use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
@@ -98,7 +103,13 @@ struct ChartInfo<'a> {
     patch_count: usize,
     sheet_count: usize,
     steps_per_pass: usize,
-    keywords: BTreeMap<&'a str, &'a str>,
+    keywords: Vec<KeywordInfo<'a>>,
+}
+
+#[derive(Serialize)]
+struct KeywordInfo<'a> {
+    name: &'a str,
+    value: &'a str,
 }
 
 #[derive(Serialize)]
@@ -172,13 +183,13 @@ pub fn render(
         chart: ChartInfo {
             color_rep: chart.color_rep(),
             device_fields: chart.device_fields(),
-            patch_count: chart.patches().len(),
+            patch_count: chart.patches().iter().filter(|patch| !patch.is_padding()).count(),
             sheet_count: chart.sheets().len(),
             steps_per_pass: chart.steps(),
             keywords: chart
                 .carried_keywords()
                 .iter()
-                .map(|k| (k.name.as_str(), k.value.as_str()))
+                .map(|k| KeywordInfo { name: &k.name, value: &k.value })
                 .collect(),
         },
         spectral: Spectral { band_count: BAND_COUNT, wavelengths_nm: band_wavelengths_nm() },

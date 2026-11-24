@@ -4,17 +4,21 @@
 //! cheaply:
 //!
 //! 1. The chart is read and its sheets derived; `--resume` takes the sheets
-//!    already in hand from `OUTPUT.partial`; `--sheet` chooses where to
-//!    start; the output path is tried; every sheet's grid is checked by the
-//!    driver. A failure here ends the command with the instrument untouched
-//!    ([`CliError::Input`]).
+//!    already in hand from `OUTPUT.partial` (without it, an existing
+//!    `OUTPUT.partial` is refused unless `--discard-partial` says to delete
+//!    it); `--sheet` chooses where to start; the output path is tried; every
+//!    sheet's grid is checked by the driver. A failure here ends the command
+//!    with the instrument untouched ([`CliError::Input`]).
 //! 2. The instrument is opened and a session started
 //!    ([`CliError::NoInstrument`]); the grids are checked again, now with
-//!    the instrument's scale constants.
+//!    the instrument's scale constants (a failure is [`CliError::Input`]
+//!    too, but the session has started).
 //! 3. The sheets are read (the sheet loop in `session`). However that ends, the session is
 //!    closed: the lamp off, a gripped sheet ejected, the LED idle.
 //! 4. The result is written: `OUTPUT` if every sheet is in hand, else the
-//!    complete sheets to `OUTPUT.partial`.
+//!    complete sheets to `OUTPUT.partial`. If `OUTPUT` cannot be written the
+//!    readings go to `OUTPUT.partial`, and if that cannot be written either,
+//!    to a new file in the rescue directory ([`ReadPlan::rescue_dir`]).
 
 mod prompts;
 mod session;
@@ -29,10 +33,10 @@ use crate::cgats::Document;
 use crate::chart::{Chart, ChartError};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
-use crate::commands::close_session as close;
+use crate::commands::{close_session, open_session, warn_on_close_error};
 use crate::connect::Connect;
 use crate::console::Console;
-use crate::error::{CliError, InputError, OutputFailure};
+use crate::error::{CliError, InputError, OutputFailure, SavedTo};
 use crate::files;
 use crate::output::{Measurement, OutputFormat, Provenance, Timestamp, partial};
 
@@ -59,6 +63,12 @@ pub struct ReadPlan {
     pub first_sheet: Option<usize>,
     /// Whether to take the sheets in `OUTPUT.partial`.
     pub resume: bool,
+    /// Whether to delete an existing `OUTPUT.partial` instead of refusing
+    /// to start.
+    pub discard_partial: bool,
+    /// Where the readings go when neither `OUTPUT` nor `OUTPUT.partial` can
+    /// be written: the current directory unless a test says otherwise.
+    pub rescue_dir: PathBuf,
     /// The driver's options.
     pub options: Options,
     /// Which instrument.
@@ -100,6 +110,8 @@ impl ReadPlan {
             standard,
             first_sheet: args.sheet.map(|sheet| sheet as usize),
             resume: args.resume,
+            discard_partial: args.discard_partial,
+            rescue_dir: PathBuf::from("."),
             options,
             selector: args.device.selector(),
         })
@@ -190,10 +202,38 @@ fn sheets_to_read(
 fn write_result(
     path: &Path,
     text: Result<String, crate::output::OutputError>,
-) -> Result<(), CliError> {
-    let output_error = |error: OutputFailure| CliError::Output { path: path.to_owned(), error };
-    let text = text.map_err(|error| output_error(error.into()))?;
-    files::write_atomically(path, text.as_bytes()).map_err(|error| output_error(error.into()))
+) -> Result<(), OutputFailure> {
+    files::write_atomically(path, text?.as_bytes())?;
+    Ok(())
+}
+
+/// The checks of the files before anything is opened: an existing partial
+/// file without `--resume`, and an output that cannot be written.
+fn check_files(plan: &ReadPlan) -> Result<(), InputError> {
+    let partial_path = plan.partial_path();
+    if !plan.resume && !plan.discard_partial && partial_path.exists() {
+        return Err(InputError::PartialExists { path: partial_path });
+    }
+    if files::is_other_than_file(&plan.output) {
+        return Err(InputError::OutputNotAFile { output: plan.output.clone() });
+    }
+    files::check_writable(&plan.output)
+        .map_err(|error| InputError::OutputNotWritable { output: plan.output.clone(), error })
+}
+
+/// Deletes the partial file `--discard-partial` names, if there is one.
+fn discard_partial<K: Console>(plan: &ReadPlan, console: &mut K) -> Result<(), InputError> {
+    let partial_path = plan.partial_path();
+    match std::fs::remove_file(&partial_path) {
+        Ok(()) => {
+            console.say(&format!("Deleted {} (--discard-partial).\n", partial_path.display()));
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            Err(InputError::PartialFile(files::FileError { path: partial_path, source: error }))
+        }
+    }
 }
 
 /// Reads the chart of `plan` on the instrument `connect` gives.
@@ -208,11 +248,15 @@ fn write_result(
 ///
 /// # Errors
 ///
-/// A [`CliError`]: [`CliError::Input`] before the instrument is touched;
-/// [`CliError::NoInstrument`] if it cannot be opened; [`CliError::GaveUp`]
-/// or [`CliError::Incomplete`] when the chart is not complete (the sheets
-/// read are in the partial file); [`CliError::Output`] if the result cannot
-/// be written.
+/// A [`CliError`]: [`CliError::Input`] before the instrument is touched
+/// (or, for a sheet too wide for the head, once the session has started);
+/// [`CliError::Interrupted`] if the program is interrupted before the
+/// session has started; [`CliError::NoInstrument`] if it cannot be opened;
+/// [`CliError::GaveUp`] or [`CliError::Incomplete`] when the chart is not
+/// complete (the sheets read are in the partial file);
+/// [`CliError::Internal`] if a sheet's readings do not fit the chart;
+/// [`CliError::Output`] if the result or the partial file cannot be
+/// written.
 pub fn read<C: Connect, K: Console>(
     plan: &ReadPlan,
     connect: &mut C,
@@ -225,8 +269,9 @@ pub fn read<C: Connect, K: Console>(
     let mut measurement = Measurement::new(&chart, plan.standard);
     if plan.resume {
         let text = files::read_text(&partial_path).map_err(InputError::PartialFile)?;
-        let resumed = partial::resume(&chart, &text, plan.standard)
-            .map_err(|error| InputError::Partial { path: partial_path.clone(), error })?;
+        let resumed = partial::resume(&chart, &text, plan.standard).map_err(|error| {
+            InputError::Partial { path: partial_path.clone(), error: Box::new(error) }
+        })?;
         console.say(&format!(
             "Resuming: {} of {} sheets taken from {}\n",
             resumed.sheets_kept,
@@ -240,32 +285,36 @@ pub fn read<C: Connect, K: Console>(
         console.say(&format!("Every sheet is in {}: nothing to read.\n", partial_path.display()));
         return finish(plan, &chart, &measurement, 0, LoopEnd::Done, console, &now);
     }
-    files::check_writable(&plan.output)
-        .map_err(|error| InputError::OutputNotWritable { output: plan.output.clone(), error })?;
+    check_files(plan)?;
     check_grids(plan, &chart, &to_read, |grid| {
         dtp70::Chart::check(grid, &plan.options.tolerances)
     })?;
+    if plan.discard_partial {
+        discard_partial(plan, console)?;
+    }
 
-    connect.prepare(&chart);
-    let mut dtp70 = connect.start(&plan.selector, plan.options).map_err(CliError::NoInstrument)?;
+    let sheets: Vec<usize> =
+        to_read.iter().enumerate().filter(|&(_, &wanted)| wanted).map(|(sheet, _)| sheet).collect();
+    connect.prepare(&chart, &sheets);
+    let mut session = open_session(connect, console, &plan.selector, plan.options)?;
     // Now the scale constants are known, check 10 (the head's X range) runs too.
-    let grids = match check_grids(plan, &chart, &to_read, |grid| dtp70.check_chart(grid)) {
+    let grids = match check_grids(plan, &chart, &to_read, |grid| session.dtp70.check_chart(grid)) {
         Ok(grids) => grids,
         Err(error) => {
-            close(console, dtp70);
+            warn_on_close_error(console, close_session(session));
             return Err(error.into());
         }
     };
 
     let (end, sheets_read) = {
         let mut reading = Reading::new(&chart, &grids, &mut measurement, plan.standard, console);
-        let end = reading.read_sheets(&mut dtp70);
+        let end = reading.read_sheets(&mut session.dtp70);
         (end, reading.sheets_read)
     };
     if matches!(end, LoopEnd::Done) && sheets_read > 0 {
         console.say("\nPlease remove the last sheet from the instrument\n");
     }
-    close(console, dtp70);
+    warn_on_close_error(console, close_session(session));
     finish(plan, &chart, &measurement, sheets_read, end, console, &now)
 }
 
@@ -292,6 +341,45 @@ fn check_grids(
         .collect()
 }
 
+/// Readings that could be kept neither in `OUTPUT.partial` nor elsewhere,
+/// or only elsewhere.
+struct NotInPartialFile {
+    /// The partial file.
+    path: PathBuf,
+    /// Why it could not be written.
+    error: OutputFailure,
+    /// The file in the rescue directory that holds the readings instead.
+    rescued: Option<PathBuf>,
+}
+
+/// Keeps readings that could not go to their file: the complete sheets to
+/// `OUTPUT.partial`, or, if that fails, to a new file in the rescue
+/// directory. Returns the partial file written.
+fn save_readings(
+    plan: &ReadPlan,
+    chart: &Chart,
+    measurement: &Measurement,
+    provenance: &Provenance,
+) -> Result<PathBuf, NotInPartialFile> {
+    let path = plan.partial_path();
+    let text = match partial::render(chart, measurement, provenance) {
+        Ok(text) => text,
+        Err(error) => return Err(NotInPartialFile { path, error: error.into(), rescued: None }),
+    };
+    let error = match files::write_atomically(&path, text.as_bytes()) {
+        Ok(()) => return Ok(path),
+        Err(error) => error,
+    };
+    let stem = plan.output.file_name().map_or_else(
+        || "dtp70.rescued".to_owned(),
+        |name| format!("{}.rescued", name.to_string_lossy()),
+    );
+    let rescued = files::write_new(&plan.rescue_dir, &stem, "ti3", text.as_bytes())
+        .inspect_err(|rescue_error| log::warn!("{rescue_error}"))
+        .ok();
+    Err(NotInPartialFile { path, error: error.into(), rescued })
+}
+
 /// Writes the result: `OUTPUT` if every sheet is in hand, else the complete
 /// sheets to the partial file, and says how the read ended.
 ///
@@ -310,7 +398,22 @@ fn finish<K: Console>(
         .filter(|&sheet| !measurement.is_sheet_complete(chart, sheet))
         .collect();
     if missing.is_empty() {
-        write_result(&plan.output, plan.format.render(chart, measurement, &provenance))?;
+        let rendered = plan.format.render(chart, measurement, &provenance);
+        if let Err(error) = write_result(&plan.output, rendered) {
+            // The chart is in hand: keep it where `--resume` finds it.
+            let saved = match save_readings(plan, chart, measurement, &provenance) {
+                Ok(path) => Some(SavedTo::Partial(path)),
+                Err(unsaved) => {
+                    log::warn!(
+                        "{} could not be written: {}",
+                        unsaved.path.display(),
+                        unsaved.error
+                    );
+                    unsaved.rescued.map(SavedTo::Elsewhere)
+                }
+            };
+            return Err(CliError::Output { path: plan.output.clone(), error, saved });
+        }
         // A stale partial file is of no use now; it may not exist.
         let _ = std::fs::remove_file(plan.partial_path());
         console.say(&format!(
@@ -329,15 +432,19 @@ fn finish<K: Console>(
         plan.output.display()
     ));
     if sheets_read > 0 {
-        let partial_path = plan.partial_path();
-        write_result(&partial_path, partial::render(chart, measurement, &provenance))?;
-        console.say(&format!(
-            "The sheets read are kept in {}: run again with --resume to read the others.\n",
-            partial_path.display()
-        ));
+        match save_readings(plan, chart, measurement, &provenance) {
+            Ok(path) => console.say(&format!(
+                "The sheets read are kept in {}: run again with --resume to read the others.\n",
+                path.display()
+            )),
+            Err(NotInPartialFile { path, error, rescued }) => {
+                return Err(CliError::Output {
+                    path,
+                    error,
+                    saved: rescued.map(SavedTo::Elsewhere),
+                });
+            }
+        }
     }
-    Err(match end {
-        LoopEnd::GaveUp(cause) => CliError::GaveUp { cause },
-        LoopEnd::Done => CliError::Incomplete,
-    })
+    Err(end.into_error())
 }

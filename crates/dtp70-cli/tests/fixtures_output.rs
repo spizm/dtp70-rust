@@ -113,7 +113,7 @@ fn json_holds_the_same_data() {
     let json: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(json["schema"], "dtp70-measurement");
     assert_eq!(json["schema_version"], 1);
-    assert_eq!(json["created"], "2026-11-20T18:42:08");
+    assert_eq!(json["created"], "2026-11-20T18:42:08+00:00");
     assert_eq!(json["calibration_standard"], "XRDI");
     assert_eq!(json["instrument"], "X-Rite DTP70");
     assert_eq!(json["chart"]["color_rep"], "iRGB");
@@ -147,6 +147,47 @@ fn json_holds_the_same_data() {
         let name = format!("SPEC_{}", 400 + 20 * index);
         let expected = file_value(&name);
         assert!((value.as_f64().unwrap() - expected).abs() < 1e-9, "{name}");
+    }
+}
+
+/// The keywords a `.ti3` carries, in its order, as a list of name and value.
+#[test]
+fn json_lists_the_carried_keywords_in_the_ti3s_order() {
+    for fixture in &FIXTURES {
+        let chart = Chart::parse(&fixture.ti2()).unwrap();
+        let measurement = reference_measurement(&chart, &fixture.ti3());
+        let text = OutputFormat::Json
+            .render(&chart, &measurement, &chartread_provenance(fixture))
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let listed: Vec<(String, String)> = json["chart"]["keywords"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| {
+                (k["name"].as_str().unwrap().to_owned(), k["value"].as_str().unwrap().to_owned())
+            })
+            .collect();
+        let carried: Vec<(String, String)> =
+            chart.carried_keywords().iter().map(|k| (k.name.clone(), k.value.clone())).collect();
+        assert_eq!(listed, carried, "{}", fixture.name);
+        // In the order of the .ti3.
+        let document = Document::parse(&fixture.ti3()).unwrap();
+        let in_ti3: Vec<&str> = document
+            .first_table()
+            .unwrap()
+            .keywords()
+            .iter()
+            .map(|k| k.name.as_str())
+            .filter(|name| listed.iter().any(|(listed, _)| listed == name))
+            .collect();
+        let names: Vec<&str> = listed.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, in_ti3, "{}", fixture.name);
+        // The patch count is that of the patches written.
+        assert_eq!(
+            json["chart"]["patch_count"].as_u64().unwrap(),
+            u64::try_from(json["patches"].as_array().unwrap().len()).unwrap()
+        );
     }
 }
 

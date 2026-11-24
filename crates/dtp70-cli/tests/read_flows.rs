@@ -75,6 +75,10 @@ fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
 }
 
 /// The truth of a sheet printed by [`printed_sheet`]: grey of the chart's expected lightness.
+///
+/// It takes the patches' order from the crate's own `sheet_patch_indexes`, as the simulated
+/// pages do, so it checks the flows, not the reading order: `tests/reading_order.rs` checks
+/// that against a truth derived from the locations alone.
 fn printed_truth(chart: &Chart) -> impl Fn(usize, usize) -> [f64; 16] + '_ {
     move |sheet, cell| {
         let patch = chart.sheet_patch_indexes(sheet)[cell];
@@ -157,7 +161,7 @@ fn the_format_is_chosen_by_option_or_extension() {
     let json: serde_json::Value = serde_json::from_str(&work.read("calsheet.json")).unwrap();
     assert_eq!(json["schema"], "dtp70-measurement");
     assert_eq!(json["calibration_standard"], "XRDI");
-    assert_eq!(json["created"], "2026-11-24T12:00:00");
+    assert_eq!(json["created"], "2026-11-24T12:00:00+00:00");
     assert_eq!(json["chart"]["patch_count"], 84);
     let patches = json["patches"].as_array().unwrap();
     assert_eq!(patches.len(), 84);
@@ -618,7 +622,7 @@ fn a_button_hold_at_the_prompt_goes_to_the_error_prompt() {
 }
 
 #[test]
-fn without_a_keyboard_a_question_gives_up() {
+fn with_the_input_ended_a_question_gives_up() {
     let work = Work::new();
     let chart_path = work.write("calsheet.ti2", &calsheet_text());
     let output = work.arg("calsheet.ti3");
@@ -633,7 +637,7 @@ fn without_a_keyboard_a_question_gives_up() {
     let run = run_command(
         &["read", &chart_path, &output],
         SimConnect::with_instrument(sim),
-        ScriptedConsole::without_keyboard(),
+        ScriptedConsole::new(),
     );
     assert_eq!(run.error().status(), ExitStatus::InstrumentError);
     assert!(run.said().contains("any other key to retry:\n"), "{}", run.said());
@@ -653,7 +657,7 @@ fn the_instruments_button_starts_a_sheet() {
     let run = run_command(
         &["read", &chart_path, &output],
         SimConnect::with_instrument(sim),
-        ScriptedConsole::without_keyboard(),
+        ScriptedConsole::new(),
     );
     run.result.as_ref().unwrap();
     assert!(work.exists("calsheet.ti3"));
@@ -841,4 +845,65 @@ fn a_written_result_replaces_an_earlier_one_atomically() {
     assert_eq!(run.error().status(), ExitStatus::UserAbort);
     assert_eq!(work2.read("out.ti3"), "an earlier result");
     assert!(run.connect.instrument().gripped_sheet().is_none());
+}
+
+/// `--simulate`'s connection prints only the pages a run reads, in order, so a
+/// later sheet and a resume can be demonstrated.
+#[test]
+fn the_printing_simulation_feeds_the_sheets_a_run_reads() {
+    let work = Work::new();
+    let text = chart_text(&[5, 5, 2], 6, 70);
+    let chart_path = work.write("chart.ti2", &text);
+    let chart = Chart::parse(&text).unwrap();
+    let output = work.arg("chart.ti3");
+
+    // --sheet 2: sheets 2 and 3 are read from pages 2 and 3, with no wrong-sheet report.
+    let run = run_command(
+        &["read", "--sheet", "2", &chart_path, &output],
+        SimConnect::printing_the_chart(),
+        ScriptedConsole::new().start(Key::Enter).start(Key::Enter),
+    );
+    assert_eq!(run.error().status(), ExitStatus::Incomplete, "{}", run.said());
+    let said = run.said();
+    assert!(!said.contains("looks like page") && !said.contains("reads like sheet"), "{said}");
+    assert_matches_truth(&chart, &work.read("chart.ti3.partial"), &[1, 2], printed_truth(&chart));
+
+    // --resume: sheet 1 is read from page 1 and the chart is complete.
+    let run = run_command(
+        &["read", "--resume", &chart_path, &output],
+        SimConnect::printing_the_chart(),
+        ScriptedConsole::new().start(Key::Enter),
+    );
+    run.result.as_ref().unwrap();
+    assert!(!run.said().contains("looks like page"), "{}", run.said());
+    assert_matches_truth(&chart, &work.read("chart.ti3"), &[0, 1, 2], printed_truth(&chart));
+    assert_eq!(run.commands().iter().filter(|c| c.starts_with("GP")).count(), 1);
+}
+
+#[test]
+fn an_interrupt_outside_the_dialogue_ends_the_read_with_status_7() {
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    // Before the instrument is opened: nothing is sent.
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::new(),
+        ScriptedConsole::new().interrupt_after(0),
+    );
+    assert!(matches!(run.error(), CliError::Interrupted { instrument_opened: false }));
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert!(run.commands().is_empty());
+    // While the session starts: it is closed again and no sheet is asked for.
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::new(),
+        ScriptedConsole::new().interrupt_after(1),
+    );
+    assert!(matches!(run.error(), CliError::Interrupted { instrument_opened: true }));
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert_eq!(run.connect.starts(), 1);
+    assert!(run.said().is_empty(), "{}", run.said());
+    assert!(!run.commands().iter().any(|c| c.starts_with("GP")));
+    assert!(!work.exists("calsheet.ti3") && !work.exists("calsheet.ti3.partial"));
 }

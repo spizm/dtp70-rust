@@ -7,6 +7,7 @@
 //! and the one function `main` calls.
 
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 use crate::cli::{Cli, Command};
 use crate::commands;
@@ -16,7 +17,8 @@ use crate::error::{CliError, ExitStatus};
 use crate::logger;
 use crate::output::Timestamp;
 use crate::read::{self, ReadPlan, STANDARD_VARIABLE};
-use crate::terminal::{TerminalConsole, install_interrupt_handler};
+use crate::signals;
+use crate::terminal::{TerminalConsole, install_panic_hook};
 
 /// What a run is given besides the command line.
 #[derive(Debug)]
@@ -29,12 +31,22 @@ pub struct App<C: Connect, K: Console> {
     pub standard_variable: Option<String>,
     /// The time written to a result's `CREATED`.
     pub now: fn() -> Timestamp,
+    /// Where a read keeps its readings when neither its result nor its
+    /// partial file can be written: the current directory.
+    pub rescue_dir: PathBuf,
 }
 
 impl<C: Connect, K: Console> App<C, K> {
-    /// An app with the real clock and no `ARGYLL_XCALSTD`.
+    /// An app with the real clock, no `ARGYLL_XCALSTD`, and the current
+    /// directory for rescued readings.
     pub fn new(connect: C, console: K) -> Self {
-        Self { connect, console, standard_variable: None, now: Timestamp::now }
+        Self {
+            connect,
+            console,
+            standard_variable: None,
+            now: Timestamp::now,
+            rescue_dir: PathBuf::from("."),
+        }
     }
 }
 
@@ -47,7 +59,8 @@ impl<C: Connect, K: Console> App<C, K> {
 pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(), CliError> {
     match &cli.command {
         Command::Read(args) => {
-            let plan = ReadPlan::new(args, app.standard_variable.as_deref())?;
+            let mut plan = ReadPlan::new(args, app.standard_variable.as_deref())?;
+            plan.rescue_dir.clone_from(&app.rescue_dir);
             read::read(&plan, &mut app.connect, &mut app.console, app.now)
         }
         Command::Info(args) => commands::info(args, &mut app.connect, &mut app.console),
@@ -63,12 +76,15 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
 #[must_use]
 pub fn execute(cli: &Cli) -> ExitStatus {
     logger::init(cli.verbose, cli.quiet);
+    install_panic_hook();
     // A command that opens the instrument must release it on Ctrl-C; `list`
     // opens nothing and may be stopped at once.
     if !matches!(cli.command, Command::List(_))
-        && let Err(error) = install_interrupt_handler()
+        && let Err(error) = signals::install()
     {
-        log::warn!("Ctrl-C will end the program at once, with the instrument as it is: {error}");
+        log::warn!(
+            "Ctrl-C and Ctrl-Z may stop the program at once, with the instrument as it is: {error}"
+        );
     }
     #[cfg(feature = "simulate")]
     if cli.simulate() {

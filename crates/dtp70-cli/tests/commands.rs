@@ -147,7 +147,10 @@ fn eject_clears_a_gripped_sheet_and_sends_what_its_help_says() {
         run_command(&["eject"], SimConnect::with_instrument(sim.clone()), ScriptedConsole::new());
     run.result.as_ref().unwrap();
     assert!(sim.gripped_sheet().is_none(), "the sheet was ejected");
-    assert_eq!(run.said(), "The instrument is initialised; a sheet it held has been ejected.\n");
+    assert_eq!(
+        run.said(),
+        "The eject was sent and the session closed: a sheet the instrument held, if any, has been ejected.\n"
+    );
     assert!(sim.violations().is_empty() && sim.breaches_of_guards().is_empty());
 
     // The help names exactly the commands that were sent, in order.
@@ -203,4 +206,46 @@ fn a_failed_session_start_is_the_no_instrument_status() {
     assert!(matches!(run.error(), CliError::NoInstrument(_)));
     assert_eq!(run.error().status(), ExitStatus::NoInstrument);
     assert!(run.error().to_string().contains("Not a DTP70"), "{}", run.error());
+}
+
+#[test]
+fn an_interrupt_before_the_instrument_is_opened_sends_nothing() {
+    for command in ["info", "eject"] {
+        let run =
+            run_command(&[command], SimConnect::new(), ScriptedConsole::new().interrupt_after(0));
+        assert!(
+            matches!(run.error(), CliError::Interrupted { instrument_opened: false }),
+            "{command}: {:?}",
+            run.error()
+        );
+        assert_eq!(run.error().status(), ExitStatus::UserAbort);
+        assert!(!run.error().is_reported(), "main says why it stopped");
+        assert_eq!(run.connect.starts(), 0);
+        assert!(run.commands().is_empty());
+        assert!(run.said().is_empty());
+    }
+}
+
+#[test]
+fn an_interrupt_while_the_session_starts_closes_it_and_ends_with_status_7() {
+    // Interrupted while the session starts (the second check), and after it is closed (the third).
+    for (command, checks) in [("info", 1), ("info", 2), ("eject", 1), ("eject", 2)] {
+        let sim = SimulatedInstrument::builder().gripped(Sheet::letter()).build();
+        let run = run_command(
+            &[command],
+            SimConnect::with_instrument(sim.clone()),
+            ScriptedConsole::new().interrupt_after(checks),
+        );
+        assert!(
+            matches!(run.error(), CliError::Interrupted { instrument_opened: true }),
+            "{command} {checks}: {:?}",
+            run.error()
+        );
+        assert_eq!(run.error().status(), ExitStatus::UserAbort);
+        assert!(run.error().to_string().contains("closed before stopping"), "{}", run.error());
+        assert_eq!(run.connect.starts(), 1);
+        assert!(run.said().is_empty(), "{command}: nothing is reported: {}", run.said());
+        assert!(sim.gripped_sheet().is_none(), "the start-up eject ran");
+        assert_eq!(run.commands().last().map(String::as_str), Some("IS 0"));
+    }
 }

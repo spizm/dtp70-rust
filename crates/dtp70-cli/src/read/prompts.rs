@@ -126,3 +126,34 @@ pub(super) fn ask_about_sheet(
         Verdict::Keep
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use dtp70::AlignmentError;
+
+    use super::*;
+    use crate::console::{Key, ScriptedConsole};
+
+    fn answer_after_error(key: Key) -> Choice {
+        let mut console = ScriptedConsole::new().answer(key);
+        ask_after_error(&mut console, &Error::Alignment(AlignmentError::NoEdge), true)
+    }
+
+    /// The keys a console gives at the error prompt. Keys a terminal ignores
+    /// (arrows, control chords) never reach it: see `terminal::key_of`.
+    #[test]
+    fn the_error_prompt_retries_on_any_other_key_and_gives_up_on_the_abort_keys() {
+        for key in [Key::Enter, Key::Space, Key::Char('x'), Key::Char('R'), Key::Char('1')] {
+            assert_eq!(answer_after_error(key), Choice::Retry, "{key:?}");
+        }
+        assert_eq!(answer_after_error(Key::Char('s')), Choice::Skip);
+        assert_eq!(answer_after_error(Key::Char('S')), Choice::Skip);
+        for key in [Key::Escape, Key::Char('q'), Key::Interrupt, Key::EndOfInput] {
+            assert_eq!(answer_after_error(key), Choice::GiveUp, "{key:?}");
+        }
+        // Without a skip, `s` is any other key.
+        let mut console = ScriptedConsole::new().answer(Key::Char('s'));
+        let error = Error::Alignment(AlignmentError::NoEdge);
+        assert_eq!(ask_after_error(&mut console, &error, false), Choice::Retry);
+    }
+}

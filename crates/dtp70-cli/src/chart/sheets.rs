@@ -34,11 +34,11 @@ pub struct SheetGrid {
     pub step_increment_y_mm: f64,
 }
 
+#[cfg(test)]
 impl SheetGrid {
     /// The pass and step of the `index`th patch of the sheet. `None` if the
-    /// grid has no steps.
-    #[must_use]
-    pub fn cell_of(&self, index: usize) -> Option<GridCell> {
+    /// grid has no steps. For tests of the cell order.
+    pub(crate) fn cell_of(&self, index: usize) -> Option<GridCell> {
         (self.steps > 0).then(|| GridCell { pass: index / self.steps, step: index % self.steps })
     }
 }
@@ -65,13 +65,14 @@ impl From<SheetGrid> for ChartGrid {
     }
 }
 
-/// A cell of a sheet's grid.
+/// A cell of a sheet's grid, for tests of the cell order.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GridCell {
+pub(crate) struct GridCell {
     /// The pass (column), counted from 0.
-    pub pass: usize,
+    pub(crate) pass: usize,
     /// The step (row), counted from 0.
-    pub step: usize,
+    pub(crate) step: usize,
 }
 
 /// One sheet (one page) of a chart.

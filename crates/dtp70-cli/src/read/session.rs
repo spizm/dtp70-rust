@@ -15,7 +15,8 @@ use super::prompts::{
 use crate::chart::Chart;
 use crate::colorimetry::CalibrationStandard;
 use crate::console::{Console, ConsoleOperator};
-use crate::output::{Measurement, PatchReading};
+use crate::error::CliError;
+use crate::output::{Measurement, PatchReading, RecordError};
 
 /// How the sheet loop ended.
 #[derive(Debug)]
@@ -25,6 +26,28 @@ pub(super) enum LoopEnd {
     /// The operator gave up, or the session died. The error the operator gave
     /// up after, if any.
     GaveUp(Option<Error>),
+    /// A sheet's readings did not fit the chart: a fault of the program.
+    Internal {
+        /// The 0-based sheet.
+        sheet: usize,
+        /// Why they did not fit.
+        error: RecordError,
+    },
+}
+
+impl LoopEnd {
+    /// The error a read that ended so, with the chart not complete, ends
+    /// with.
+    pub(super) fn into_error(self) -> CliError {
+        match self {
+            Self::Done => CliError::Incomplete,
+            Self::GaveUp(cause) => CliError::GaveUp { cause },
+            Self::Internal { sheet, error } => CliError::Internal(format!(
+                "the readings of sheet {} cannot be kept: {error}",
+                sheet + 1
+            )),
+        }
+    }
 }
 
 /// How one sheet ended.
@@ -37,6 +60,8 @@ enum SheetEnd {
     Again,
     /// Stop.
     GaveUp(Option<Error>),
+    /// Stop: a fault of the program.
+    Internal(RecordError),
 }
 
 /// What the sheet loop works on.
@@ -81,6 +106,7 @@ impl<'a, K: Console> Reading<'a, K> {
                     SheetEnd::Again => {}
                     SheetEnd::Kept | SheetEnd::Skipped => break,
                     SheetEnd::GaveUp(cause) => return LoopEnd::GaveUp(cause),
+                    SheetEnd::Internal(error) => return LoopEnd::Internal { sheet, error },
                 }
             }
         }
@@ -166,9 +192,12 @@ impl<'a, K: Console> Reading<'a, K> {
             },
             Verdict::Keep => {
                 if let Err(error) = self.measurement.record_sheet(self.chart, sheet, readings) {
-                    // Not reachable for a driver that returns the chart's patches.
-                    log::error!("sheet {} cannot be kept: {error}", sheet + 1);
-                    return SheetEnd::GaveUp(None);
+                    // Not reachable for a driver that returns the chart's patches. The
+                    // sheet is still released.
+                    if let Err(release_error) = held.release() {
+                        report_error(self.console, &release_error);
+                    }
+                    return SheetEnd::Internal(error);
                 }
                 self.sheets_read += 1;
                 match held.release() {

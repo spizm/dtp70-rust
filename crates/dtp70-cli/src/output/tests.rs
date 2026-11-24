@@ -116,7 +116,9 @@ fn json_and_csv_of_a_small_chart() {
     assert_eq!(json["patches"].as_array().unwrap().len(), 3);
     assert_eq!(json["patches"][1]["device"]["RGB_R"], 50.0);
     assert_eq!(json["chart"]["sheet_count"], 2);
-    assert!(json["chart"]["keywords"].as_object().unwrap().is_empty());
+    assert_eq!(json["chart"]["patch_count"], 3, "the padding patch is not counted");
+    assert_eq!(json["chart"]["keywords"], serde_json::json!([]));
+    assert_eq!(json["created"], "2026-11-20T18:56:29+00:00");
     assert!((json["patches"][0]["xyz"]["y"].as_f64().unwrap() - 10.0).abs() < 1e-9);
 
     let csv = csv_text::render(&chart, &measurement).unwrap();
@@ -180,4 +182,117 @@ fn resume_of_a_chart_with_a_padding_patch() {
     // Both sheets are complete although the padding patch is not in the file.
     assert_eq!((resumed.sheets_kept, resumed.sheets_total), (2, 2));
     assert!(resumed.measurement.is_complete(&chart));
+}
+
+/// The partial file of [`CHART`] with both sheets, without its fingerprint
+/// line, as `dtp70read` writes it.
+fn partial_without_fingerprint(chart: &Chart) -> String {
+    let text = partial::render(chart, &full(chart), &provenance()).unwrap();
+    let kept: Vec<&str> =
+        text.lines().filter(|line| !line.starts_with(partial::FINGERPRINT_KEYWORD)).collect();
+    assert_eq!(kept.len() + 1, text.lines().count(), "one fingerprint line");
+    kept.join("\n") + "\n"
+}
+
+#[test]
+fn the_fingerprint_follows_the_patch_table_and_the_layout() {
+    let chart = Chart::parse(CHART).unwrap();
+    let print = partial::fingerprint(&chart);
+    assert!(print.starts_with("v1:") && print.len() == 19, "{print}");
+    // Stable: a change of the recipe is a visible, reviewed act.
+    assert_eq!(print, "v1:ec40c44c43f9eb51");
+    let changed = |from: &str, to: &str| {
+        let text = CHART.replace(from, to);
+        assert_ne!(text, CHART, "{from}");
+        partial::fingerprint(&Chart::parse(&text).unwrap())
+    };
+    for (from, to) in [
+        ("1 \"A1\" 0", "1 \"A1\" 1"),                     // a device value
+        ("2 \"A2\"", "5 \"A2\""),                         // an id
+        ("\"B1\" 100\n0 \"B2\"", "\"B2\" 100\n0 \"B1\""), // locations swapped
+        ("SAMPLE_LOC RGB_R", "SAMPLE_LOC RGB_G"),         // a device field
+        ("COLOR_REP \"RGB\"", "COLOR_REP \"iRGB\""),
+        ("XY_ORIGIN \"0 0\"", "XY_ORIGIN \"0 1\""),
+        ("PASSES_IN_STRIPS2 \"1,1\"", "PASSES_IN_STRIPS2 \"2\""),
+    ] {
+        assert_ne!(changed(from, to), print, "{from} -> {to}");
+    }
+    // What a .ti3 does not write is not part of it.
+    assert_eq!(changed("CTI2\n", "CTI2\nDESCRIPTOR \"another\"\n"), print);
+}
+
+#[test]
+fn the_partial_file_carries_the_fingerprint() {
+    let chart = Chart::parse(CHART).unwrap();
+    let text = partial::render(&chart, &full(&chart), &provenance()).unwrap();
+    let document = Document::parse(&text).unwrap();
+    let table = document.first_table().unwrap();
+    assert_eq!(table.keywords().last().unwrap().name, partial::FINGERPRINT_KEYWORD);
+    assert_eq!(
+        table.keyword(partial::FINGERPRINT_KEYWORD),
+        Some(partial::fingerprint(&chart).as_str())
+    );
+    // The result file does not.
+    let result = ti3::render(&chart, &full(&chart), &provenance()).unwrap();
+    assert!(!result.contains(partial::FINGERPRINT_KEYWORD));
+}
+
+#[test]
+fn a_partial_file_of_another_chart_is_refused() {
+    let chart = Chart::parse(CHART).unwrap();
+    let text = partial::render(&chart, &full(&chart), &provenance()).unwrap();
+    let edited = Chart::parse(&CHART.replace("2 \"A2\" 50", "2 \"A2\" 60")).unwrap();
+    let error = partial::resume(&edited, &text, CalibrationStandard::Xrdi).unwrap_err();
+    assert!(matches!(error, partial::PartialError::OtherChart { .. }), "{error:?}");
+    assert!(error.to_string().contains("--discard-partial"), "{error}");
+}
+
+#[test]
+fn a_partial_file_without_fingerprint_is_checked_patch_by_patch() {
+    let chart = Chart::parse(CHART).unwrap();
+    let text = partial_without_fingerprint(&chart);
+    let resumed = partial::resume(&chart, &text, CalibrationStandard::Xrdi).unwrap();
+    assert_eq!(resumed.sheets_kept, 2, "it fits the chart it was written for");
+
+    // A device value differs beyond the file's 6 digits.
+    let edited = Chart::parse(&CHART.replace("2 \"A2\" 50", "2 \"A2\" 50.001")).unwrap();
+    let error = partial::resume(&edited, &text, CalibrationStandard::Xrdi).unwrap_err();
+    assert_eq!(
+        error,
+        partial::PartialError::DeviceValue {
+            id: "2".into(),
+            location: "A2".into(),
+            field: "RGB_R".into(),
+            found: "50.00000".into(),
+            expected: "50.00100".into(),
+        }
+    );
+    // Within them, it is the same value.
+    let same = Chart::parse(&CHART.replace("2 \"A2\" 50", "2 \"A2\" 50.000001")).unwrap();
+    assert!(partial::resume(&same, &text, CalibrationStandard::Xrdi).is_ok());
+
+    // Another COLOR_REP.
+    let other = Chart::parse(&CHART.replace("COLOR_REP \"RGB\"", "COLOR_REP \"iRGB\"")).unwrap();
+    let error = partial::resume(&other, &text, CalibrationStandard::Xrdi).unwrap_err();
+    assert!(
+        matches!(&error, partial::PartialError::ColorRep { found, expected } if found == "RGB_XYZ" && expected == "iRGB_XYZ"),
+        "{error:?}"
+    );
+
+    // Other device fields.
+    let other = Chart::parse(&CHART.replace("SAMPLE_LOC RGB_R", "SAMPLE_LOC RGB_G")).unwrap();
+    let error = partial::resume(&other, &text, CalibrationStandard::Xrdi).unwrap_err();
+    assert_eq!(
+        error,
+        partial::PartialError::DeviceFields {
+            found: vec!["RGB_R".into()],
+            expected: vec!["RGB_G".into()]
+        }
+    );
+    assert!(error.to_string().contains("[RGB_R]"), "{error}");
+
+    // A patch the chart does not have at that location.
+    let other = Chart::parse(&CHART.replace("2 \"A2\"", "7 \"A2\"")).unwrap();
+    let error = partial::resume(&other, &text, CalibrationStandard::Xrdi).unwrap_err();
+    assert!(matches!(error, partial::PartialError::UnknownPatch { .. }), "{error:?}");
 }
