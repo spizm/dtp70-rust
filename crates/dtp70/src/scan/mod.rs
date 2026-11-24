@@ -342,7 +342,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
                 centre_y_mm: state.centre_y_mm,
                 length_mm: state.length_mm,
             };
-            let fit = fit_row_runup(mapping, line);
+            let fit = fit_row_runup(mapping, line)?;
             let shortened = match &fit {
                 Ok(fit) => fit.shortened,
                 Err(no_fit) => no_fit.shortened,
@@ -409,7 +409,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         label: &str,
     ) -> Result<ScannedRow, Error> {
         let (dx, dy) =
-            mapping.chart_offset_to_instrument(Millimetres(state.length_mm), Millimetres(0.0));
+            mapping.chart_offset_to_instrument(Millimetres(state.length_mm), Millimetres(0.0))?;
         let (start_x, start_y) = self.head_position()?;
         let start_y_mm = f64::from(start_y.get()) * self.scale.y_mm_per_tick();
         self.record_row(|row| row.scan_start_y = Some(Millimetres(start_y_mm)));

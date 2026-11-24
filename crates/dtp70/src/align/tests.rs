@@ -186,7 +186,8 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping.chart_offset_to_instrument(Millimetres(150.0), Millimetres(0.0));
+        let (dx, dy) =
+            mapping.chart_offset_to_instrument(Millimetres(150.0), Millimetres(0.0)).unwrap();
         assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
     }
 }
@@ -226,7 +227,7 @@ fn the_search_tries_further_probes() {
         .map(|command| (command.x.get(), command.y.get()))
         .collect();
     for (start, x) in starts.iter().zip([-75.0, -70.0, -80.0, -65.0]) {
-        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0));
+        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0)).unwrap();
         assert_eq!(*start, (expected.x.get(), expected.y.get()), "{x}");
     }
 }
@@ -597,7 +598,7 @@ fn long_reverse_feeds_are_split() {
     let (sim, mut instrument) = held_at(100, 1500, None);
     let nominal = ChartMapping::nominal(XTicks::new(32), scale());
     let target = ChartPoint::new(0.0, 100.0);
-    let ticks = nominal.chart_to_instrument(target);
+    let ticks = nominal.chart_to_instrument(target).unwrap();
     let before = sent(&sim).len();
     move_to_chart_point(&mut instrument, &nominal, target).unwrap();
     let dx = ticks.x.get() - 100;

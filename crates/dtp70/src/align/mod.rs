@@ -39,7 +39,7 @@ mod mapping;
 mod tests;
 
 pub(crate) use edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
-pub(crate) use mapping::{ChartMapping, InstrumentPoint};
+pub(crate) use mapping::{ChartMapping, InstrumentPoint, NotFiniteTicks};
 
 use log::{debug, info};
 
@@ -309,7 +309,7 @@ fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
 ) -> Result<(), Error> {
     let max_reverse = i64::from(instrument.mechanism().max_reverse_feed().get());
     let head = instrument.head_position()?;
-    let target = mapping.chart_to_instrument(point);
+    let target = mapping.chart_to_instrument(point)?;
     let mut dx = i64::from(target.x.get()) + i64::from(extra_x) - i64::from(head.x.get());
     let mut dy = i64::from(target.y.get()) - i64::from(head.y.get());
     while max_reverse > 0 && dy < -max_reverse {
@@ -413,8 +413,12 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
         return WindowPlan::NoEdge;
     }
 
-    let (dx, dy) =
+    let lengths =
         mapping.chart_length_to_ticks(Millimetres(dx_mm), Millimetres(end_y_mm - start_y_mm));
+    let Ok((dx, dy)) = lengths else {
+        debug!("dtp70: edge window maps to no finite ticks, not scanned");
+        return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+    };
     let Some((direction, steps)) = scan_direction(dx, dy) else {
         return WindowPlan::NoEdge;
     };
@@ -429,7 +433,10 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
     };
 
     let start = ChartPoint::new(start_x_mm, start_y_mm);
-    let start_ticks = mapping.chart_to_instrument(start);
+    let Ok(start_ticks) = mapping.chart_to_instrument(start) else {
+        debug!("dtp70: edge window start maps to no finite ticks, not scanned");
+        return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+    };
     let (start_x, start_y) = (start_ticks.x.get(), start_ticks.y.get());
     let steps_i32 = i32::from(steps);
     let (low_x, high_x, end_y) = if forward_offset_pair {
@@ -874,7 +881,7 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
         RowCheck::Y { length, .. } => (Millimetres(0.0), length),
         RowCheck::X { length, .. } => (-length, Millimetres(0.0)),
     };
-    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy);
+    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy)?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
     let (direction, steps) =
         scan_direction(dx_ticks, dy_ticks).unwrap_or((ScanDirection::Backward, 0));

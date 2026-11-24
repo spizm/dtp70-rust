@@ -342,22 +342,24 @@ fn the_run_up_fits_or_is_shortened() {
     // The Letter page, nominal: the run-up fits.
     let mapping = ChartMapping::nominal(XTicks::new(32), scale());
     let letter = RowLine { start_x_mm: -75.0, centre_y_mm: 165.0, length_mm: 150.0 };
-    let fit = fit_row_runup(&mapping, letter).unwrap();
+    let fit = fit_row_runup(&mapping, letter).unwrap().unwrap();
     let runup_mm = f64::from(RUNUP_TICKS) * scale().x_mm_per_tick();
     assert_eq!((fit.runin_mm, fit.runout_mm, fit.shortened), (runup_mm, runup_mm, false));
     // test_dtp70.c, 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let wide = RowLine { start_x_mm: -95.0, centre_y_mm: 165.0, length_mm: 190.0 };
-    let fit = fit_row_runup(&mapping, wide).unwrap();
+    let fit = fit_row_runup(&mapping, wide).unwrap().unwrap();
     assert!(fit.shortened && fit.runin_mm == runup_mm && fit.runout_mm < runup_mm);
-    let start = mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin_mm, 165.0));
-    let (dx, _) = mapping.chart_offset_to_instrument(
-        Millimetres(190.0 + fit.runin_mm + fit.runout_mm),
-        Millimetres(0.0),
-    );
+    let start = mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin_mm, 165.0)).unwrap();
+    let (dx, _) = mapping
+        .chart_offset_to_instrument(
+            Millimetres(190.0 + fit.runin_mm + fit.runout_mm),
+            Millimetres(0.0),
+        )
+        .unwrap();
     assert!(start.x.get() + dx.get() <= 939);
     // A row longer than the travel does not fit at all.
     let too_wide = RowLine { start_x_mm: -110.0, centre_y_mm: 165.0, length_mm: 240.0 };
-    let no_fit = fit_row_runup(&mapping, too_wide).unwrap_err();
+    let no_fit = fit_row_runup(&mapping, too_wide).unwrap().unwrap_err();
     assert!(no_fit.shortened);
 }
 

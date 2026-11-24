@@ -3,7 +3,7 @@
 
 use log::debug;
 
-use crate::align::{ChartMapping, RUNUP_TICKS};
+use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
 use crate::chart::{ChartPoint, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::mechanism::{MOVE_UNCERTAINTY_TICKS, X_MAX, X_MIN, x_outside_travel_after_move};
@@ -132,11 +132,16 @@ pub(crate) struct NoFit {
 /// run-up at the end that would cross a limit is shortened, one correction per round for
 /// at most [`RUNUP_FIT_ROUNDS`] rounds, then the fit is tested once more.
 ///
+/// Returns [`NoFit`] if a run-up became negative or the row still does not fit after the
+/// last correction.
+///
 /// # Errors
 ///
-/// [`NoFit`] if a run-up became negative or the row still does not fit after the last
-/// correction.
-pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunUp, NoFit> {
+/// [`NotFiniteTicks`] if the row maps to no finite head position.
+pub(crate) fn fit_row_runup(
+    mapping: &ChartMapping,
+    row: RowLine,
+) -> Result<Result<RunUp, NoFit>, NotFiniteTicks> {
     let x_mm_per_tick = mapping.scale().x_mm_per_tick();
     let runup_mm = f64::from(RUNUP_TICKS) * x_mm_per_tick;
     let (mut runin_mm, mut runout_mm) = (runup_mm, runup_mm);
@@ -147,11 +152,11 @@ pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunU
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
         let start = mapping
-            .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm));
+            .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm))?;
         let (row_dx, _) = mapping.chart_offset_to_instrument(
             Millimetres(row.length_mm + runin_mm + runout_mm),
             Millimetres(0.0),
-        );
+        )?;
         let start_x = start.x.get();
         let end_x = start_x.saturating_add(row_dx.get());
         if !x_outside_travel_after_move(XTicks::new(start_x))
@@ -170,11 +175,11 @@ pub(crate) fn fit_row_runup(mapping: &ChartMapping, row: RowLine) -> Result<RunU
         shortened = true;
         round += 1;
     };
-    if fits && runin_mm >= 0.0 && runout_mm >= 0.0 {
+    Ok(if fits && runin_mm >= 0.0 && runout_mm >= 0.0 {
         Ok(RunUp { runin_mm, runout_mm, shortened })
     } else {
         Err(NoFit { shortened, start_x: XTicks::new(start_x), end_x: XTicks::new(end_x) })
-    }
+    })
 }
 
 /// Where a row scan started and the travel it was asked for.

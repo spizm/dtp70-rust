@@ -497,6 +497,10 @@ pub enum AlignmentError {
     /// The chart's position could not be fitted.
     #[error("Alignment failed")]
     AlignmentFailed,
+    /// A chart position converted to ticks with the chart mapping is not a finite number
+    /// (the mapping found is not usable); nothing was sent for it.
+    #[error("Alignment failed (a chart position mapped to no finite head position)")]
+    PositionNotFinite,
     /// The head, or its readings, are not where a move put them.
     #[error("DTP70 head isn't where it was sent")]
     PositionMismatch,
