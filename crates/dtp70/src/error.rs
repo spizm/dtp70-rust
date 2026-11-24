@@ -12,7 +12,7 @@ use crate::protocol::command::{FormError, Mnemonic, ReplyError};
 use crate::protocol::frame::FramingLost;
 use crate::protocol::status::InstrumentStatus;
 use crate::transport::TransportError;
-use crate::units::{Band, Celsius, OutOfRange};
+use crate::units::{Band, Celsius, Millimetres, OutOfRange, XTicks, YTicks};
 
 /// Everything that can go wrong in the driver.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -235,6 +235,122 @@ pub enum ChartError {
         /// Which check failed, and why.
         reason: String,
     },
+    /// Check 1: a length of the grid is NaN or infinite.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: a grid argument is not a \
+         finite number (NaN or infinite)"
+    )]
+    NotFinite,
+    /// Check 2: the grid is rotated or staggered.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the grid is rotated or \
+         staggered (ay, px, aax and aay must be 0)"
+    )]
+    RotatedOrStaggered,
+    /// Check 3: passes or steps outside 1 to 300.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: passes and steps must be \
+         1..300 (the chart has {passes} passes of {steps} steps)"
+    )]
+    GridSize {
+        /// The passes (columns) given.
+        passes: usize,
+        /// The steps (rows) given.
+        steps: usize,
+    },
+    /// Check 4: the real patches are not 1 to passes x steps.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: npatch must be 1..passes \
+         * steps (it is {patch_count}, the grid has {cells} cells)"
+    )]
+    PatchCount {
+        /// The patch count given.
+        patch_count: usize,
+        /// Passes x steps.
+        cells: usize,
+    },
+    /// Check 5: the pass pitch (the patch width) is not 6 to 20 mm.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the pass pitch (patch \
+         width) must be 6..20 mm (it is {:.2} mm)",
+        .pitch.get()
+    )]
+    PassPitch {
+        /// The pitch given.
+        pitch: Millimetres,
+    },
+    /// Check 6: the step pitch (the patch height) is not 6 to 20 mm.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the step pitch (patch \
+         height) must be 6..20 mm (it is {:.2} mm)",
+        .pitch.get()
+    )]
+    StepPitch {
+        /// The pitch given.
+        pitch: Millimetres,
+    },
+    /// Check 7: the grid starts less than 30.5 mm from the leading edge.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the leader (grid top) \
+         must be at least 30.5 mm (the grid starts {:.1} mm from the leading edge)",
+        .top.get()
+    )]
+    LeaderTooShort {
+        /// The grid's top edge.
+        top: Millimetres,
+    },
+    /// Check 8: the grid bottom plus the 6.5 mm trailer is beyond 297 mm.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the grid bottom plus the \
+         6.5 mm trailer is more than 297 mm from the leading edge (longer than an A4 sheet); \
+         it is {:.1} mm",
+        .end.get()
+    )]
+    LongerThanA4 {
+        /// The grid bottom plus the trailer.
+        end: Millimetres,
+    },
+    /// Check 9: a bar's outer edge is more than 112.5 mm from the centre line.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: an alignment bar's outer \
+         edge is more than 112.5 mm from the sheet's centre line (wider than the widest sheet \
+         the DTP70 takes); the bars reach from {:.2} to {:.2} mm",
+        .left.get(),
+        .right.get()
+    )]
+    WiderThanSheet {
+        /// The left bar's outer edge.
+        left: Millimetres,
+        /// The right bar's outer edge.
+        right: Millimetres,
+    },
+    /// Check 10: at the nominal position the bars' outer edges lie outside the head's X
+    /// range.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the alignment bars lie \
+         outside the head's X range (-10 .. 940 ticks); at the nominal position they reach \
+         {left_ticks:.0} .. {right_ticks:.0} ticks"
+    )]
+    OutsideHeadTravel {
+        /// The left bar's outer edge, head X ticks, not rounded.
+        left_ticks: f64,
+        /// The right bar's outer edge, head X ticks, not rounded.
+        right_ticks: f64,
+    },
+    /// Check 11: the patch width leaves no window for the readings.
+    #[error(
+        "DTP70 chart geometry invalid or doesn't fit the instrument: the patch width leaves \
+         no window for readings with the HeadSlowdown and PatchExclusion tolerances (patch \
+         width - 3.4 mm aperture - both must be above 0); a {:.2} mm patch leaves {:.2} mm",
+        .patch_width.get(),
+        .window.get()
+    )]
+    NoPatchWindow {
+        /// The patch width.
+        patch_width: Millimetres,
+        /// What the aperture and the tolerances leave of it.
+        window: Millimetres,
+    },
 }
 
 /// A calibration constant is missing, or a calibration or one of its checks failed.
@@ -332,6 +448,90 @@ pub enum AlignmentError {
     /// `AF` failed or returned 0.
     #[error("DTP70 AF query failed (needed for the edge scans)")]
     NoAlignmentDivisor,
+    /// An edge scan's window, mapped to ticks before anything was sent, would take the
+    /// head outside its X travel (narrowed by the tick a move to the window may leave) or
+    /// past the chart's end. Nothing was sent.
+    #[error(
+        "A DTP70 move outside the safe range was refused (nothing sent): an edge scan over X \
+         {} .. {} and Y {} .. {} ticks would leave X {} .. {}{} - is the chart printed at 100% \
+         scale and placed where the chart file says?",
+        .low_x.get(), .high_x.get(), .start_y.get(), .end_y.get(), .min_x.get(), .max_x.get(),
+        ceiling_text(*.ceiling)
+    )]
+    EdgeWindowOutsideLimits {
+        /// The lowest head X the scan would reach, its run-up included.
+        low_x: XTicks,
+        /// The highest head X the scan would reach, its run-up included.
+        high_x: XTicks,
+        /// Where the scan would start along the feed.
+        start_y: YTicks,
+        /// Where the scan would end along the feed.
+        end_y: YTicks,
+        /// The lowest head X allowed.
+        min_x: XTicks,
+        /// The highest head X allowed.
+        max_x: XTicks,
+        /// The highest Y allowed, if a chart set one.
+        ceiling: Option<YTicks>,
+    },
+    /// The marks' top edges put the sheet at more than the 1 degree the driver accepts.
+    #[error(
+        "Alignment failed: the sheet is rotated {rotation_deg:.2} degrees, more than 1 - feed \
+         it again, straight"
+    )]
+    SkewTooLarge {
+        /// The rotation found, degrees.
+        rotation_deg: f64,
+    },
+    /// The left bar's outer edge read more than 2 mm apart in the two scan directions:
+    /// one scan took another crossing (a mark, dirt, the paper edge).
+    #[error(
+        "Alignment failed: the left bar's outer edge reads {:.2} mm apart in the two scan \
+         directions (at most 2 mm) - is anything printed or dirty beside the bar?",
+        .offset.get()
+    )]
+    ForwardOffsetImplausible {
+        /// The left to right edge less the right to left edge.
+        offset: Millimetres,
+    },
+    /// An edge checked before a row is further from where the chart puts it than half the
+    /// patch less the aperture. The mapping was not changed.
+    #[error(
+        "Maximum offset exceeded: the {axis} edge before a row is {:+.2} mm from where the \
+         chart puts it (at most {:.2} mm) - did the sheet slip?",
+        .offset.get(), .limit.get()
+    )]
+    RowOffsetExceeded {
+        /// Which check measured it.
+        axis: AlignmentAxis,
+        /// Where the edge should be less where it was found.
+        offset: Millimetres,
+        /// The largest offset accepted.
+        limit: Millimetres,
+    },
+}
+
+/// " or pass Y n" for a ceiling, for the edge window message.
+fn ceiling_text(ceiling: Option<YTicks>) -> String {
+    ceiling.map_or_else(String::new, |ceiling| format!(" or pass Y {}", ceiling.get()))
+}
+
+/// The axis an alignment check before a row measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AlignmentAxis {
+    /// Along the feed: a bar segment boundary, scanned top to bottom.
+    Y,
+    /// Across the feed: the left bar's outer edge, scanned right to left.
+    X,
+}
+
+impl std::fmt::Display for AlignmentAxis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Y => "row (Y)",
+            Self::X => "bar (X)",
+        })
+    }
 }
 
 /// A patch could not be measured. The sheet was ejected.

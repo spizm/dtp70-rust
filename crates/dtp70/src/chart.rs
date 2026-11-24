@@ -1,1 +1,834 @@
 //! Chart geometry and its checks.
+//!
+//! A caller describes the chart of a sheet as a [`ChartGrid`]: the arguments Argyll's
+//! `read_xy` takes, from the `XY_ORIGIN`, `XY_PASS_INCREMENT` and `XY_STEP_INCREMENT`
+//! keywords a `.ti2` made by `printtarg -i 70` carries. [`Chart`] is the geometry once it
+//! has passed the eleven checks; it can be made in no other way.
+//!
+//! All lengths are mm in the device frame: the sheet printed side up and fed top edge
+//! first; x from the sheet's centre line, positive to the right (a chart's left half is
+//! negative); y from the leading (top) edge, positive into the sheet. A pass is a column
+//! of patches along the feed, a step a row across it.
+//!
+//! The layout: a gapless grid of `cols` x `rows` patches, `pitch_x` wide and `pitch_y`
+//! high; an alignment bar one patch wide touching the grid on each side and spanning
+//! every row, black beside even rows (0, 2, ...) and plain paper beside odd rows; a
+//! leader of at least 30.5 mm above the grid and a trailer of at least 6.5 mm below it.
+//! The first (black) segment of each bar is the mark the alignment looks for.
+//!
+//! Pure: no I/O.
+
+use crate::error::ChartError;
+use crate::mechanism::{X_MAX, X_MIN};
+use crate::options::Tolerances;
+use crate::protocol::command::Location;
+use crate::units::{Millimetres, ScaleFactors, YTicks};
+
+/// Most rows (steps) of a chart.
+pub const MAX_ROWS: usize = 300;
+
+/// Most columns (passes) of a chart.
+pub const MAX_COLS: usize = 300;
+
+/// Smallest patch pitch on either axis, mm (the vendor's limit).
+pub const MIN_PITCH_MM: f64 = 6.0;
+
+/// Largest patch pitch on either axis, mm (the vendor's limit).
+pub const MAX_PITCH_MM: f64 = 20.0;
+
+/// Smallest grid top y, the leader, mm (the vendor's limit).
+pub const MIN_LEADER_MM: f64 = 30.5;
+
+/// Paper the layout guarantees after the last row, mm. The Y ceiling of a read is the
+/// grid bottom plus this.
+pub const MIN_TRAILER_MM: f64 = 6.5;
+
+/// Farthest from the leading edge the grid bottom plus the trailer may be, mm: an A4
+/// sheet. A driver rule: the sheet length is not known to the driver, and without it a
+/// mistyped origin would make it feed paper far beyond any sheet.
+pub const MAX_SHEET_LENGTH_MM: f64 = 297.0;
+
+/// Farthest a bar's outer edge may be from the centre line, mm: half the widest sheet
+/// the instrument takes (225 mm). A driver rule.
+pub const MAX_HALF_WIDTH_MM: f64 = 112.5;
+
+/// Tolerance of the zero and unit tests on the grid's arguments, mm.
+pub const GEOMETRY_EPSILON_MM: f64 = 1e-3;
+
+/// The measuring aperture, mm: a reading averages a spot this wide.
+pub const APERTURE_MM: f64 = 3.4;
+
+/// How far right of the white plaque the centre line of a sheet lies, mm (the instrument
+/// feeds sheets centred; holds to about 0.5 mm on the unit).
+pub const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
+
+/// A point, or a displacement, on the chart: mm in the device frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ChartPoint {
+    /// Across the feed, from the sheet's centre line, positive to the right.
+    pub x: Millimetres,
+    /// Along the feed, from the leading edge, positive into the sheet.
+    pub y: Millimetres,
+}
+
+impl ChartPoint {
+    /// The point (x, y), mm.
+    #[must_use]
+    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
+        Self { x: Millimetres(x_mm), y: Millimetres(y_mm) }
+    }
+}
+
+/// The chart of a sheet as a caller describes it: Argyll's `read_xy` arguments (their
+/// names in brackets). Nothing is checked until [`Chart::check`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChartGrid {
+    /// Passes (columns) on the sheet, 1 to [`MAX_COLS`] (`pis`).
+    pub passes: usize,
+    /// Steps per pass (rows), 1 to [`MAX_ROWS`] (`sip`).
+    pub steps: usize,
+    /// Real patches, 1 to passes x steps, pass major: the cell of column `col` and row
+    /// `row` is real if `col * steps + row < patch_count` (`npatch`). The others pad a
+    /// part-filled last column and are left as paper.
+    pub patch_count: usize,
+    /// Centre of the first patch, pass 0 and step 0 (`ox`, `oy`).
+    pub origin: ChartPoint,
+    /// From one pass to the next: (the patch width, 6 to 20 mm; 0) (`ax`, `ay`).
+    pub pass_increment: ChartPoint,
+    /// Offset of odd patches of a staggered grid: must be (0, 0) (`aax`, `aay`).
+    pub pass_offset: ChartPoint,
+    /// From one step to the next: (0; the patch height, 6 to 20 mm) (`px`, `py`).
+    pub step_increment: ChartPoint,
+}
+
+impl ChartGrid {
+    /// Whether this is the grid chartread passes for a chart without DTP70 geometry:
+    /// origin (0, 0), pass increment (1, 0) and step increment (0, 1), each within
+    /// [`GEOMETRY_EPSILON_MM`].
+    #[must_use]
+    pub fn is_unit_grid(&self) -> bool {
+        let near =
+            |value: Millimetres, target: f64| (value.get() - target).abs() < GEOMETRY_EPSILON_MM;
+        near(self.origin.x, 0.0)
+            && near(self.origin.y, 0.0)
+            && near(self.pass_increment.x, 1.0)
+            && near(self.pass_increment.y, 0.0)
+            && near(self.step_increment.x, 0.0)
+            && near(self.step_increment.y, 1.0)
+    }
+}
+
+/// The patch window of a row scan: the patch width less the aperture and the
+/// `HeadSlowdown` and `PatchExclusion` tolerances. A chart whose window is not above 0
+/// cannot be read (check 11), and the row head speed is set from it.
+#[must_use]
+pub fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
+    Millimetres(
+        patch_width.get()
+            - APERTURE_MM
+            - tolerances.head_slowdown().get()
+            - tolerances.patch_exclusion().get(),
+    )
+}
+
+/// The nominal x of the sheet's centre line in instrument mm: the white plaque's head X
+/// plus [`PLAQUE_TO_CENTRE_MM`].
+#[must_use]
+pub fn nominal_centre_line_x(plaque_x: crate::units::XTicks, scale: &ScaleFactors) -> Millimetres {
+    Millimetres(f64::from(plaque_x.get()) * scale.x_mm_per_tick() + PLAQUE_TO_CENTRE_MM)
+}
+
+/// A chart geometry that passed the checks.
+///
+/// The layout has no gaps, so a patch is as wide as the pass pitch, and each alignment
+/// bar is as wide as a patch: `pitch_x` is the bar width too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chart {
+    cols: usize,
+    rows: usize,
+    patch_count: usize,
+    pitch_x_mm: f64,
+    pitch_y_mm: f64,
+    left_x_mm: f64,
+    top_y_mm: f64,
+}
+
+impl Chart {
+    /// Checks a grid before the instrument is initialised: the unit grid, then checks 1
+    /// to 9 and 11 in order (check 10 needs the scale factors and is skipped). Sends
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartError::NoGeometry`] for chartread's unit grid; otherwise the first check
+    /// that fails.
+    pub fn check(grid: &ChartGrid, tolerances: &Tolerances) -> Result<Self, ChartError> {
+        Self::validate(grid, tolerances, None)
+    }
+
+    /// Checks a grid for a read with the instrument's scale factors: the unit grid, then
+    /// checks 1 to 11 in order. Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartError::NoGeometry`] for chartread's unit grid; otherwise the first check
+    /// that fails.
+    pub fn check_for_instrument(
+        grid: &ChartGrid,
+        tolerances: &Tolerances,
+        scale: &ScaleFactors,
+    ) -> Result<Self, ChartError> {
+        Self::validate(grid, tolerances, Some(scale))
+    }
+
+    /// The unit grid, then checks 1 to 11 in order; check 10 only with `scale`. Check 1
+    /// comes first so that no later comparison sees a NaN or an infinity.
+    fn validate(
+        grid: &ChartGrid,
+        tolerances: &Tolerances,
+        scale: Option<&ScaleFactors>,
+    ) -> Result<Self, ChartError> {
+        if grid.is_unit_grid() {
+            return Err(ChartError::NoGeometry);
+        }
+        let chart = Self {
+            cols: grid.passes,
+            rows: grid.steps,
+            patch_count: grid.patch_count,
+            pitch_x_mm: grid.pass_increment.x.get(),
+            pitch_y_mm: grid.step_increment.y.get(),
+            left_x_mm: grid.origin.x.get() - grid.pass_increment.x.get() / 2.0,
+            top_y_mm: grid.origin.y.get() - grid.step_increment.y.get() / 2.0,
+        };
+
+        // 1. Every length finite.
+        let lengths = [
+            grid.origin.x,
+            grid.origin.y,
+            grid.pass_increment.x,
+            grid.pass_increment.y,
+            grid.pass_offset.x,
+            grid.pass_offset.y,
+            grid.step_increment.x,
+            grid.step_increment.y,
+        ];
+        if !lengths.iter().all(|length| length.get().is_finite()) {
+            return Err(ChartError::NotFinite);
+        }
+
+        // 2. No rotation, no staggered (hexagonal) grid.
+        let off_zero = |length: Millimetres| length.get().abs() > GEOMETRY_EPSILON_MM;
+        if off_zero(grid.pass_increment.y)
+            || off_zero(grid.step_increment.x)
+            || off_zero(grid.pass_offset.x)
+            || off_zero(grid.pass_offset.y)
+        {
+            return Err(ChartError::RotatedOrStaggered);
+        }
+
+        // 3. Columns and rows.
+        if !(1..=MAX_COLS).contains(&grid.passes) || !(1..=MAX_ROWS).contains(&grid.steps) {
+            return Err(ChartError::GridSize { passes: grid.passes, steps: grid.steps });
+        }
+
+        // 4. Real patches (passes x steps is at most 90000 after check 3).
+        let cells = grid.passes.saturating_mul(grid.steps);
+        if !(1..=cells).contains(&grid.patch_count) {
+            return Err(ChartError::PatchCount { patch_count: grid.patch_count, cells });
+        }
+
+        // 5. and 6. Patch pitch across and along the feed.
+        let pitch_in_range = |pitch: f64| (MIN_PITCH_MM..=MAX_PITCH_MM).contains(&pitch);
+        if !pitch_in_range(grid.pass_increment.x.get()) {
+            return Err(ChartError::PassPitch { pitch: grid.pass_increment.x });
+        }
+        if !pitch_in_range(grid.step_increment.y.get()) {
+            return Err(ChartError::StepPitch { pitch: grid.step_increment.y });
+        }
+
+        // 7. Leader.
+        if chart.top_y_mm < MIN_LEADER_MM {
+            return Err(ChartError::LeaderTooShort { top: chart.top_y() });
+        }
+
+        // 8. Grid bottom plus trailer within A4 (the sum the Y ceiling is taken from).
+        if chart.bottom_with_trailer_mm() > MAX_SHEET_LENGTH_MM {
+            return Err(ChartError::LongerThanA4 { end: chart.bottom_with_trailer() });
+        }
+
+        // 9. Both bars' outer edges within half the widest sheet.
+        let left_outer_mm = chart.left_bar_outer_x_from(0.0);
+        let right_outer_mm = chart.right_bar_outer_x_from(0.0);
+        if left_outer_mm < -MAX_HALF_WIDTH_MM || right_outer_mm > MAX_HALF_WIDTH_MM {
+            return Err(ChartError::WiderThanSheet {
+                left: Millimetres(left_outer_mm),
+                right: Millimetres(right_outer_mm),
+            });
+        }
+
+        // 10. The bars' outer edges, at the nominal position (centre line at the plaque's
+        // X plus 122 mm, the plaque at its nominal X), within the head's X range.
+        if let Some(scale) = scale {
+            let centre_line_mm = nominal_centre_line_x(Location::Plaque.nominal_x(), scale).get();
+            let x_mm_per_tick = scale.x_mm_per_tick();
+            let left_ticks = chart.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
+            let right_ticks = chart.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
+            if left_ticks < f64::from(X_MIN.get()) || right_ticks > f64::from(X_MAX.get()) {
+                return Err(ChartError::OutsideHeadTravel { left_ticks, right_ticks });
+            }
+        }
+
+        // 11. The patch leaves a window for the readings.
+        let window = patch_window(chart.pitch_x(), tolerances);
+        if window.get() <= 0.0 {
+            return Err(ChartError::NoPatchWindow { patch_width: chart.pitch_x(), window });
+        }
+
+        Ok(chart)
+    }
+
+    /// Columns (passes).
+    #[must_use]
+    pub const fn cols(&self) -> usize {
+        self.cols
+    }
+
+    /// Rows (steps).
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.rows
+    }
+
+    /// Real patches: the cells of a part-filled last column beyond it are padding.
+    #[must_use]
+    pub const fn patch_count(&self) -> usize {
+        self.patch_count
+    }
+
+    /// Pitch across the feed: the patch width and the bar width.
+    #[must_use]
+    pub const fn pitch_x(&self) -> Millimetres {
+        Millimetres(self.pitch_x_mm)
+    }
+
+    /// Pitch along the feed: the patch height.
+    #[must_use]
+    pub const fn pitch_y(&self) -> Millimetres {
+        Millimetres(self.pitch_y_mm)
+    }
+
+    /// The grid's left edge, x.
+    #[must_use]
+    pub const fn left_x(&self) -> Millimetres {
+        Millimetres(self.left_x_mm)
+    }
+
+    /// The grid's top edge, y: where both marks start.
+    #[must_use]
+    pub const fn top_y(&self) -> Millimetres {
+        Millimetres(self.top_y_mm)
+    }
+
+    /// The pass-major index of the real patch in `row` and `col` (`col * rows + row`),
+    /// or `None` for a padding cell or a cell outside the grid.
+    #[must_use]
+    pub fn patch_index(&self, row: usize, col: usize) -> Option<usize> {
+        if row >= self.rows || col >= self.cols {
+            return None;
+        }
+        col.checked_mul(self.rows)
+            .and_then(|start| start.checked_add(row))
+            .filter(|&index| index < self.patch_count)
+    }
+
+    /// Whether the cell in `row` and `col` is padding (or outside the grid): a cell of a
+    /// part-filled last column with no patch, left as paper.
+    #[must_use]
+    pub fn is_padding(&self, row: usize, col: usize) -> bool {
+        self.patch_index(row, col).is_none()
+    }
+
+    // The bar layout across the feed. Each bar is one pitch wide and touches the grid.
+    // `origin_x_mm` is the x of the sheet's centre line in the frame of the result: 0
+    // for chart mm, the nominal head X in mm for check 10. The sums are kept in this
+    // order so that the checks and the page read compute the same values.
+
+    fn left_bar_outer_x_from(&self, origin_x_mm: f64) -> f64 {
+        origin_x_mm + self.left_x_mm - self.pitch_x_mm
+    }
+
+    fn right_bar_inner_x_from(&self, origin_x_mm: f64) -> f64 {
+        origin_x_mm + self.left_x_mm + self.cols as f64 * self.pitch_x_mm
+    }
+
+    fn right_bar_outer_x_from(&self, origin_x_mm: f64) -> f64 {
+        self.right_bar_inner_x_from(origin_x_mm) + self.pitch_x_mm
+    }
+
+    /// The left bar's outer (left) edge: the left mark's left edge.
+    #[must_use]
+    pub fn left_bar_outer_x(&self) -> Millimetres {
+        Millimetres(self.left_bar_outer_x_from(0.0))
+    }
+
+    /// The right bar's inner (left) edge, where the grid ends: the right mark's left
+    /// edge.
+    #[must_use]
+    pub fn right_bar_inner_x(&self) -> Millimetres {
+        Millimetres(self.right_bar_inner_x_from(0.0))
+    }
+
+    /// The right bar's outer (right) edge.
+    #[must_use]
+    pub fn right_bar_outer_x(&self) -> Millimetres {
+        Millimetres(self.right_bar_outer_x_from(0.0))
+    }
+
+    /// The left bar's centre, where row 0 starts.
+    #[must_use]
+    pub fn left_bar_centre_x(&self) -> Millimetres {
+        Millimetres(self.left_x_mm - self.pitch_x_mm / 2.0)
+    }
+
+    /// From the left bar's centre to the right bar's: a row's length.
+    #[must_use]
+    pub fn bar_centre_spacing(&self) -> Millimetres {
+        Millimetres(self.cols as f64 * self.pitch_x_mm + self.pitch_x_mm)
+    }
+
+    fn bottom_with_trailer_mm(&self) -> f64 {
+        self.top_y_mm + self.rows as f64 * self.pitch_y_mm + MIN_TRAILER_MM
+    }
+
+    /// How far from the leading edge the chart's paper must reach: the grid bottom plus
+    /// the [`MIN_TRAILER_MM`] trailer. At most [`MAX_SHEET_LENGTH_MM`] (check 8).
+    #[must_use]
+    pub fn bottom_with_trailer(&self) -> Millimetres {
+        Millimetres(self.bottom_with_trailer_mm())
+    }
+
+    /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
+    /// ticks, rounded down. No move or scan may end beyond it. Instrument Y reads 0.8 to
+    /// 2.3 mm more than paper y, so it stays 4 mm or more inside the paper. At most about
+    /// 2800 ticks with the unit's scale, and about 5630 with the smallest accepted.
+    #[must_use]
+    pub fn y_ceiling(&self, scale: &ScaleFactors) -> YTicks {
+        let ticks = (self.bottom_with_trailer_mm() / scale.y_mm_per_tick()).floor();
+        // Check 8 and the accepted scale keep this below 6000; the cast saturates.
+        #[expect(clippy::cast_possible_truncation, reason = "below 6000 by check 8")]
+        YTicks::new(ticks as i32)
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::float_cmp,
+    clippy::panic,
+    clippy::too_many_lines,
+    reason = "tests"
+)]
+mod tests {
+    use super::*;
+    use crate::options::Tolerance;
+    use crate::units::XTicks;
+
+    /// The unit's scale (`SF` raw 0x2006, 0x0D83), as the C tests' mock reports it.
+    fn unit_scale() -> ScaleFactors {
+        ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
+    }
+
+    /// A grid in `read_xy`'s argument order.
+    #[expect(clippy::too_many_arguments, reason = "read_xy's argument list, for the tables")]
+    fn grid(
+        passes: usize,
+        steps: usize,
+        patch_count: usize,
+        ox: f64,
+        oy: f64,
+        ax: f64,
+        ay: f64,
+        aax: f64,
+        aay: f64,
+        px: f64,
+        py: f64,
+    ) -> ChartGrid {
+        ChartGrid {
+            passes,
+            steps,
+            patch_count,
+            origin: ChartPoint::new(ox, oy),
+            pass_increment: ChartPoint::new(ax, ay),
+            pass_offset: ChartPoint::new(aax, aay),
+            step_increment: ChartPoint::new(px, py),
+        }
+    }
+
+    /// The Letter calibration sheet: 14 x 6 of 10 mm, `XY_ORIGIN "-65 165"`.
+    fn letter() -> ChartGrid {
+        grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)
+    }
+
+    fn check(grid: &ChartGrid) -> Result<Chart, ChartError> {
+        Chart::check_for_instrument(grid, &Tolerances::default(), &unit_scale())
+    }
+
+    #[test]
+    fn the_letter_calibration_sheet() {
+        // chart-format.md section 10: the derived geometry.
+        let chart = check(&letter()).unwrap();
+        assert_eq!((chart.cols(), chart.rows(), chart.patch_count()), (14, 6, 84));
+        assert_eq!(chart.left_x(), Millimetres(-70.0));
+        assert_eq!(chart.top_y(), Millimetres(160.0));
+        assert_eq!(chart.left_bar_outer_x(), Millimetres(-80.0));
+        assert_eq!(chart.right_bar_inner_x(), Millimetres(70.0));
+        assert_eq!(chart.right_bar_outer_x(), Millimetres(80.0));
+        assert_eq!(chart.left_bar_centre_x(), Millimetres(-75.0));
+        assert_eq!(chart.bar_centre_spacing(), Millimetres(150.0));
+        assert_eq!(chart.bottom_with_trailer(), Millimetres(226.5));
+        // floor((160 + 6 x 10 + 6.5) / 0.10556) = 2145 ticks.
+        assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(2145));
+        // The outer edges at the nominal position: 199.9 and 839.4 ticks.
+        let centre = nominal_centre_line_x(XTicks::new(32), &unit_scale()).get();
+        assert!((centre - 130.006).abs() < 0.001);
+        let scale = unit_scale();
+        assert!(((centre - 80.0) / scale.x_mm_per_tick() - 199.9).abs() < 0.05);
+        assert!(((centre + 80.0) / scale.x_mm_per_tick() - 839.4).abs() < 0.05);
+        // Without the scale (before the initialisation) the same chart passes.
+        assert_eq!(Chart::check(&letter(), &Tolerances::default()).unwrap(), chart);
+    }
+
+    #[test]
+    fn the_printed_layouts_are_accepted() {
+        // chart-format.md section 5 (patch 10 mm unless stated) and the charts read on
+        // the unit, with their Y ceilings at the unit's scale.
+        for (what, grid, ceiling) in [
+            (
+                "Letter 17 x 22",
+                grid(17, 22, 374, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                2550,
+            ),
+            ("A4 17 x 24", grid(17, 24, 408, -80.0, 46.5, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0), 2728),
+            ("Letter -a 2", grid(7, 11, 77, -60.0, 52.7, 20.0, 0.0, 0.0, 0.0, 0.0, 20.0), 2550),
+            (
+                "Letter 16 x 22",
+                grid(16, 22, 352, -81.475, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                2550,
+            ),
+            (
+                "its 3 pass sheet",
+                grid(3, 22, 48, -81.475, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                2550,
+            ),
+            ("7 pass 20 mm", grid(7, 11, 77, -63.975, 52.7, 20.0, 0.0, 0.0, 0.0, 0.0, 20.0), 2550),
+            ("8 pass Letter", grid(8, 22, 176, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0), 2550),
+            ("calibration sheet", letter(), 2145),
+        ] {
+            let chart = check(&grid).unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(ceiling), "{what}");
+        }
+        // Letter 17 x 22: bars -97.95 .. -87.95 and 82.05 .. 92.05.
+        let chart =
+            check(&grid(17, 22, 374, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)).unwrap();
+        assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
+        assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
+        assert!((chart.right_bar_outer_x().get() - 92.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_unit_grid_has_no_geometry() {
+        // test_dtp70.c, (i) chart geometry, and test_core.c: the unit grid.
+        let unit = grid(14, 6, 84, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        assert_eq!(check(&unit), Err(ChartError::NoGeometry));
+        assert_eq!(Chart::check(&unit, &Tolerances::default()), Err(ChartError::NoGeometry));
+        assert_eq!(
+            ChartError::NoGeometry.to_string(),
+            "The chart file has no DTP70 geometry: make it with printtarg -i 70"
+        );
+        // Within 0.001 mm; the pass offset is not part of the test.
+        let near = grid(14, 6, 84, 0.0009, -0.0009, 1.0009, 0.0, 5.0, 0.0, 0.0, 0.9991);
+        assert_eq!(check(&near), Err(ChartError::NoGeometry));
+        let off = grid(14, 6, 84, 0.0011, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        assert_ne!(check(&off), Err(ChartError::NoGeometry));
+    }
+
+    /// The reason text the C driver logs for a check, the part after the common prefix.
+    fn reason(error: &ChartError) -> String {
+        let text = error.to_string();
+        let prefix = "DTP70 chart geometry invalid or doesn't fit the instrument: ";
+        assert!(text.starts_with(prefix), "{text}");
+        text[prefix.len()..].to_owned()
+    }
+
+    const LONGER_THAN_A4: &str = "the grid bottom plus the 6.5 mm trailer is more than 297 mm \
+                                  from the leading edge (longer than an A4 sheet)";
+
+    #[test]
+    fn every_check_refuses() {
+        // test_dtp70.c, (i) chart geometry: the table of read_xy arguments refused, and
+        // the reason texts of chart-format.md section 7.
+        let nan = f64::NAN;
+        let inf = f64::INFINITY;
+        let cases: [(&str, ChartGrid, &str); 23] = [
+            (
+                "pitch 5 mm",
+                grid(14, 6, 84, -62.5, 162.5, 5.0, 0.0, 0.0, 0.0, 0.0, 5.0),
+                "the pass pitch (patch width) must be 6..20 mm",
+            ),
+            (
+                "step pitch 21 mm",
+                grid(14, 6, 84, -65.0, 170.5, 10.0, 0.0, 0.0, 0.0, 0.0, 21.0),
+                "the step pitch (patch height) must be 6..20 mm",
+            ),
+            (
+                "leader 25 mm",
+                grid(14, 6, 84, -65.0, 30.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "the leader (grid top) must be at least 30.5 mm",
+            ),
+            (
+                "left bar beyond 112.5 mm",
+                grid(14, 6, 84, -110.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre line",
+            ),
+            (
+                "right bar beyond 112.5 mm",
+                grid(14, 6, 84, -20.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre line",
+            ),
+            (
+                "right bar beyond head X 940",
+                grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "the alignment bars lie outside the head's X range (-10 .. 940 ticks)",
+            ),
+            (
+                "rotated (ay)",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.2, 0.0, 0.0, 0.0, 10.0),
+                "the grid is rotated or staggered (ay, px, aax and aay must be 0)",
+            ),
+            (
+                "rotated (px)",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.2, 10.0),
+                "the grid is rotated or staggered (ay, px, aax and aay must be 0)",
+            ),
+            (
+                "hex (aax, aay)",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 5.0, 5.0, 0.0, 10.0),
+                "the grid is rotated or staggered (ay, px, aax and aay must be 0)",
+            ),
+            (
+                "npatch 85 > 84",
+                grid(14, 6, 85, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "npatch must be 1..passes * steps",
+            ),
+            (
+                "npatch 0",
+                grid(14, 6, 0, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "npatch must be 1..passes * steps",
+            ),
+            (
+                "301 steps",
+                grid(14, 301, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "passes and steps must be 1..300",
+            ),
+            (
+                "ox NaN",
+                grid(14, 6, 84, nan, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "oy +Inf",
+                grid(14, 6, 84, -65.0, inf, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "ax NaN",
+                grid(14, 6, 84, -65.0, 165.0, nan, 0.0, 0.0, 0.0, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "ay NaN",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, nan, 0.0, 0.0, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "aax -Inf",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, -inf, 0.0, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "aay NaN",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, nan, 0.0, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "px NaN",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, nan, 10.0),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "py +Inf",
+                grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, inf),
+                "a grid argument is not a finite number (NaN or infinite)",
+            ),
+            (
+                "grid bottom + 6.5 mm at 297.5 mm",
+                grid(14, 6, 84, -65.0, 236.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                LONGER_THAN_A4,
+            ),
+            (
+                "XY_ORIGIN y typed 1650",
+                grid(14, 6, 84, -65.0, 1650.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                LONGER_THAN_A4,
+            ),
+            (
+                "40 rows of 10 mm from 30.5 mm",
+                grid(14, 40, 84, -65.0, 35.5, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
+                LONGER_THAN_A4,
+            ),
+        ];
+        for (what, grid, expected) in cases {
+            let error = check(&grid).unwrap_err();
+            assert!(reason(&error).starts_with(expected), "{what}: {error}");
+            assert_ne!(error, ChartError::NoGeometry, "{what}");
+        }
+        // test_core.c: 301 passes, and a 5 mm pass pitch named in the reason.
+        let mut wide = letter();
+        wide.passes = MAX_COLS + 1;
+        assert_eq!(check(&wide), Err(ChartError::GridSize { passes: 301, steps: 6 }));
+        let mut narrow = letter();
+        narrow.pass_increment.x = Millimetres(5.0);
+        assert!(reason(&check(&narrow).unwrap_err()).contains("pass pitch"));
+    }
+
+    #[test]
+    fn refusals_name_the_values() {
+        assert_eq!(
+            check(&grid(14, 6, 84, -65.0, 30.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0))
+                .unwrap_err()
+                .to_string(),
+            "DTP70 chart geometry invalid or doesn't fit the instrument: the leader (grid \
+             top) must be at least 30.5 mm (the grid starts 25.0 mm from the leading edge)"
+        );
+        let error =
+            check(&grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)).unwrap_err();
+        let ChartError::OutsideHeadTravel { left_ticks, right_ticks } = error else {
+            panic!("{error:?}");
+        };
+        assert!(left_ticks > -10.0 && right_ticks > 940.0);
+        assert!(error.to_string().ends_with("they reach 320 .. 959 ticks"), "{error}");
+    }
+
+    #[test]
+    fn the_checks_run_in_order() {
+        // Check 1 before any other: a NaN with every other check failing too.
+        let all_bad = grid(301, 0, 0, f64::NAN, 10.0, 5.0, 1.0, 1.0, 1.0, 1.0, 5.0);
+        assert_eq!(check(&all_bad), Err(ChartError::NotFinite));
+        // Check 2 before 3, 3 before 4, 4 before 5.
+        assert_eq!(
+            check(&grid(301, 6, 0, -65.0, 165.0, 5.0, 1.0, 0.0, 0.0, 0.0, 10.0)),
+            Err(ChartError::RotatedOrStaggered)
+        );
+        assert!(matches!(
+            check(&grid(301, 6, 0, -65.0, 165.0, 5.0, 0.0, 0.0, 0.0, 0.0, 10.0)),
+            Err(ChartError::GridSize { .. })
+        ));
+        assert!(matches!(
+            check(&grid(14, 6, 0, -65.0, 165.0, 5.0, 0.0, 0.0, 0.0, 0.0, 10.0)),
+            Err(ChartError::PatchCount { .. })
+        ));
+        // Check 9 before 10: both bars out of the head's range and beyond 112.5 mm.
+        assert!(matches!(
+            check(&grid(14, 6, 84, -20.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)),
+            Err(ChartError::WiderThanSheet { .. })
+        ));
+        // Check 10 before 11, and only with the scale.
+        let mut tolerances = Tolerances::default();
+        tolerances.set(Tolerance::HeadSlowdown, 3.0).unwrap();
+        // 6 mm patches, the right bar's outer edge at 110 mm (959 ticks nominal).
+        let narrow_far_right = grid(14, 6, 84, 23.0, 165.0, 6.0, 0.0, 0.0, 0.0, 0.0, 10.0);
+        assert!(matches!(
+            Chart::check_for_instrument(&narrow_far_right, &tolerances, &unit_scale()),
+            Err(ChartError::OutsideHeadTravel { .. })
+        ));
+        assert!(matches!(
+            Chart::check(&narrow_far_right, &tolerances),
+            Err(ChartError::NoPatchWindow { .. })
+        ));
+    }
+
+    #[test]
+    fn check_10_needs_the_scale() {
+        // The bars beyond head X 940 at the nominal position: refused only with SF.
+        let far_right = grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
+        assert!(Chart::check(&far_right, &Tolerances::default()).is_ok());
+        assert!(matches!(check(&far_right), Err(ChartError::OutsideHeadTravel { .. })));
+        // The right bar's outer edge at 105 mm is (130.006 + 105) / 0.25018 = 939.3
+        // ticks, inside; at 105.3 mm it is 940.5, outside. (With check 9 passed the left
+        // bar is always inside: the centre line is at least 126 mm right of X 0.)
+        let inside = grid(14, 6, 84, -40.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
+        assert!(check(&inside).is_ok());
+        let outside = grid(14, 6, 84, -39.7, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
+        assert!(matches!(
+            check(&outside),
+            Err(ChartError::OutsideHeadTravel { right_ticks, .. }) if right_ticks > 940.0
+        ));
+    }
+
+    #[test]
+    fn check_11_the_patch_window() {
+        // test_dtp70.c, A4-08: 6 mm patches with HeadSlowdown 3 leave no window.
+        let mut tolerances = Tolerances::default();
+        tolerances.set(Tolerance::HeadSlowdown, 3.0).unwrap();
+        let mut six = letter();
+        six.pass_increment.x = Millimetres(6.0);
+        six.origin.x = Millimetres(-67.0);
+        let error = Chart::check_for_instrument(&six, &tolerances, &unit_scale()).unwrap_err();
+        assert!(matches!(error, ChartError::NoPatchWindow { .. }));
+        assert!(reason(&error).starts_with(
+            "the patch width leaves no window for readings with the HeadSlowdown and \
+             PatchExclusion tolerances (patch width - 3.4 mm aperture - both must be above 0)"
+        ));
+        // 10 mm patches leave 3.6 mm; with PatchExclusion as well, nothing.
+        assert!(Chart::check(&letter(), &tolerances).is_ok());
+        assert!((patch_window(Millimetres(10.0), &tolerances).get() - 3.6).abs() < 1e-12);
+        tolerances.set(Tolerance::PatchExclusion, 3.6).unwrap();
+        assert!(matches!(
+            Chart::check(&letter(), &tolerances),
+            Err(ChartError::NoPatchWindow { .. })
+        ));
+        // With the defaults every pitch check 5 accepts leaves a window.
+        assert!(patch_window(Millimetres(MIN_PITCH_MM), &Tolerances::default()).get() > 0.0);
+    }
+
+    #[test]
+    fn the_a4_length_limit() {
+        // test_dtp70.c: grid bottom + 6.5 mm = 297.0 mm passes; 297.1 mm is refused.
+        let mut at_limit = letter();
+        at_limit.origin.y = Millimetres(235.5);
+        let chart = check(&at_limit).unwrap();
+        assert_eq!(chart.bottom_with_trailer(), Millimetres(297.0));
+        // The ceiling at the limit: 297 / 0.10556 = 2813.5 ticks.
+        assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(2813));
+        // About 5630 with the smallest Y scale accepted.
+        let smallest = ScaleFactors::from_raw(0x2006, 1730).unwrap();
+        assert_eq!(chart.y_ceiling(&smallest), YTicks::new(5625));
+        at_limit.origin.y = Millimetres(235.6);
+        assert!(matches!(check(&at_limit), Err(ChartError::LongerThanA4 { .. })));
+    }
+
+    #[test]
+    fn padding_cells() {
+        // A part-filled last column: 79 patches of 14 x 6, the last column holds row 0
+        // only (test_dtp70.c, the part-filled chart).
+        let mut part = letter();
+        part.patch_count = 79;
+        let chart = check(&part).unwrap();
+        assert_eq!(chart.patch_index(0, 13), Some(78));
+        assert!(!chart.is_padding(0, 13));
+        assert!(chart.is_padding(1, 13));
+        assert_eq!(chart.patch_index(5, 12), Some(77));
+        assert_eq!(chart.patch_index(6, 0), None);
+        assert_eq!(chart.patch_index(0, 14), None);
+        assert_eq!(chart.patch_index(2, 1), Some(8));
+    }
+}
