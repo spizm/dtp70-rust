@@ -28,9 +28,7 @@
 
 mod edge;
 mod mapping;
-#[cfg(test)]
-mod mock;
-#[cfg(test)]
+#[cfg(all(test, feature = "sim"))]
 #[allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,

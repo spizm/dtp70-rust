@@ -1,14 +1,25 @@
-//! The alignment against the mock sheet: the command sequence of the Letter page, the
-//! fit on a rotated sheet, the failures, and the windows refused with nothing sent.
+//! The alignment against the simulated instrument: the command sequence of the Letter
+//! page, the fit on a rotated sheet, the failures, and the windows refused with nothing
+//! sent. One check of an alignment scan's end runs against a scripted reply instead: the
+//! simulated instrument always stops a scan where it was sent.
 
-use super::mock::{Mock, MockClock, MockTransport, SF_RAW};
 use super::*;
 use crate::chart::{ChartGrid, PLAQUE_TO_CENTRE_MM};
 use crate::error::AbortSource;
+use crate::mechanism::SheetAtStart;
 use crate::operator::{Measuring, NoOperator};
+use crate::protocol::command::{Mnemonic, Position, ScanDirection};
+use crate::sim::{
+    DiagonalMoves, Injection, Matcher, Mechanics, Placement, PrintedChart, Sheet,
+    SimulatedInstrument, Trigger,
+};
+use crate::test_support::{Script, event, frame};
 use crate::units::ScaleFactors;
 
-type MockInstrument = Instrument<MockTransport, MockClock>;
+type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
+
+/// The sim's `SF` raw values, as the unit's.
+const SF_RAW: (u16, u16) = (8198, 3459);
 
 fn scale() -> ScaleFactors {
     ScaleFactors::from_raw(SF_RAW.0, SF_RAW.1).unwrap()
@@ -27,11 +38,16 @@ fn letter_grid() -> ChartGrid {
     }
 }
 
+/// The Letter calibration sheet placed at carriage (`x_mm`, `y_mm`), rotated.
+fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
+    Sheet::letter_calibration().placed(Placement { x_mm, y_mm, rotation_deg })
+}
+
 /// A page as the read prepares it: the sheet gripped, the scale and the chart's Y
 /// ceiling set, reverse moves allowed.
-fn page(mock: &Mock, grid: &ChartGrid) -> (MockInstrument, Chart) {
+fn page(sim: &SimulatedInstrument, grid: &ChartGrid) -> (SimInstrument, Chart) {
     let chart = Chart::check_for_instrument(grid, &Tolerances::default(), &scale()).unwrap();
-    let mut instrument = mock.instrument();
+    let mut instrument = sim.instrument(SheetAtStart::NotGripped);
     instrument.set_scale_factors(scale());
     instrument.grip_sheet().unwrap();
     assert!(instrument.set_y_ceiling(chart.y_ceiling(&scale())));
@@ -41,7 +57,7 @@ fn page(mock: &Mock, grid: &ChartGrid) -> (MockInstrument, Chart) {
 
 /// The nominal origin, `AF`, and the page alignment.
 fn locate(
-    instrument: &mut MockInstrument,
+    instrument: &mut SimInstrument,
     chart: &Chart,
     operator: &mut impl Operator,
 ) -> Result<ChartLocation, Error> {
@@ -50,14 +66,24 @@ fn locate(
     locate_chart(instrument, operator, chart, nominal, divisor, &Tolerances::default())
 }
 
-/// Lines `from` to `to` of `letter-sequence.txt`, as sent (the stream mark dropped).
+/// The commands the sim received, as the reference sequence writes them.
+fn sent(sim: &SimulatedInstrument) -> Vec<String> {
+    sim.recording().command_texts()
+}
+
+/// The alignment scans the sim received.
+fn scans(sim: &SimulatedInstrument) -> Vec<String> {
+    sent(sim).into_iter().filter(|command| command.starts_with("AS")).collect()
+}
+
+/// Lines `from` to `to` of `letter-sequence.txt`, as sent.
 fn letter_sequence(from: usize, to: usize) -> Vec<String> {
     let text = include_str!("../../tests/fixtures/letter-sequence.txt");
     text.lines()
         .filter_map(|line| {
             let (number, command) = line.trim_start().split_once("  ")?;
             let number: usize = number.parse().ok()?;
-            (from..=to).contains(&number).then(|| command.trim_end_matches(" *").to_owned())
+            (from..=to).contains(&number).then(|| command.to_owned())
         })
         .collect()
 }
@@ -66,14 +92,33 @@ fn divisor() -> AlignmentDivisor {
     AlignmentDivisor::new(8).unwrap()
 }
 
+/// Moves the head by `dx` ticks across: where a row scan would have left it.
+fn move_head_to_x(instrument: &mut SimInstrument, x: i32) {
+    let here = instrument.head_position().unwrap();
+    let head_move = HeadMove::new(XTicks::new(x - here.x.get()), YTicks::ZERO).unwrap();
+    instrument.move_head_by(head_move).unwrap();
+}
+
+/// The true mapping offset of a placed sheet: the chart point at instrument (0, 0), x
+/// from the centre line (the specification mock's formula).
+fn true_offset(placement: Placement, sheet_width_mm: f64, chart_left_mm: f64) -> (f64, f64) {
+    let rotation = placement.rotation_deg.to_radians();
+    let (sin, cos) = rotation.sin_cos();
+    // The rotation's centre: the grid's centre, mm from the sheet's left and top edges.
+    let centre_x = sheet_width_mm / 2.0 + chart_left_mm + 14.0 * 10.0 / 2.0;
+    let centre_y = 160.0 + 6.0 * 10.0 / 2.0;
+    let (ox, oy) = (placement.x_mm + centre_x, placement.y_mm + centre_y);
+    (centre_x - (cos * ox - sin * oy) - sheet_width_mm / 2.0, centre_y - (sin * ox + cos * oy))
+}
+
 #[test]
 fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     // letter-sequence.txt, lines 67-84: the grip, the nominal origin, AF and the page
     // alignment of the calibration sheet at carriage X offset 21.2 mm, Y 1.4 mm.
-    let mock = Mock::letter(21.2, 1.4);
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
-    assert_eq!(mock.sent(), letter_sequence(67, 84));
+    assert_eq!(sent(&sim), letter_sequence(67, 84));
 
     // test_dtp70.c, the Letter read: the true dX is -(21.2 + 215.9 / 2), dY -1.4.
     let mapping = location.mapping;
@@ -86,9 +131,9 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
 
     // The alignment before row 1 (lines 117-121) from where row 0 ended (MS 721 0 from
     // X 154), and the move to row 1's start (122-123).
-    mock.0.borrow_mut().x = 875;
+    move_head_to_x(&mut instrument, 875);
     let mut mapping = location.mapping;
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     let offsets = align_before_row(
         &mut instrument,
         &mut mapping,
@@ -102,12 +147,12 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     assert_eq!(offsets.x, None);
     assert!(offsets.y.get().abs() < 0.5);
     move_to_chart_point(&mut instrument, &mapping, ChartPoint::new(75.0, 175.0)).unwrap();
-    assert_eq!(mock.sent()[sent..], letter_sequence(117, 123));
+    assert_eq!(sent(&sim)[before..], letter_sequence(117, 123));
 
     // Row 1 runs right to left (MS -599 0), then the mid-page update leaves the head at
     // the plaque (ML 01): the alignment before row 2, with the X check (lines 139-146).
-    mock.0.borrow_mut().x = 32;
-    let sent = mock.sent().len();
+    instrument.move_to_location(Location::Plaque).unwrap();
+    let before = sent(&sim).len();
     let offsets = align_before_row(
         &mut instrument,
         &mut mapping,
@@ -119,20 +164,23 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     )
     .unwrap();
     assert!(offsets.x.is_some_and(|x| x.get().abs() < 0.5));
-    assert_eq!(mock.sent()[sent..], letter_sequence(139, 146));
+    assert_eq!(sent(&sim)[before..], letter_sequence(139, 146));
+    assert!(sim.violations().is_empty() && sim.breaches_of_guards().is_empty());
 }
 
 #[test]
 fn a_rotated_sheet() {
     // test_dtp70.c, test_vendor_skew: 0.5 degrees, X +1.5 mm, Y +0.7 mm.
-    for diag_miss_x in [false, true] {
-        let mock = Mock::letter(21.2, 1.4);
-        mock.0.borrow_mut().place(21.2 + 1.5, 1.4 + 0.7, 0.5);
-        // test_dtp70.c, test_diag_miss: a diagonal MH ends one X tick short.
-        mock.0.borrow_mut().diag_miss_x = diag_miss_x;
-        let (mut instrument, chart) = page(&mock, &letter_grid());
+    // test_dtp70.c, test_diag_miss: a diagonal MH ends one X tick short.
+    for diagonal_moves in [DiagonalMoves::Exact, DiagonalMoves::XOneShort] {
+        let placement = Placement { x_mm: 21.2 + 1.5, y_mm: 1.4 + 0.7, rotation_deg: 0.5 };
+        let sim = SimulatedInstrument::builder()
+            .sheet(Sheet::letter_calibration().placed(placement))
+            .mechanics(Mechanics { diagonal_moves, ..Mechanics::default() })
+            .build();
+        let (mut instrument, chart) = page(&sim, &letter_grid());
         let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
-        let (true_x, true_y) = mock.0.borrow().true_offset();
+        let (true_x, true_y) = true_offset(placement, 215.9, -70.0);
         let mapping = location.mapping;
         assert!((mapping.rotation_deg() - 0.5).abs() < 0.03, "{mapping:?}");
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
@@ -146,16 +194,15 @@ fn a_rotated_sheet() {
 #[test]
 fn a_sheet_rotated_beyond_the_limit_is_refused() {
     // 1.5 degrees: found, fitted, and refused before the outer edge is scanned.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().place(21.2, 1.4, 1.5);
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::builder().sheet(letter_sheet(21.2, 1.4, 1.5)).build();
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
     let Error::Alignment(AlignmentError::SkewTooLarge { rotation_deg }) = error else {
         panic!("{error:?}");
     };
     assert!((rotation_deg - 1.5).abs() < 0.05);
     assert!(error.is_retryable_by_reinserting());
-    assert_eq!(mock.sent().iter().filter(|command| command.starts_with("AS")).count(), 2);
+    assert_eq!(scans(&sim).len(), 2);
     assert!(error.to_string().starts_with("Alignment failed: the sheet is rotated 1.5"));
 }
 
@@ -163,13 +210,21 @@ fn a_sheet_rotated_beyond_the_limit_is_refused() {
 fn the_search_tries_further_probes() {
     // test_dtp70.c, test_vendor_paths: no top edge at the first 3 positions of the left
     // mark: 4 + 1 scans, at chart x -75, -70, -80, -65 mm from y 150 mm.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().as_blank = 3;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(
+        Trigger::every(Matcher::AlignmentAlongFeed).times(3),
+        Injection::FlatAlignmentScan(9000),
+    );
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
     assert_eq!(location.top_edge_scans, [4, 1]);
     let nominal = ChartMapping::nominal(XTicks::new(32), scale());
-    let starts = mock.0.borrow().as_starts.clone();
+    let starts: Vec<(i32, i32)> = sim
+        .recording()
+        .commands()
+        .filter(|command| command.is(Mnemonic::As))
+        .map(|command| (command.x.get(), command.y.get()))
+        .collect();
     for (start, x) in starts.iter().zip([-75.0, -70.0, -80.0, -65.0]) {
         let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0));
         assert_eq!(*start, (expected.x.get(), expected.y.get()), "{x}");
@@ -180,16 +235,17 @@ fn the_search_tries_further_probes() {
 fn no_top_edge_anywhere() {
     // test_dtp70.c, test_vendor_paths: 8 + 8 scans, the second 8 with a 40 mm window
     // (reverse feeds split into 20 mm moves), then "no edge".
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().as_blank = 1000;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(Trigger::every(Matcher::AlignmentAlongFeed), Injection::FlatAlignmentScan(9000));
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
     assert_eq!(error, Error::Alignment(AlignmentError::NoEdge));
-    let sent = mock.sent();
-    assert_eq!(sent.iter().filter(|command| *command == "AS 540 189 2 0").count(), 8);
-    assert_eq!(sent.iter().filter(|command| *command == "AS 540 378 2 0").count(), 8);
-    assert_eq!(sent.iter().filter(|command| command.starts_with("AS")).count(), 16);
-    assert!(mock.0.borrow().max_back <= 189);
+    let scans = scans(&sim);
+    assert_eq!(scans.iter().filter(|command| *command == "AS 540 189 2 0 *").count(), 8);
+    assert_eq!(scans.iter().filter(|command| *command == "AS 540 378 2 0 *").count(), 8);
+    assert_eq!(scans.len(), 16);
+    assert!(sim.extremes().longest_reverse_feed.is_some_and(|feed| feed.get() <= 189));
+    assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
 }
 
 /// An operator that aborts at the first question.
@@ -203,20 +259,23 @@ impl Operator for Aborting {
 
 #[test]
 fn an_abort_is_noticed_between_probes() {
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().as_blank = 1000;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(Trigger::every(Matcher::AlignmentAlongFeed), Injection::FlatAlignmentScan(9000));
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut Aborting).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::Operator));
-    assert_eq!(mock.sent().iter().filter(|command| command.starts_with("AS")).count(), 1);
+    assert_eq!(scans(&sim).len(), 1);
 }
 
 #[test]
 fn an_implausible_forward_offset_fails() {
     // test_dtp70.c, A3-02: the left to right scan sees the chart 3 mm to the right.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().lr_shift_ticks = 12;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(
+        Trigger::every(Matcher::Alignment(ScanDirection::Right)),
+        Injection::ShiftAlignmentScan(12),
+    );
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
     assert!(
         matches!(
@@ -230,67 +289,88 @@ fn an_implausible_forward_offset_fails() {
 
 #[test]
 fn no_outer_edge_is_a_mark_not_found() {
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().blank_horizontal = true;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(
+        Trigger::every(Matcher::Alignment(ScanDirection::Left)),
+        Injection::FlatAlignmentScan(9000),
+    );
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
     assert_eq!(error, Error::Alignment(AlignmentError::MarkNotFound));
     // The right to left scan of the pair found nothing; the left to right one is not
     // sent.
-    assert_eq!(mock.sent().last().map(String::as_str), Some("XY"));
-    assert!(mock.sent().iter().rev().nth(1).is_some_and(|command| command == "AS 540 201 1 0"));
+    let sent = sent(&sim);
+    assert_eq!(sent[sent.len() - 2..], ["AS 540 201 1 0 *", "XY"]);
 }
 
 #[test]
 fn the_run_out_is_shortened_at_the_x_limit() {
     // test_dtp70.c, A3-01: on a 225 mm sheet, the left bar's edge 110 mm left of the
     // centre line, the sheet 8 mm left of nominal.
-    let mock = Mock::letter(8.65, 1.4);
-    {
-        let mut state = mock.0.borrow_mut();
-        state.sheet_w = 225.0;
-        state.chart.left_x = 12.5;
-        state.place(8.65, 1.4, 0.0);
-    }
+    let placement = Placement { x_mm: 8.65, y_mm: 1.4, rotation_deg: 0.0 };
+    let sheet = Sheet::new(225.0, 279.4)
+        .with_chart(PrintedChart::letter_calibration().top_left_mm(-100.0, 160.0))
+        .placed(placement);
+    let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut grid = letter_grid();
     grid.origin.x = Millimetres(12.5 - 112.5 + 5.0);
-    let (mut instrument, chart) = page(&mock, &grid);
+    let (mut instrument, chart) = page(&sim, &grid);
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
     assert!(location.forward_offset.runout.get() < RUNUP_TICKS, "{location:?}");
     assert!(location.forward_offset.offset.get().abs() < 1.0);
-    assert!(mock.0.borrow().min_x >= -10);
-    let (true_x, _) = mock.0.borrow().true_offset();
+    assert!(sim.extremes().min_x.is_some_and(|x| x.get() >= -10));
+    let (true_x, _) = true_offset(placement, 225.0, -100.0);
     assert!((location.mapping.offset().x.get() - true_x).abs() < 0.3);
 }
 
 #[test]
 fn the_alignment_divisor_and_the_scan_checks() {
     // AF 0 fails the read, and the error is not one a re-insert fixes.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().af = 0;
-    let (mut instrument, _) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.update_constants(|constants| constants.alignment_divisor = 0);
+    let (mut instrument, _) = page(&sim, &letter_grid());
     let error = read_alignment_divisor(&mut instrument).unwrap_err();
     assert_eq!(error, Error::Alignment(AlignmentError::NoAlignmentDivisor));
     assert!(!error.is_retryable_by_reinserting());
 
     // Every count dark: the lamp did not light.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().lm = 0;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    sim.inject(Trigger::every(Mnemonic::As), Injection::FlatAlignmentScan(100));
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::LampReset));
+}
 
-    // The head stopped 3 ticks beyond the scan's end.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().as_overrun = 3;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
-    let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
-    assert_eq!(error, Error::Alignment(AlignmentError::PositionMismatch));
+/// An alignment scan of 10 steps right from X 100, Y 500, after which `XY` answers X
+/// `stop`: scripted, as the simulated instrument always stops where it was sent.
+fn scan_stopping_at(stop: i16) -> Result<ScanRecords, Error> {
+    let script = Script::new();
+    let mut instrument = script.instrument(SheetAtStart::NotGripped);
+    let position = |x: i16, y: i16| [x.to_be_bytes(), y.to_be_bytes()].concat();
+    script.ok(&position(100, 500));
+    instrument.head_position().unwrap();
+    let mut stream = event(0x06, 1);
+    for step in 0..10_i16 {
+        let record = [1000_i16.to_be_bytes(), (step * 8).to_be_bytes(), 0_i16.to_be_bytes()];
+        stream.extend(frame(0x06, 0, &record.concat()));
+    }
+    stream.extend(event(0x06, 2));
+    stream.extend(event(0xFF, 6));
+    script.bytes(&stream);
+    script.ok(&position(stop, 500));
+    alignment_scan(&mut instrument, divisor(), AlignmentScan::new(ScanDirection::Right, 10)?)
+}
+
+#[test]
+fn the_head_must_stop_where_the_scan_ends() {
+    // 3 ticks beyond the scan's end: the AS semantics assumed are wrong.
+    assert_eq!(
+        scan_stopping_at(113).unwrap_err(),
+        Error::Alignment(AlignmentError::PositionMismatch)
+    );
     // 2 ticks are tolerated.
-    let mock = Mock::letter(21.2, 1.4);
-    mock.0.borrow_mut().as_overrun = 2;
-    let (mut instrument, chart) = page(&mock, &letter_grid());
-    assert!(locate(&mut instrument, &chart, &mut NoOperator).is_ok());
+    assert!(scan_stopping_at(112).is_ok());
+    assert!(scan_stopping_at(110).is_ok());
 }
 
 #[test]
@@ -307,14 +387,11 @@ fn records_must_fit_the_scan() {
 #[test]
 fn a_slipped_sheet_exceeds_the_row_offset() {
     // test_dtp70.c, test_vendor_paths: the paper slips 4 mm after row 0 (limit 3.3 mm).
-    let mock = Mock::letter(21.2, 1.4);
-    let (mut instrument, chart) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
-    {
-        let mut state = mock.0.borrow_mut();
-        state.x = 875;
-        state.yo += 4.0;
-    }
+    move_head_to_x(&mut instrument, 875);
+    assert!(sim.update_gripped_sheet(|sheet| sheet.slip(4.0)));
     let mut mapping = location.mapping;
     let error = align_before_row(
         &mut instrument,
@@ -337,10 +414,10 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
 
 #[test]
 fn a_zero_length_check_is_refused_by_the_allow_list() {
-    let mock = Mock::letter(21.2, 1.4);
-    let (mut instrument, _) = page(&mock, &letter_grid());
+    let sim = SimulatedInstrument::new();
+    let (mut instrument, _) = page(&sim, &letter_grid());
     let mut mapping = nominal_mapping(&mut instrument, scale()).unwrap();
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     let error = correct_row_offset(
         &mut instrument,
         &mut mapping,
@@ -349,37 +426,40 @@ fn a_zero_length_check_is_refused_by_the_allow_list() {
     )
     .unwrap_err();
     assert!(matches!(error, Error::Refused(Refusal::Form(_))), "{error:?}");
-    assert_eq!(mock.sent()[sent..], ["XY"]);
+    assert_eq!(sent(&sim)[before..], ["XY"]);
 }
 
-/// A sheet gripped and the head at (x, y): the guards' floor at 274 unless `floor`.
-fn held_at(x: i32, y: i32, floor: Option<i32>) -> (Mock, MockInstrument) {
-    let mock = Mock::letter(21.2, 1.4);
-    let mut instrument = mock.instrument();
+/// A sheet gripped and the head at (x, y): the guards' floor where `GP` leaves the
+/// sheet, 274 unless `floor`.
+fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstrument) {
+    let grip_y = floor.unwrap_or(Mechanics::default().grip_y);
+    let sim = SimulatedInstrument::builder()
+        .mechanics(Mechanics { grip_y, ..Mechanics::default() })
+        .build();
+    let mut instrument = sim.instrument(SheetAtStart::NotGripped);
     instrument.set_scale_factors(scale());
     instrument.grip_sheet().unwrap();
-    if let Some(floor) = floor {
-        mock.0.borrow_mut().y = floor;
-    }
-    instrument.head_position().unwrap();
-    {
-        let mut state = mock.0.borrow_mut();
-        state.x = x;
-        state.y = y;
-    }
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
     instrument.allow_reverse_moves(true);
-    (mock, instrument)
+    let head_move = HeadMove::new(XTicks::new(x), YTicks::new(y - grip_y));
+    if let Ok(head_move) = head_move {
+        instrument.move_head_by(head_move).unwrap();
+    }
+    assert_eq!(
+        instrument.head_position().unwrap(),
+        Position { x: XTicks::new(x), y: YTicks::new(y) }
+    );
+    (sim, instrument)
 }
 
 #[test]
 fn windows_outside_the_limits_send_nothing() {
     // test_dtp70.c, A3-05: an edge window beyond the limits is refused before anything is
     // sent, and a search of only such windows fails with the refusal.
-    let (mock, mut instrument) = held_at(100, 500, None);
+    let (sim, mut instrument) = held_at(100, 500, None);
     let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), 0.0, scale());
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
         dx_mm: 0.0,
@@ -417,16 +497,16 @@ fn windows_outside_the_limits_send_nothing() {
     assert!(error.is_retryable_by_reinserting());
     assert_eq!(scans, 0);
     assert_eq!(window_mm, 80.0);
-    assert_eq!(mock.sent().len(), sent);
+    assert_eq!(sent(&sim).len(), before);
 }
 
 #[test]
 fn a_window_raised_past_its_end_sends_nothing() {
     // test_dtp70.c, A3-06: a top to bottom window 38..42 mm under a floor at about 77 mm.
-    let (mock, mut instrument) = held_at(400, 1000, Some(1000));
+    let (sim, mut instrument) = held_at(400, 1000, Some(1000));
     assert_eq!(instrument.mechanism().y_floor(), Some(YTicks::new(1000)));
     let mapping = ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), scale());
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
         dx_mm: 0.0,
@@ -436,7 +516,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, window).unwrap();
     assert_eq!(outcome, WindowScan::NoEdge);
-    assert_eq!(mock.sent().len(), sent);
+    assert_eq!(sent(&sim).len(), before);
 }
 
 #[test]
@@ -514,24 +594,25 @@ fn nominal_offset() -> f64 {
 
 #[test]
 fn long_reverse_feeds_are_split() {
-    let (mock, mut instrument) = held_at(100, 1500, None);
+    let (sim, mut instrument) = held_at(100, 1500, None);
     let nominal = ChartMapping::nominal(XTicks::new(32), scale());
     let target = ChartPoint::new(0.0, 100.0);
     let ticks = nominal.chart_to_instrument(target);
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     move_to_chart_point(&mut instrument, &nominal, target).unwrap();
     let dx = ticks.x.get() - 100;
     let rest = ticks.y.get() - 1500 + 2 * 189;
     assert_eq!(
-        mock.sent()[sent..],
+        sent(&sim)[before..],
         ["XY".to_owned(), format!("MH {dx} -189"), "MH 0 -189".to_owned(), format!("MH 0 {rest}")]
     );
+    assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
     // No move is sent when none is needed.
-    let sent = mock.sent().len();
+    let before = sent(&sim).len();
     let here = nominal.instrument_to_chart(InstrumentPoint {
         x_ticks: f64::from(ticks.x.get()) + 0.5,
         y_ticks: f64::from(ticks.y.get()) + 0.5,
     });
     move_to_chart_point(&mut instrument, &nominal, here).unwrap();
-    assert_eq!(mock.sent()[sent..], ["XY"]);
+    assert_eq!(sent(&sim)[before..], ["XY"]);
 }

@@ -89,8 +89,8 @@ impl PageCalibration {
         }
     }
 
-    #[cfg(test)]
     /// What the calibrations of the page found so far (also after a failure).
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn info(&self) -> &CalibrationInfo {
         &self.info
@@ -156,15 +156,15 @@ impl Calibration {
         self.state.reflectance(&self.spectral, sample)
     }
 
-    #[cfg(test)]
     /// The calibration state (dark offsets, whites, lamp model).
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn state(&self) -> &ScanCalibration {
         &self.state
     }
 
-    #[cfg(test)]
     /// When the next mid-page update is due.
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn schedule(&self) -> &RecalibrationSchedule {
         &self.schedule

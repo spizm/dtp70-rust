@@ -54,9 +54,9 @@ pub(crate) struct ChartMapping {
 }
 
 impl ChartMapping {
-    #[cfg(test)]
     /// The mapping with chart point `offset` at instrument (0, 0), rotated by
     /// `rotation_rad`.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn new(offset: ChartPoint, rotation_rad: f64, scale: ScaleFactors) -> Self {
         Self::from_parts(offset.x.get(), offset.y.get(), rotation_rad, scale)
@@ -93,8 +93,8 @@ impl ChartMapping {
         ChartPoint { x: Millimetres(self.offset_x_mm), y: Millimetres(self.offset_y_mm) }
     }
 
-    #[cfg(test)]
     /// The rotation, radians.
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn rotation_rad(&self) -> f64 {
         self.rotation_rad

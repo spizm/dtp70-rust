@@ -39,8 +39,8 @@ pub(crate) const INIT_ROUNDS: u32 = 3;
 pub(crate) struct Model(String);
 
 impl Model {
-    #[cfg(test)]
     /// The model name, printable ("DTP70").
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn as_str(&self) -> &str {
         &self.0
