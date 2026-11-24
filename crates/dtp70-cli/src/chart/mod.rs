@@ -24,7 +24,9 @@ mod sheets;
 
 pub use check::{OtherPage, RepeatedSheet, SheetCheck};
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
-pub use sheets::{GridCell, Sheet, SheetGrid};
+#[cfg(test)]
+pub(crate) use sheets::GridCell;
+pub use sheets::{Sheet, SheetGrid};
 use thiserror::Error;
 
 use crate::cgats::{self, Cell, Document, Keyword, ParseError, Table};

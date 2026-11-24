@@ -88,7 +88,9 @@ fn every_option_of_read_is_accepted() {
     assert_eq!(args.calstd, Some(StandardArg::Xrga));
     assert_eq!(args.sheet, Some(2));
     assert!(args.resume);
-    assert_eq!(args.tolerance_names(), ["PatchOffset", "RecalTime"]);
+    let names: Vec<&str> =
+        args.driver.tolerance.iter().map(|setting| setting.tolerance.name()).collect();
+    assert_eq!(names, ["PatchOffset", "RecalTime"]);
     assert_eq!(args.device.selector(), DeviceSelector::Serial("002367".to_owned()));
     let plan = ReadPlan::new(&args, None).unwrap();
     assert_eq!(plan.format, OutputFormat::Json);

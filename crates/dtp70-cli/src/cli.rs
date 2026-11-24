@@ -282,14 +282,6 @@ pub struct DriverArgs {
     pub no_init_eject: bool,
 }
 
-impl ReadArgs {
-    /// The names of the tolerances given with `--tolerance`, in order.
-    #[must_use]
-    pub fn tolerance_names(&self) -> Vec<&'static str> {
-        self.driver.tolerance.iter().map(|setting| setting.tolerance.name()).collect()
-    }
-}
-
 impl DriverArgs {
     /// The driver's options for these arguments and a trigger mode.
     ///
