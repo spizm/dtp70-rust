@@ -1,0 +1,5 @@
+/target/
+/.worktrees/
+*.partial
+*.tmp
+.DS_Store

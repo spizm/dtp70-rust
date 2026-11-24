@@ -1,0 +1,29 @@
+[package]
+name = "dtp70"
+description = "Driver for the X-Rite DTP70 chart-reading spectrophotometer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["usb"]
+# The real USB transport (nusb). Without it the crate is pure computation over
+# the `Transport` trait and builds anywhere.
+usb = ["dep:nusb"]
+# The simulated instrument, for tests of this crate and of programs built on it.
+sim = []
+
+[dependencies]
+log.workspace = true
+thiserror.workspace = true
+nusb = { version = "0.2", optional = true }
+
+[dev-dependencies]
+dtp70 = { path = ".", features = ["sim"] }
+
+[lints]
+workspace = true

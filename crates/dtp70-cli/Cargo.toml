@@ -1,0 +1,21 @@
+[package]
+name = "dtp70-cli"
+description = "Command-line tool for the X-Rite DTP70 chart-reading spectrophotometer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "dtp70"
+path = "src/main.rs"
+
+[dependencies]
+log.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
