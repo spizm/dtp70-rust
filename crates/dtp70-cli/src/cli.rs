@@ -66,6 +66,8 @@ Not yet run on a real DTP70: only against the simulated instrument.";
 #[derive(Debug, Parser)]
 #[command(
     name = "dtp70",
+    // Usage lines say `dtp70` everywhere, not `dtp70.exe` on Windows.
+    bin_name = "dtp70",
     version,
     long_version = LONG_VERSION,
     about = "Read printed charts on an X-Rite DTP70 chart-reading spectrophotometer",
