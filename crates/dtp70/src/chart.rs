@@ -14,7 +14,9 @@
 //! high; an alignment bar one patch wide touching the grid on each side and spanning
 //! every row, black beside even rows (0, 2, ...) and plain paper beside odd rows; a
 //! leader of at least 30.5 mm above the grid and a trailer of at least 6.5 mm below it.
-//! The first (black) segment of each bar is the mark the alignment looks for.
+//! The first (black) segment of each bar is the mark the alignment looks for. The bars
+//! are the vendor's patch alignment columns: black and white patches alternating, the top
+//! one black, each one grid row high, on both sides of the grid.
 //!
 //! Pure: no I/O.
 
@@ -30,32 +32,43 @@ pub const MAX_ROWS: usize = 300;
 /// Most columns (passes) of a chart.
 pub const MAX_COLS: usize = 300;
 
-/// Smallest patch pitch on either axis, mm (the vendor's limit).
+/// Smallest patch pitch on either axis, mm: the vendor's minimum patch width and height.
+/// The vendor also asks for 10 mm patches to scan without per-row alignment marks; this
+/// driver always aligns each row on the patch alignment columns, so 6 mm is accepted.
 pub const MIN_PITCH_MM: f64 = 6.0;
 
-/// Largest patch pitch on either axis, mm (the vendor's limit).
+/// Largest patch pitch on either axis, mm. A driver rule: the vendor documents no
+/// largest patch size, and nothing in the driver's numerics depends on 20 mm.
 pub const MAX_PITCH_MM: f64 = 20.0;
 
-/// Smallest grid top y, the leader, mm (the vendor's limit).
+/// Smallest grid top y, the leader, mm: the vendor's minimum top margin (it recommends
+/// 32 mm). The instrument keeps its grip on the sheet only while the paper reaches this
+/// far, which the first row's scan needs.
 pub const MIN_LEADER_MM: f64 = 30.5;
 
 /// Paper the layout guarantees after the last row, mm. The Y ceiling of a read is the
-/// grid bottom plus this.
+/// grid bottom plus this. A driver rule: the vendor documents a bottom margin of 6.35 mm,
+/// and this is 0.15 mm more.
 pub const MIN_TRAILER_MM: f64 = 6.5;
 
 /// Farthest from the leading edge the grid bottom plus the trailer may be, mm: an A4
 /// sheet. A driver rule: the sheet length is not known to the driver, and without it a
-/// mistyped origin would make it feed paper far beyond any sheet.
+/// mistyped origin would make it feed paper far beyond any sheet. The instrument itself
+/// is documented to take sheets up to 381 mm long (320 mm for a target aligned once on a
+/// bar and scanned without alignment of each row).
 pub const MAX_SHEET_LENGTH_MM: f64 = 297.0;
 
 /// Farthest a bar's outer edge may be from the centre line, mm: half the widest sheet
-/// the instrument takes (225 mm). A driver rule.
+/// the instrument takes, 225 mm (the vendor's maximum sheet width; the minimum is
+/// 88.9 mm). The sheet's real width is not known to the driver.
 pub const MAX_HALF_WIDTH_MM: f64 = 112.5;
 
 /// Tolerance of the zero and unit tests on the grid's arguments, mm.
 pub const GEOMETRY_EPSILON_MM: f64 = 1e-3;
 
-/// The measuring aperture, mm: a reading averages a spot this wide.
+/// The measuring aperture, mm: a reading averages a spot this wide. The value the
+/// driver's numerics use (patch windows, edge scans); the vendor specifies a spot of
+/// 3.2 mm diameter.
 pub const APERTURE_MM: f64 = 3.4;
 
 /// How far right of the white plaque the centre line of a sheet lies, mm (the instrument
