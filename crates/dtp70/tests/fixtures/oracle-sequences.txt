@@ -1,0 +1,2643 @@
+## rescan.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## rescan.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row 0: rescan: move to the start, HS v, MS, HS back
+  117  XY
+  118  MH -721 0
+  119  HS 488
+  120  MS 721 0 *
+  121  HS 599
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  122  XY
+  123  MH -60 0
+  124  XY
+  125  AS 540 94 2 0 *
+  126  XY
+# row 1 (R->L): MU to the start, MS
+  127  XY
+  128  MH 0 1
+  129  MS -599 0 *
+# row 1: rescan: move to the start, HS v, MS, HS back
+  130  XY
+  131  MH 599 0
+  132  HS 488
+  133  MS -599 0 *
+  134  HS 599
+# after row 1: recalibration check (9.5 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  135  MR
+  136  HS 1000
+  137  XY
+  138  MH -166 0
+  139  ML 2
+      (wait 50 ms)
+  140  CS 25 *
+  141  XY
+  142  MH 52 0
+  143  ML 1
+      (wait 50 ms)
+  144  SR 100
+  145  CS 25 *
+  146  SS
+  147  GG 0
+  148  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  149  XY
+  150  MH 183 0
+  151  XY
+  152  AS 540 94 2 0 *
+  153  XY
+  154  XY
+  155  AS 540 39 1 0 *
+  156  XY
+# row 2 (L->R): MU to the start, MS
+  157  XY
+  158  MH -22 1
+  159  LM
+  160  MS 721 0 *
+# row 2: rescan: move to the start, HS v, MS, HS back
+  161  XY
+  162  MH -721 0
+  163  HS 488
+  164  MS 721 0 *
+  165  HS 599
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  166  XY
+  167  MH -60 0
+  168  XY
+  169  AS 540 94 2 0 *
+  170  XY
+# row 3 (R->L): MU to the start, MS
+  171  XY
+  172  MH 0 1
+  173  MS -599 0 *
+# row 3: rescan: move to the start, HS v, MS, HS back
+  174  XY
+  175  MH 599 0
+  176  HS 488
+  177  MS -599 0 *
+  178  HS 599
+# after row 3: recalibration check (11.5 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  179  MR
+  180  HS 1000
+  181  XY
+  182  MH -166 0
+  183  ML 2
+      (wait 50 ms)
+  184  CS 25 *
+  185  XY
+  186  MH 52 0
+  187  ML 1
+      (wait 50 ms)
+  188  SR 100
+  189  CS 25 *
+  190  SS
+  191  GG 0
+  192  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  193  XY
+  194  MH 183 0
+  195  XY
+  196  AS 540 94 2 0 *
+  197  XY
+  198  XY
+  199  AS 540 39 1 0 *
+  200  XY
+# row 4 (L->R): MU to the start, MS
+  201  XY
+  202  MH -22 0
+  203  LM
+  204  MS 721 0 *
+# row 4: rescan: move to the start, HS v, MS, HS back
+  205  XY
+  206  MH -721 0
+  207  HS 488
+  208  MS 721 0 *
+  209  HS 599
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  210  XY
+  211  MH -60 0
+  212  XY
+  213  AS 540 94 2 0 *
+  214  XY
+# row 5 (R->L): MU to the start, MS
+  215  XY
+  216  MH 0 1
+  217  MS -599 0 *
+# row 5: rescan: move to the start, HS v, MS, HS back
+  218  XY
+  219  MH 599 0
+  220  HS 488
+  221  MS -599 0 *
+  222  HS 599
+## rescan.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  223  LP 0
+  224  EP
+# xy_clear: LED ready (IS 01 if not already)
+## rescan.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  225  IS 0
+## wide.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## wide.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 107 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 760 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -680 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH -12 0
+  116  MS 865 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -44 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -759 0 *
+# after row 1: recalibration check (4.4 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -86 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 103 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 1
+  149  LM
+  150  MS 865 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  151  XY
+  152  MH -44 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+# row 3 (R->L): MU to the start, MS
+  156  XY
+  157  MH 0 1
+  158  MS -759 0 *
+# after row 3: recalibration check (6.4 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  159  MR
+  160  HS 1000
+  161  XY
+  162  MH -86 0
+  163  ML 2
+      (wait 50 ms)
+  164  CS 25 *
+  165  XY
+  166  MH 52 0
+  167  ML 1
+      (wait 50 ms)
+  168  SR 100
+  169  CS 25 *
+  170  SS
+  171  GG 0
+  172  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  173  XY
+  174  MH 103 0
+  175  XY
+  176  AS 540 94 2 0 *
+  177  XY
+  178  XY
+  179  AS 540 39 1 0 *
+  180  XY
+# row 4 (L->R): MU to the start, MS
+  181  XY
+  182  MH -22 0
+  183  LM
+  184  MS 865 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  185  XY
+  186  MH -44 0
+  187  XY
+  188  AS 540 94 2 0 *
+  189  XY
+# row 5 (R->L): MU to the start, MS
+  190  XY
+  191  MH 0 1
+  192  MS -759 0 *
+## wide.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  193  LP 0
+  194  EP
+# xy_clear: LED ready (IS 01 if not already)
+## wide.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  195  IS 0
+## lamp-off.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## lamp-off.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 183 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 1
+  149  LM
+  150  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  151  XY
+  152  MH -60 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+# row 3 (R->L): MU to the start, MS
+  156  XY
+  157  MH 0 1
+# full calibration: MR; SR 100; CS 1 (t1)
+  158  MR
+  159  SR 100
+  160  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+  161  HS 1000
+  162  XY
+  163  MH -765 0
+  164  ML 2
+      (wait 50 ms)
+  165  LM 0
+  166  CS 25 *
+  167  LM 1
+  168  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  169  XY
+  170  MH 52 0
+  171  ML 1
+      (wait 50 ms)
+  172  CS 1 *
+  173  CS 397 *
+  174  CS 25 *
+      (wait 1000 ms)
+  175  CS 25 *
+# health check: SS?, GG 00?
+  176  SS
+  177  GG 0
+# UV filter check: UR 00?, UR 01?
+  178  UR 0
+  179  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  180  CS 1 *
+  181  XY
+  182  MH 18 0
+  183  ML 3
+      (wait 50 ms)
+  184  CS 1 *
+  185  HS 599
+  186  XY
+  187  MH 729 0
+  188  MS -599 0 *
+# after row 3: recalibration check (2.4 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  189  MR
+  190  HS 1000
+  191  XY
+  192  MH -166 0
+  193  ML 2
+      (wait 50 ms)
+  194  CS 25 *
+  195  XY
+  196  MH 52 0
+  197  ML 1
+      (wait 50 ms)
+  198  SR 100
+  199  CS 25 *
+  200  SS
+  201  GG 0
+  202  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  203  XY
+  204  MH 183 0
+  205  XY
+  206  AS 540 94 2 0 *
+  207  XY
+  208  XY
+  209  AS 540 39 1 0 *
+  210  XY
+# row 4 (L->R): MU to the start, MS
+  211  XY
+  212  MH -22 0
+  213  LM
+  214  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  215  XY
+  216  MH -60 0
+  217  XY
+  218  AS 540 94 2 0 *
+  219  XY
+# row 5 (R->L): MU to the start, MS
+  220  XY
+  221  MH 0 1
+  222  MS -599 0 *
+## lamp-off.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  223  LP 0
+  224  EP
+# xy_clear: LED ready (IS 01 if not already)
+## lamp-off.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  225  IS 0
+## slip.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## slip.read: dtp70_core_read_chart; returned: 0x39 (Maximum offset exceeded)
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 183 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+# error after GP: LED red (IS 02) before the clean-up
+  144  IS 2
+# error clean-up: lamp off, eject
+  145  LP 0
+  146  EP
+## slip.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+# xy_clear: LED ready (IS 01 if not already)
+  147  IS 1
+## slip-next.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+  148  MT
+# grip the sheet
+  149  GP
+## slip-next.read: dtp70_core_read_chart; returned: OK
+  150  HS 1000
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+  151  ML 1
+  152  XY
+# page alignment: top edge of the left mark (AS T->B)
+  153  XY
+  154  MH 187 1146
+  155  AS 540 189 2 0 *
+  156  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+  157  XY
+  158  MH 600 -189
+  159  AS 540 189 2 0 *
+  160  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+  161  XY
+  162  MH -520 -34
+  163  AS 540 201 1 0 *
+  164  XY
+  165  AS 540 201 0 0 *
+  166  XY
+# rows: row head speed: HS v
+  167  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+  168  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+  169  MR
+  170  SR 100
+  171  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+  172  HS 1000
+  173  XY
+  174  MH 50 0
+  175  ML 2
+      (wait 50 ms)
+  176  LM 0
+  177  CS 25 *
+  178  LM 1
+  179  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  180  XY
+  181  MH 52 0
+  182  ML 1
+      (wait 50 ms)
+  183  CS 1 *
+  184  CS 25 *
+      (wait 1000 ms)
+  185  CS 25 *
+# health check: SS?, GG 00?
+  186  SS
+  187  GG 0
+# UV filter check: UR 00?, UR 01?
+  188  UR 0
+  189  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  190  CS 1 *
+  191  XY
+  192  MH 18 0
+  193  ML 3
+      (wait 50 ms)
+  194  CS 1 *
+  195  HS 599
+  196  XY
+  197  MH 68 0
+  198  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  199  XY
+  200  MH -60 0
+  201  XY
+  202  AS 540 94 2 0 *
+  203  XY
+# row 1 (R->L): MU to the start, MS
+  204  XY
+  205  MH 0 1
+  206  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  207  MR
+  208  HS 1000
+  209  XY
+  210  MH -166 0
+  211  ML 2
+      (wait 50 ms)
+  212  CS 25 *
+  213  XY
+  214  MH 52 0
+  215  ML 1
+      (wait 50 ms)
+  216  SR 100
+  217  CS 25 *
+  218  SS
+  219  GG 0
+  220  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  221  XY
+  222  MH 183 0
+  223  XY
+  224  AS 540 94 2 0 *
+  225  XY
+  226  XY
+  227  AS 540 39 1 0 *
+  228  XY
+# row 2 (L->R): MU to the start, MS
+  229  XY
+  230  MH -22 1
+  231  LM
+  232  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  233  XY
+  234  MH -60 0
+  235  XY
+  236  AS 540 94 2 0 *
+  237  XY
+# row 3 (R->L): MU to the start, MS
+  238  XY
+  239  MH 0 1
+  240  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  241  MR
+  242  HS 1000
+  243  XY
+  244  MH -166 0
+  245  ML 2
+      (wait 50 ms)
+  246  CS 25 *
+  247  XY
+  248  MH 52 0
+  249  ML 1
+      (wait 50 ms)
+  250  SR 100
+  251  CS 25 *
+  252  SS
+  253  GG 0
+  254  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  255  XY
+  256  MH 183 0
+  257  XY
+  258  AS 540 94 2 0 *
+  259  XY
+  260  XY
+  261  AS 540 39 1 0 *
+  262  XY
+# row 4 (L->R): MU to the start, MS
+  263  XY
+  264  MH -22 0
+  265  LM
+  266  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  267  XY
+  268  MH -60 0
+  269  XY
+  270  AS 540 94 2 0 *
+  271  XY
+# row 5 (R->L): MU to the start, MS
+  272  XY
+  273  MH 0 1
+  274  MS -599 0 *
+## slip-next.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  275  LP 0
+  276  EP
+# xy_clear: LED ready (IS 01 if not already)
+## slip.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  277  IS 0
+## stream-abort.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## stream-abort.read: dtp70_core_read_chart; returned: 0x14 (Aborted by user)
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 183 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 1
+  149  LM
+  150  MS 721 0 *
+# button held or status 0x14: poll every 500 ms while 0x14 (at most 20 s)
+  151  IS 1
+# error clean-up: lamp off, eject
+  152  LP 0
+  153  EP
+## stream-abort.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+# xy_clear: LED ready (IS 01 if not already)
+## stream-abort-next.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+  154  MT
+# grip the sheet
+  155  GP
+## stream-abort-next.read: dtp70_core_read_chart; returned: OK
+  156  HS 1000
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+  157  ML 1
+  158  XY
+# page alignment: top edge of the left mark (AS T->B)
+  159  XY
+  160  MH 187 1146
+  161  AS 540 189 2 0 *
+  162  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+  163  XY
+  164  MH 600 -189
+  165  AS 540 189 2 0 *
+  166  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+  167  XY
+  168  MH -520 -34
+  169  AS 540 201 1 0 *
+  170  XY
+  171  AS 540 201 0 0 *
+  172  XY
+# rows: row head speed: HS v
+  173  SR
+  174  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+  175  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+  176  MR
+  177  SR 100
+  178  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+  179  HS 1000
+  180  XY
+  181  MH 50 0
+  182  ML 2
+      (wait 50 ms)
+  183  LM 0
+  184  CS 25 *
+  185  LM 1
+  186  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  187  XY
+  188  MH 52 0
+  189  ML 1
+      (wait 50 ms)
+  190  CS 1 *
+  191  CS 25 *
+      (wait 1000 ms)
+  192  CS 25 *
+# health check: SS?, GG 00?
+  193  SS
+  194  GG 0
+# UV filter check: UR 00?, UR 01?
+  195  UR 0
+  196  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  197  CS 1 *
+  198  XY
+  199  MH 18 0
+  200  ML 3
+      (wait 50 ms)
+  201  CS 1 *
+  202  HS 599
+  203  XY
+  204  MH 68 0
+  205  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  206  XY
+  207  MH -60 0
+  208  XY
+  209  AS 540 94 2 0 *
+  210  XY
+# row 1 (R->L): MU to the start, MS
+  211  XY
+  212  MH 0 1
+  213  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  214  MR
+  215  HS 1000
+  216  XY
+  217  MH -166 0
+  218  ML 2
+      (wait 50 ms)
+  219  CS 25 *
+  220  XY
+  221  MH 52 0
+  222  ML 1
+      (wait 50 ms)
+  223  SR 100
+  224  CS 25 *
+  225  SS
+  226  GG 0
+  227  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  228  XY
+  229  MH 183 0
+  230  XY
+  231  AS 540 94 2 0 *
+  232  XY
+  233  XY
+  234  AS 540 39 1 0 *
+  235  XY
+# row 2 (L->R): MU to the start, MS
+  236  XY
+  237  MH -22 1
+  238  LM
+  239  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  240  XY
+  241  MH -60 0
+  242  XY
+  243  AS 540 94 2 0 *
+  244  XY
+# row 3 (R->L): MU to the start, MS
+  245  XY
+  246  MH 0 1
+  247  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  248  MR
+  249  HS 1000
+  250  XY
+  251  MH -166 0
+  252  ML 2
+      (wait 50 ms)
+  253  CS 25 *
+  254  XY
+  255  MH 52 0
+  256  ML 1
+      (wait 50 ms)
+  257  SR 100
+  258  CS 25 *
+  259  SS
+  260  GG 0
+  261  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  262  XY
+  263  MH 183 0
+  264  XY
+  265  AS 540 94 2 0 *
+  266  XY
+  267  XY
+  268  AS 540 39 1 0 *
+  269  XY
+# row 4 (L->R): MU to the start, MS
+  270  XY
+  271  MH -22 0
+  272  LM
+  273  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  274  XY
+  275  MH -60 0
+  276  XY
+  277  AS 540 94 2 0 *
+  278  XY
+# row 5 (R->L): MU to the start, MS
+  279  XY
+  280  MH 0 1
+  281  MS -599 0 *
+## stream-abort-next.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  282  LP 0
+  283  EP
+# xy_clear: LED ready (IS 01 if not already)
+## stream-abort.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  284  IS 0
+## a4.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## a4.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 127 1
+   73  AS 540 122 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 720 -122
+   77  AS 540 122 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -640 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 8 0
+  116  MS 841 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -719 0 *
+# after row 1: recalibration check (4.3 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -106 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 123 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 0
+  149  LM
+  150  MS 841 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  151  XY
+  152  MH -60 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+# row 3 (R->L): MU to the start, MS
+  156  XY
+  157  MH 0 1
+  158  MS -719 0 *
+# after row 3: recalibration check (6.3 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  159  MR
+  160  HS 1000
+  161  XY
+  162  MH -106 0
+  163  ML 2
+      (wait 50 ms)
+  164  CS 25 *
+  165  XY
+  166  MH 52 0
+  167  ML 1
+      (wait 50 ms)
+  168  SR 100
+  169  CS 25 *
+  170  SS
+  171  GG 0
+  172  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  173  XY
+  174  MH 123 0
+  175  XY
+  176  AS 540 94 2 0 *
+  177  XY
+  178  XY
+  179  AS 540 39 1 0 *
+  180  XY
+# row 4 (L->R): MU to the start, MS
+  181  XY
+  182  MH -22 1
+  183  LM
+  184  MS 841 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  185  XY
+  186  MH -60 0
+  187  XY
+  188  AS 540 94 2 0 *
+  189  XY
+# row 5 (R->L): MU to the start, MS
+  190  XY
+  191  MH 0 1
+  192  MS -719 0 *
+# after row 5: recalibration check (6.3 s since the last, interval 6.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  193  MR
+  194  HS 1000
+  195  XY
+  196  MH -106 0
+  197  ML 2
+      (wait 50 ms)
+  198  CS 25 *
+  199  XY
+  200  MH 52 0
+  201  ML 1
+      (wait 50 ms)
+  202  SR 100
+  203  CS 25 *
+  204  SS
+  205  GG 0
+  206  HS 599
+# row alignment before row 6: move to the bar, AS T->B (Y), AS R->L (X)
+  207  XY
+  208  MH 123 0
+  209  XY
+  210  AS 540 94 2 0 *
+  211  XY
+  212  XY
+  213  AS 540 39 1 0 *
+  214  XY
+# row 6 (L->R): MU to the start, MS
+  215  XY
+  216  MH -22 0
+  217  LM
+  218  MS 841 0 *
+# row alignment before row 7: move to the bar, AS T->B (Y)
+  219  XY
+  220  MH -60 0
+  221  XY
+  222  AS 540 94 2 0 *
+  223  XY
+# row 7 (R->L): MU to the start, MS
+  224  XY
+  225  MH 0 1
+  226  MS -719 0 *
+# after row 7: recalibration check (6.3 s since the last, interval 9.0 s)
+# row alignment before row 8: move to the bar, AS T->B (Y), AS R->L (X)
+  227  XY
+  228  MH -1 0
+  229  XY
+  230  AS 540 94 2 0 *
+  231  XY
+  232  XY
+  233  AS 540 39 1 0 *
+  234  XY
+# row 8 (L->R): MU to the start, MS
+  235  XY
+  236  MH -22 1
+  237  MS 841 0 *
+# row alignment before row 9: move to the bar, AS T->B (Y)
+  238  XY
+  239  MH -60 0
+  240  XY
+  241  AS 540 94 2 0 *
+  242  XY
+# row 9 (R->L): MU to the start, MS
+  243  XY
+  244  MH 0 1
+  245  MS -719 0 *
+# after row 9: recalibration check (12.4 s since the last, interval 9.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  246  MR
+  247  HS 1000
+  248  XY
+  249  MH -106 0
+  250  ML 2
+      (wait 50 ms)
+  251  CS 25 *
+  252  XY
+  253  MH 52 0
+  254  ML 1
+      (wait 50 ms)
+  255  SR 100
+  256  CS 25 *
+  257  SS
+  258  GG 0
+  259  HS 599
+# row alignment before row 10: move to the bar, AS T->B (Y), AS R->L (X)
+  260  XY
+  261  MH 123 0
+  262  XY
+  263  AS 540 94 2 0 *
+  264  XY
+  265  XY
+  266  AS 540 39 1 0 *
+  267  XY
+# row 10 (L->R): MU to the start, MS
+  268  XY
+  269  MH -22 0
+  270  LM
+  271  MS 841 0 *
+# row alignment before row 11: move to the bar, AS T->B (Y)
+  272  XY
+  273  MH -60 0
+  274  XY
+  275  AS 540 94 2 0 *
+  276  XY
+# row 11 (R->L): MU to the start, MS
+  277  XY
+  278  MH 0 1
+  279  MS -719 0 *
+# after row 11: recalibration check (6.3 s since the last, interval 12.0 s)
+# row alignment before row 12: move to the bar, AS T->B (Y), AS R->L (X)
+  280  XY
+  281  MH -1 0
+  282  XY
+  283  AS 540 94 2 0 *
+  284  XY
+  285  XY
+  286  AS 540 39 1 0 *
+  287  XY
+# row 12 (L->R): MU to the start, MS
+  288  XY
+  289  MH -22 1
+  290  MS 841 0 *
+# row alignment before row 13: move to the bar, AS T->B (Y)
+  291  XY
+  292  MH -60 0
+  293  XY
+  294  AS 540 94 2 0 *
+  295  XY
+# row 13 (R->L): MU to the start, MS
+  296  XY
+  297  MS -719 0 *
+# after row 13: recalibration check (12.3 s since the last, interval 12.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  298  MR
+  299  HS 1000
+  300  XY
+  301  MH -106 0
+  302  ML 2
+      (wait 50 ms)
+  303  CS 25 *
+  304  XY
+  305  MH 52 0
+  306  ML 1
+      (wait 50 ms)
+  307  SR 100
+  308  CS 25 *
+  309  SS
+  310  GG 0
+  311  HS 599
+# row alignment before row 14: move to the bar, AS T->B (Y), AS R->L (X)
+  312  XY
+  313  MH 123 0
+  314  XY
+  315  AS 540 94 2 0 *
+  316  XY
+  317  XY
+  318  AS 540 39 1 0 *
+  319  XY
+# row 14 (L->R): MU to the start, MS
+  320  XY
+  321  MH -22 1
+  322  LM
+  323  MS 841 0 *
+# row alignment before row 15: move to the bar, AS T->B (Y)
+  324  XY
+  325  MH -60 0
+  326  XY
+  327  AS 540 94 2 0 *
+  328  XY
+# row 15 (R->L): MU to the start, MS
+  329  XY
+  330  MH 0 1
+  331  MS -719 0 *
+# after row 15: recalibration check (6.3 s since the last, interval 12.0 s)
+# row alignment before row 16: move to the bar, AS T->B (Y), AS R->L (X)
+  332  XY
+  333  MH -1 0
+  334  XY
+  335  AS 540 94 2 0 *
+  336  XY
+  337  XY
+  338  AS 540 39 1 0 *
+  339  XY
+# row 16 (L->R): MU to the start, MS
+  340  XY
+  341  MH -22 1
+  342  MS 841 0 *
+# row alignment before row 17: move to the bar, AS T->B (Y)
+  343  XY
+  344  MH -60 0
+  345  XY
+  346  AS 540 94 2 0 *
+  347  XY
+# row 17 (R->L): MU to the start, MS
+  348  XY
+  349  MS -719 0 *
+# after row 17: recalibration check (12.3 s since the last, interval 12.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  350  MR
+  351  HS 1000
+  352  XY
+  353  MH -106 0
+  354  ML 2
+      (wait 50 ms)
+  355  CS 25 *
+  356  XY
+  357  MH 52 0
+  358  ML 1
+      (wait 50 ms)
+  359  SR 100
+  360  CS 25 *
+  361  SS
+  362  GG 0
+  363  HS 599
+# row alignment before row 18: move to the bar, AS T->B (Y), AS R->L (X)
+  364  XY
+  365  MH 123 0
+  366  XY
+  367  AS 540 94 2 0 *
+  368  XY
+  369  XY
+  370  AS 540 39 1 0 *
+  371  XY
+# row 18 (L->R): MU to the start, MS
+  372  XY
+  373  MH -22 1
+  374  LM
+  375  MS 841 0 *
+# row alignment before row 19: move to the bar, AS T->B (Y)
+  376  XY
+  377  MH -60 0
+  378  XY
+  379  AS 540 94 2 0 *
+  380  XY
+# row 19 (R->L): MU to the start, MS
+  381  XY
+  382  MH 0 1
+  383  MS -719 0 *
+# after row 19: recalibration check (6.3 s since the last, interval 12.0 s)
+# row alignment before row 20: move to the bar, AS T->B (Y), AS R->L (X)
+  384  XY
+  385  MH -1 0
+  386  XY
+  387  AS 540 94 2 0 *
+  388  XY
+  389  XY
+  390  AS 540 39 1 0 *
+  391  XY
+# row 20 (L->R): MU to the start, MS
+  392  XY
+  393  MH -22 1
+  394  MS 841 0 *
+# row alignment before row 21: move to the bar, AS T->B (Y)
+  395  XY
+  396  MH -60 0
+  397  XY
+  398  AS 540 94 2 0 *
+  399  XY
+# row 21 (R->L): MU to the start, MS
+  400  XY
+  401  MS -719 0 *
+# after row 21: recalibration check (12.3 s since the last, interval 12.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  402  MR
+  403  HS 1000
+  404  XY
+  405  MH -106 0
+  406  ML 2
+      (wait 50 ms)
+  407  CS 25 *
+  408  XY
+  409  MH 52 0
+  410  ML 1
+      (wait 50 ms)
+  411  SR 100
+  412  CS 25 *
+  413  SS
+  414  GG 0
+  415  HS 599
+# row alignment before row 22: move to the bar, AS T->B (Y), AS R->L (X)
+  416  XY
+  417  MH 123 0
+  418  XY
+  419  AS 540 94 2 0 *
+  420  XY
+  421  XY
+  422  AS 540 39 1 0 *
+  423  XY
+# row 22 (L->R): MU to the start, MS
+  424  XY
+  425  MH -22 1
+  426  LM
+  427  MS 841 0 *
+# row alignment before row 23: move to the bar, AS T->B (Y)
+  428  XY
+  429  MH -60 0
+  430  XY
+  431  AS 540 94 2 0 *
+  432  XY
+# row 23 (R->L): MU to the start, MS
+  433  XY
+  434  MH 0 1
+  435  MS -719 0 *
+# after row 23: recalibration check (6.3 s since the last, interval 12.0 s)
+# row alignment before row 24: move to the bar, AS T->B (Y), AS R->L (X)
+  436  XY
+  437  MH -1 0
+  438  XY
+  439  AS 540 94 2 0 *
+  440  XY
+  441  XY
+  442  AS 540 39 1 0 *
+  443  XY
+# row 24 (L->R): MU to the start, MS
+  444  XY
+  445  MH -22 0
+  446  MS 841 0 *
+## a4.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  447  LP 0
+  448  EP
+# xy_clear: LED ready (IS 01 if not already)
+## a4.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  449  IS 0
+## first.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## first.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 183 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 1
+  149  LM
+  150  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  151  XY
+  152  MH -60 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+# row 3 (R->L): MU to the start, MS
+  156  XY
+  157  MH 0 1
+  158  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  159  MR
+  160  HS 1000
+  161  XY
+  162  MH -166 0
+  163  ML 2
+      (wait 50 ms)
+  164  CS 25 *
+  165  XY
+  166  MH 52 0
+  167  ML 1
+      (wait 50 ms)
+  168  SR 100
+  169  CS 25 *
+  170  SS
+  171  GG 0
+  172  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  173  XY
+  174  MH 183 0
+  175  XY
+  176  AS 540 94 2 0 *
+  177  XY
+  178  XY
+  179  AS 540 39 1 0 *
+  180  XY
+# row 4 (L->R): MU to the start, MS
+  181  XY
+  182  MH -22 0
+  183  LM
+  184  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  185  XY
+  186  MH -60 0
+  187  XY
+  188  AS 540 94 2 0 *
+  189  XY
+# row 5 (R->L): MU to the start, MS
+  190  XY
+  191  MH 0 1
+  192  MS -599 0 *
+## first.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  193  LP 0
+  194  EP
+# xy_clear: LED ready (IS 01 if not already)
+## second.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+  195  MT
+# grip the sheet
+  196  GP
+## second.read: dtp70_core_read_chart; returned: OK
+  197  HS 1000
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+  198  ML 1
+  199  XY
+# page alignment: top edge of the left mark (AS T->B)
+  200  XY
+  201  MH 187 1146
+  202  AS 540 189 2 0 *
+  203  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+  204  XY
+  205  MH 600 -189
+  206  AS 540 189 2 0 *
+  207  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+  208  XY
+  209  MH -520 -34
+  210  AS 540 201 1 0 *
+  211  XY
+  212  AS 540 201 0 0 *
+  213  XY
+# rows: row head speed: HS v
+  214  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+  215  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+  216  MR
+  217  SR 100
+  218  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+  219  HS 1000
+  220  XY
+  221  MH 50 0
+  222  ML 2
+      (wait 50 ms)
+  223  LM 0
+  224  CS 25 *
+  225  LM 1
+  226  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  227  XY
+  228  MH 52 0
+  229  ML 1
+      (wait 50 ms)
+  230  CS 1 *
+  231  CS 25 *
+      (wait 1000 ms)
+  232  CS 25 *
+# health check: SS?, GG 00?
+  233  SS
+  234  GG 0
+# UV filter check: UR 00?, UR 01?
+  235  UR 0
+  236  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  237  CS 1 *
+  238  XY
+  239  MH 18 0
+  240  ML 3
+      (wait 50 ms)
+  241  CS 1 *
+  242  HS 599
+  243  XY
+  244  MH 68 0
+  245  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  246  XY
+  247  MH -60 0
+  248  XY
+  249  AS 540 94 2 0 *
+  250  XY
+# row 1 (R->L): MU to the start, MS
+  251  XY
+  252  MH 0 1
+  253  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  254  MR
+  255  HS 1000
+  256  XY
+  257  MH -166 0
+  258  ML 2
+      (wait 50 ms)
+  259  CS 25 *
+  260  XY
+  261  MH 52 0
+  262  ML 1
+      (wait 50 ms)
+  263  SR 100
+  264  CS 25 *
+  265  SS
+  266  GG 0
+  267  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  268  XY
+  269  MH 183 0
+  270  XY
+  271  AS 540 94 2 0 *
+  272  XY
+  273  XY
+  274  AS 540 39 1 0 *
+  275  XY
+# row 2 (L->R): MU to the start, MS
+  276  XY
+  277  MH -22 1
+  278  LM
+  279  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  280  XY
+  281  MH -60 0
+  282  XY
+  283  AS 540 94 2 0 *
+  284  XY
+# row 3 (R->L): MU to the start, MS
+  285  XY
+  286  MH 0 1
+  287  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  288  MR
+  289  HS 1000
+  290  XY
+  291  MH -166 0
+  292  ML 2
+      (wait 50 ms)
+  293  CS 25 *
+  294  XY
+  295  MH 52 0
+  296  ML 1
+      (wait 50 ms)
+  297  SR 100
+  298  CS 25 *
+  299  SS
+  300  GG 0
+  301  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  302  XY
+  303  MH 183 0
+  304  XY
+  305  AS 540 94 2 0 *
+  306  XY
+  307  XY
+  308  AS 540 39 1 0 *
+  309  XY
+# row 4 (L->R): MU to the start, MS
+  310  XY
+  311  MH -22 0
+  312  LM
+  313  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  314  XY
+  315  MH -60 0
+  316  XY
+  317  AS 540 94 2 0 *
+  318  XY
+# row 5 (R->L): MU to the start, MS
+  319  XY
+  320  MH 0 1
+  321  MS -599 0 *
+## second.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  322  LP 0
+  323  EP
+# xy_clear: LED ready (IS 01 if not already)
+## second.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  324  IS 0
+## edge-retry.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## edge-retry.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+   75  XY
+   76  MH 20 -189
+   77  AS 540 189 2 0 *
+   78  XY
+   79  XY
+   80  MH -40 -189
+   81  AS 540 189 2 0 *
+   82  XY
+   83  XY
+   84  MH 60 -189
+   85  AS 540 189 2 0 *
+   86  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   87  XY
+   88  MH 560 -189
+   89  AS 540 189 2 0 *
+   90  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   91  XY
+   92  MH -480 -34
+   93  AS 540 201 1 0 *
+   94  XY
+   95  AS 540 201 0 0 *
+   96  XY
+# rows: row head speed: HS v
+   97  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   98  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   99  MR
+  100  SR 100
+  101  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+  102  HS 1000
+  103  XY
+  104  MH 50 0
+  105  ML 2
+      (wait 50 ms)
+  106  LM 0
+  107  CS 25 *
+  108  LM 1
+  109  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  110  XY
+  111  MH 52 0
+  112  ML 1
+      (wait 50 ms)
+  113  CS 1 *
+  114  CS 25 *
+      (wait 1000 ms)
+  115  CS 25 *
+# health check: SS?, GG 00?
+  116  SS
+  117  GG 0
+# UV filter check: UR 00?, UR 01?
+  118  UR 0
+  119  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  120  CS 1 *
+  121  XY
+  122  MH 18 0
+  123  ML 3
+      (wait 50 ms)
+  124  CS 1 *
+  125  HS 599
+  126  XY
+  127  MH 72 0
+  128  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  129  XY
+  130  MH -60 0
+  131  XY
+  132  AS 540 94 2 0 *
+  133  XY
+# row 1 (R->L): MU to the start, MS
+  134  XY
+  135  MH 0 1
+  136  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  137  MR
+  138  HS 1000
+  139  XY
+  140  MH -170 0
+  141  ML 2
+      (wait 50 ms)
+  142  CS 25 *
+  143  XY
+  144  MH 52 0
+  145  ML 1
+      (wait 50 ms)
+  146  SR 100
+  147  CS 25 *
+  148  SS
+  149  GG 0
+  150  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  151  XY
+  152  MH 187 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+  156  XY
+  157  AS 540 39 1 0 *
+  158  XY
+# row 2 (L->R): MU to the start, MS
+  159  XY
+  160  MH -26 1
+  161  LM
+  162  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  163  XY
+  164  MH -60 0
+  165  XY
+  166  AS 540 94 2 0 *
+  167  XY
+# row 3 (R->L): MU to the start, MS
+  168  XY
+  169  MH 0 1
+  170  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  171  MR
+  172  HS 1000
+  173  XY
+  174  MH -166 0
+  175  ML 2
+      (wait 50 ms)
+  176  CS 25 *
+  177  XY
+  178  MH 52 0
+  179  ML 1
+      (wait 50 ms)
+  180  SR 100
+  181  CS 25 *
+  182  SS
+  183  GG 0
+  184  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  185  XY
+  186  MH 183 0
+  187  XY
+  188  AS 540 94 2 0 *
+  189  XY
+  190  XY
+  191  AS 540 39 1 0 *
+  192  XY
+# row 4 (L->R): MU to the start, MS
+  193  XY
+  194  MH -22 0
+  195  LM
+  196  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  197  XY
+  198  MH -60 0
+  199  XY
+  200  AS 540 94 2 0 *
+  201  XY
+# row 5 (R->L): MU to the start, MS
+  202  XY
+  203  MH 0 1
+  204  MS -599 0 *
+## edge-retry.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  205  LP 0
+  206  EP
+# xy_clear: LED ready (IS 01 if not already)
+## edge-retry.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  207  IS 0
+## button-press.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## button-press.read: dtp70_core_read_chart; returned: 0x9d (Aborted by the DTP70 button - the sheet was ejected)
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# error clean-up: lamp off, eject
+  139  LP 0
+  140  EP
+## button-press.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+# xy_clear: LED ready (IS 01 if not already)
+## button-press.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  141  IS 0
+## cool-down.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## cool-down.read: dtp70_core_read_chart; returned: OK
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# lamp cool-down: park, wait for MT <= 48 C, move back
+   90  XY
+   91  ML 0
+   92  XY
+   93  MH 50 0
+   94  MT
+      (wait 10000 ms)
+   95  MT
+   96  XY
+   97  MH -50 0
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   98  HS 1000
+   99  XY
+  100  MH 50 0
+  101  ML 2
+      (wait 50 ms)
+  102  LM 0
+  103  CS 25 *
+  104  LM 1
+  105  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+  106  XY
+  107  MH 52 0
+  108  ML 1
+      (wait 50 ms)
+  109  CS 1 *
+  110  CS 25 *
+      (wait 1000 ms)
+  111  CS 25 *
+# health check: SS?, GG 00?
+  112  SS
+  113  GG 0
+# UV filter check: UR 00?, UR 01?
+  114  UR 0
+  115  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  116  CS 1 *
+  117  XY
+  118  MH 18 0
+  119  ML 3
+      (wait 50 ms)
+  120  CS 1 *
+  121  HS 599
+  122  XY
+  123  MH 68 0
+  124  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  125  XY
+  126  MH -60 0
+  127  XY
+  128  AS 540 94 2 0 *
+  129  XY
+# row 1 (R->L): MU to the start, MS
+  130  XY
+  131  MH 0 1
+  132  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  133  MR
+  134  HS 1000
+  135  XY
+  136  MH -166 0
+  137  ML 2
+      (wait 50 ms)
+  138  CS 25 *
+  139  XY
+  140  MH 52 0
+  141  ML 1
+      (wait 50 ms)
+  142  SR 100
+  143  CS 25 *
+  144  SS
+  145  GG 0
+  146  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  147  XY
+  148  MH 183 0
+  149  XY
+  150  AS 540 94 2 0 *
+  151  XY
+  152  XY
+  153  AS 540 39 1 0 *
+  154  XY
+# row 2 (L->R): MU to the start, MS
+  155  XY
+  156  MH -22 1
+  157  LM
+  158  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  159  XY
+  160  MH -60 0
+  161  XY
+  162  AS 540 94 2 0 *
+  163  XY
+# row 3 (R->L): MU to the start, MS
+  164  XY
+  165  MH 0 1
+  166  MS -599 0 *
+# after row 3: recalibration check (6.0 s since the last, interval 3.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  167  MR
+  168  HS 1000
+  169  XY
+  170  MH -166 0
+  171  ML 2
+      (wait 50 ms)
+  172  CS 25 *
+  173  XY
+  174  MH 52 0
+  175  ML 1
+      (wait 50 ms)
+  176  SR 100
+  177  CS 25 *
+  178  SS
+  179  GG 0
+  180  HS 599
+# row alignment before row 4: move to the bar, AS T->B (Y), AS R->L (X)
+  181  XY
+  182  MH 183 0
+  183  XY
+  184  AS 540 94 2 0 *
+  185  XY
+  186  XY
+  187  AS 540 39 1 0 *
+  188  XY
+# row 4 (L->R): MU to the start, MS
+  189  XY
+  190  MH -22 0
+  191  LM
+  192  MS 721 0 *
+# row alignment before row 5: move to the bar, AS T->B (Y)
+  193  XY
+  194  MH -60 0
+  195  XY
+  196  AS 540 94 2 0 *
+  197  XY
+# row 5 (R->L): MU to the start, MS
+  198  XY
+  199  MH 0 1
+  200  MS -599 0 *
+## cool-down.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+  201  LP 0
+  202  EP
+# xy_clear: LED ready (IS 01 if not already)
+## cool-down.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  203  IS 0
+## skipped.hold: dtp70_core_hold_sheet; returned: OK
+# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+   65  IS 1
+   66  MT
+# grip the sheet
+   67  GP
+## skipped.read: dtp70_core_read_chart; returned: 0xa3 (The DTP70 skipped readings in a row and a patch got none - the sheet was ejected, read it again)
+# nominal origin: ML 01, XY (plaque X sets the nominal origin)
+   68  ML 1
+   69  XY
+# AF? (once per session)
+   70  AF
+# page alignment: top edge of the left mark (AS T->B)
+   71  XY
+   72  MH 187 1146
+   73  AS 540 189 2 0 *
+   74  XY
+# page alignment: top edge of the right mark (AS T->B, paper fed back first)
+   75  XY
+   76  MH 600 -189
+   77  AS 540 189 2 0 *
+   78  XY
+# page alignment: outer edge of the left mark, move to the window + 61, AS R->L, XY, AS L->R (forward offset)
+   79  XY
+   80  MH -520 -34
+   81  AS 540 201 1 0 *
+   82  XY
+   83  AS 540 201 0 0 *
+   84  XY
+# rows: row head speed: HS v
+   85  HS 599
+# row 0 (L->R): ML 00, full calibration, MU to the start, MS
+   86  ML 0
+# full calibration: MR; SR 100; CS 1 (t1)
+   87  MR
+   88  SR 100
+   89  CS 1 *
+# dark reference: ML 02; lamp-off and lamp-on CS 25 on the dark reference
+   90  HS 1000
+   91  XY
+   92  MH 50 0
+   93  ML 2
+      (wait 50 ms)
+   94  LM 0
+   95  CS 25 *
+   96  LM 1
+   97  CS 25 *
+# white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25
+   98  XY
+   99  MH 52 0
+  100  ML 1
+      (wait 50 ms)
+  101  CS 1 *
+  102  CS 25 *
+      (wait 1000 ms)
+  103  CS 25 *
+# health check: SS?, GG 00?
+  104  SS
+  105  GG 0
+# UV filter check: UR 00?, UR 01?
+  106  UR 0
+  107  UR 1
+# backer check: ML 01 CS 1; ML 03 CS 1
+  108  CS 1 *
+  109  XY
+  110  MH 18 0
+  111  ML 3
+      (wait 50 ms)
+  112  CS 1 *
+  113  HS 599
+  114  XY
+  115  MH 68 0
+  116  MS 721 0 *
+# row alignment before row 1: move to the bar, AS T->B (Y)
+  117  XY
+  118  MH -60 0
+  119  XY
+  120  AS 540 94 2 0 *
+  121  XY
+# row 1 (R->L): MU to the start, MS
+  122  XY
+  123  MH 0 1
+  124  MS -599 0 *
+# after row 1: recalibration check (4.0 s since the last, interval 0.0 s)
+# mid-page update: MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?
+  125  MR
+  126  HS 1000
+  127  XY
+  128  MH -166 0
+  129  ML 2
+      (wait 50 ms)
+  130  CS 25 *
+  131  XY
+  132  MH 52 0
+  133  ML 1
+      (wait 50 ms)
+  134  SR 100
+  135  CS 25 *
+  136  SS
+  137  GG 0
+  138  HS 599
+# row alignment before row 2: move to the bar, AS T->B (Y), AS R->L (X)
+  139  XY
+  140  MH 183 0
+  141  XY
+  142  AS 540 94 2 0 *
+  143  XY
+  144  XY
+  145  AS 540 39 1 0 *
+  146  XY
+# row 2 (L->R): MU to the start, MS
+  147  XY
+  148  MH -22 1
+  149  LM
+  150  MS 721 0 *
+# row alignment before row 3: move to the bar, AS T->B (Y)
+  151  XY
+  152  MH -60 0
+  153  XY
+  154  AS 540 94 2 0 *
+  155  XY
+# row 3 (R->L): MU to the start, MS
+  156  XY
+  157  MH 0 1
+  158  MS -599 0 *
+# error after GP: LED red (IS 02) before the clean-up
+  159  IS 2
+# error clean-up: lamp off, eject
+  160  LP 0
+  161  EP
+## skipped.clear: dtp70_core_clear_sheet; returned: OK
+# finish: lamp off, eject
+# xy_clear: LED ready (IS 01 if not already)
+  162  IS 1
+## skipped.close: dtp70_core_close_session; returned: OK
+# del: LED idle (IS 00 if not already)
+  163  IS 0
