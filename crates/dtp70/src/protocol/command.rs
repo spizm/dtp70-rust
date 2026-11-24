@@ -387,13 +387,13 @@ impl HeadMove {
 }
 
 /// A scan while moving, for `MS`: travel dx (never 0) and dy (0, or a small feed for a
-/// rotated sheet), at most [`MAX_MOVE_TICKS`] on each axis. `speed` is the head speed the
+/// rotated sheet), at most [`MAX_MOVE_TICKS`] on each axis. It carries the head speed the
 /// row runs at (set with `HS` before): it is not sent, but sets the stream's timeout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RowScan {
     dx: XTicks,
     dy: YTicks,
-    speed: HeadSpeed,
+    timeout_speed: u16,
 }
 
 impl RowScan {
@@ -403,11 +403,28 @@ impl RowScan {
     ///
     /// [`FormError::MoveTooLarge`] (checked first), then [`FormError::ScanWithoutX`].
     pub fn new(dx: XTicks, dy: YTicks, speed: HeadSpeed) -> Result<Self, FormError> {
+        Self::with_reported_speed(dx, dy, speed.ticks_per_second())
+    }
+
+    /// A row scan by dx, dy at the head speed the instrument reported for `HS`, in
+    /// ticks/s, which may lie outside the speeds the driver sets; 0 times the scan as
+    /// [`HeadSpeed::MIN`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_reported_speed(
+        dx: XTicks,
+        dy: YTicks,
+        ticks_per_second: u16,
+    ) -> Result<Self, FormError> {
         check_magnitude(dx, dy)?;
         if dx.is_zero() {
             return Err(FormError::ScanWithoutX);
         }
-        Ok(Self { dx, dy, speed })
+        let timeout_speed =
+            if ticks_per_second > 0 { ticks_per_second } else { HeadSpeed::MIN.ticks_per_second() };
+        Ok(Self { dx, dy, timeout_speed })
     }
 
     /// The head travel.
@@ -422,10 +439,10 @@ impl RowScan {
         self.dy
     }
 
-    /// The head speed the timeout is computed from.
+    /// The head speed the timeout is computed from, ticks/s (never 0).
     #[must_use]
-    pub const fn speed(self) -> HeadSpeed {
-        self.speed
+    pub const fn timeout_speed(self) -> u16 {
+        self.timeout_speed
     }
 }
 
@@ -1230,7 +1247,7 @@ impl StreamCommand {
             Self::Moving(scan) => {
                 ROW_SCAN_BASE_SECONDS
                     + ROW_SCAN_TIMEOUT_FACTOR * f64::from(scan.dx.unsigned_abs())
-                        / f64::from(scan.speed.ticks_per_second())
+                        / f64::from(scan.timeout_speed)
             }
             Self::Alignment(scan) => {
                 ALIGNMENT_SCAN_BASE_SECONDS
@@ -1659,6 +1676,15 @@ mod tests {
         let row =
             RowScan::new(XTicks::new(-600), YTicks::new(3), HeadSpeed::new(200).unwrap()).unwrap();
         assert_eq!(stream(StreamCommand::Moving(row)), Duration::from_secs(16));
+        // A speed the instrument reported outside 50..=1000 times the scan as it is
+        // (dtp70_scan.c: head_speed > 0 ? head_speed : 50).
+        let reported = |speed| {
+            let row = RowScan::with_reported_speed(XTicks::new(600), YTicks::ZERO, speed).unwrap();
+            stream(StreamCommand::Moving(row))
+        };
+        assert_eq!(reported(1200), Duration::from_secs(11));
+        assert_eq!(reported(20), Duration::from_secs(70));
+        assert_eq!(reported(0), Duration::from_secs(34));
     }
 
     #[test]

@@ -57,7 +57,7 @@ use log::{debug, info};
 use cut::{CutPatch, RowSample, RowWindows, cut_row};
 use row::{
     RowLine, RowTravel, check_row_samples, find_row_gaps, fit_row_runup, row_head_speed,
-    truncated_speed,
+    settable_head_speed, truncated_speed,
 };
 
 use crate::align::{
@@ -68,7 +68,7 @@ use crate::calibration::{
     Calibration, CalibrationConstants, PageCalibration, RecalibrationSchedule,
 };
 use crate::chart::{Chart, ChartPoint};
-use crate::error::{ChartError, Error, MeasurementError, OptionError};
+use crate::error::{ChartError, Error, MeasurementError};
 use crate::instrument::Instrument;
 use crate::mechanism::HeadPosition;
 use crate::operator::Operator;
@@ -160,8 +160,10 @@ struct RowState {
     length_mm: f64,
     /// Where the next bar segment boundary is expected, chart y.
     next_edge_y_mm: f64,
-    /// `HS` in force for the row's scans: the row speed, or a rescan's.
-    head_speed: HeadSpeed,
+    /// `HS` in force for the row's scans, ticks/s: the row speed or a rescan's as set,
+    /// or the value the instrument reported after a scan (which may lie outside the
+    /// speeds the driver sets; an `HS` set from it is then refused).
+    head_speed: u16,
     /// `SR` in force, readings/s.
     sample_rate: u16,
     /// Readings missing in the row's scans.
@@ -234,7 +236,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             centre_y_mm: chart.top_y().get() + chart.pitch_y().get() / 2.0,
             length_mm: chart.bar_centre_spacing().get(),
             next_edge_y_mm: chart.top_y().get(),
-            head_speed,
+            head_speed: head_speed.ticks_per_second(),
             sample_rate,
             readings_missing: 0,
         };
@@ -248,7 +250,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         info!("dtp70: row 0 (L->R): ML 00, full calibration, move to the start, MS");
         self.instrument.move_to_location(Location::Park)?;
         let mut calibration =
-            self.calibration.calibrate_full(self.instrument, self.operator, state.head_speed)?;
+            self.calibration.calibrate_full(self.instrument, self.operator, head_speed)?;
         let mut rows = Vec::with_capacity(chart.rows());
         rows.push(self.scan_row(&mut state, &mapping, &mut calibration, forward_offset_mm)?);
 
@@ -287,7 +289,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             &self.scale,
             self.options.max_head_speed,
         )?;
-        let speed = truncated_speed(rule);
+        let speed = settable_head_speed(truncated_speed(rule))?;
         debug!("dtp70: row head speed {rule:.1} ticks/s");
         self.instrument.set_head_speed(speed)?;
         self.info.head_speed = Some(speed);
@@ -373,11 +375,9 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         let lamp_mode = self.instrument.lamp_mode()?;
         if lamp_mode == LampMode::On.byte() && self.calibration.lamp_went_off(self.instrument) {
             info!(" The lamp went off: full calibration before the row");
-            *calibration = self.calibration.calibrate_full(
-                self.instrument,
-                self.operator,
-                state.head_speed,
-            )?;
+            let row_speed = settable_head_speed(i64::from(state.head_speed))?;
+            *calibration =
+                self.calibration.calibrate_full(self.instrument, self.operator, row_speed)?;
             // The calibration leaves the head at its last location: back to the start.
             move_to_chart_point(self.instrument, mapping, start)?;
         }
@@ -421,7 +421,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             debug!("dtp70: row end X {} outside the travel", end_x.get());
             return Err(ChartError::RowOutsideHeadTravel { start_x, end_x }.into());
         }
-        let scan = RowScan::new(dx, dy, state.head_speed)?;
+        let scan = RowScan::with_reported_speed(dx, dy, state.head_speed)?;
         let stream = self.calibration.scan_moving(self.instrument, self.operator, scan)?;
         let travel = RowTravel { start_x, start_y, dx, dy };
         check_row_samples(&stream.samples, travel, self.calibration.unexpected_restarts())?;
@@ -429,9 +429,11 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         // The cut, with SR and HS in force: the head travel per reading.
         let sample_rate = self.instrument.sample_rate()?;
         let head_speed = self.instrument.head_speed()?;
-        state.head_speed = HeadSpeed::new(head_speed).map_err(OptionError::from)?;
+        // Whatever HS reports is carried on with: the cut and the gap check use it, and
+        // an HS set from a value outside 50..=1000 is refused when it is made.
+        state.head_speed = head_speed;
         state.sample_rate = sample_rate;
-        self.info.head_speed = Some(state.head_speed);
+        self.info.head_speed = HeadSpeed::new(head_speed).ok();
         let reading_step_mm = if sample_rate > 0 {
             self.scale.x_mm_per_tick() * f64::from(head_speed) / f64::from(sample_rate)
         } else {
@@ -541,7 +543,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             &self.scale,
             self.options.max_head_speed,
         )?;
-        let rescan_speed = truncated_speed(rule).min(row_speed);
+        let rescan_speed = settable_head_speed(truncated_speed(rule).min(i64::from(row_speed)))?;
         info!(
             " Row {}: patch {} got no readings{}: scanning the row again at HS {rescan_speed}",
             state.row + 1,
@@ -551,14 +553,15 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         let start = ChartPoint::new(state.start_x_mm, state.centre_y_mm);
         move_to_chart_point(self.instrument, mapping, start)?;
         self.instrument.set_head_speed(rescan_speed)?;
-        state.head_speed = rescan_speed;
+        state.head_speed = rescan_speed.ticks_per_second();
         let rescan =
             self.scan_and_cut(state, mapping, calibration, forward_offset_mm, " (rescan)")?;
         state.readings_missing = state.readings_missing.saturating_add(rescan.readings_missing);
-        let rescan_head_speed = state.head_speed;
-        self.instrument.set_head_speed(row_speed)?;
+        let rescan_head_speed = HeadSpeed::new(state.head_speed).unwrap_or(rescan_speed);
+        let row_head_speed = settable_head_speed(i64::from(row_speed))?;
+        self.instrument.set_head_speed(row_head_speed)?;
         state.head_speed = row_speed;
-        self.info.head_speed = Some(row_speed);
+        self.info.head_speed = Some(row_head_speed);
 
         let mut taken = 0;
         for (patch, again) in patches.iter_mut().zip(rescan.patches) {
@@ -647,11 +650,12 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.check_abort()?;
         if RecalibrationSchedule::checks_after_row(state.row, self.chart.rows()) {
             debug!("dtp70: after row {}: recalibration check", state.row - 1);
+            let row_speed = settable_head_speed(i64::from(state.head_speed))?;
             self.calibration.update_if_due(
                 self.instrument,
                 self.operator,
                 calibration,
-                state.head_speed,
+                row_speed,
             )?;
         }
         if state.length_mm > 0.0 {

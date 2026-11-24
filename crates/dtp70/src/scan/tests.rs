@@ -12,12 +12,13 @@ use super::cut::{
 };
 use super::row::{
     RowLine, RowTravel, check_row_samples, find_row_gaps, fit_row_runup, row_head_speed,
-    truncated_speed,
+    settable_head_speed, truncated_speed,
 };
 use crate::align::{ChartMapping, RUNUP_TICKS};
 use crate::chart::ChartPoint;
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::options::{Tolerance, Tolerances};
+use crate::protocol::command::FormError;
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
 use crate::units::{Band, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 
@@ -301,13 +302,29 @@ fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result
 }
 
 #[test]
+fn a_head_speed_outside_the_allowed_range_is_refused_not_replaced() {
+    // An HS outside 50..=1000 is refused as the allow list refuses it, never sent as
+    // another speed.
+    assert_eq!(settable_head_speed(599), Ok(HeadSpeed::new(599).unwrap()));
+    assert_eq!(settable_head_speed(50), Ok(HeadSpeed::MIN));
+    for ticks_per_second in [49, 0, -1, 1001, 70_000] {
+        assert!(
+            matches!(settable_head_speed(ticks_per_second), Err(FormError::OutOfRange(_))),
+            "{ticks_per_second}"
+        );
+    }
+    assert_eq!(truncated_speed(f64::NAN), 0);
+    assert_eq!(truncated_speed(599.9), 599);
+}
+
+#[test]
 fn the_head_speed_rule() {
     // test_dtp70.c: 10 mm patches at HS 599; ExpectedReads 5: HS 412; with the cap at
     // 300: 300; ExpectedReads 6 under a cap of 400: 356; 20 mm patches capped at 659,
     // faster with the cap at 1000.
     let mut tolerances = Tolerances::default();
     let speed_of = |t: &Tolerances, pitch, expected, cap| {
-        truncated_speed(speed(t, pitch, expected, cap).unwrap()).ticks_per_second()
+        truncated_speed(speed(t, pitch, expected, cap).unwrap())
     };
     assert_eq!(speed_of(&tolerances, 10.0, 3.0, 659), 599);
     assert_eq!(speed_of(&tolerances, 10.0, 5.0, 659), 412);
