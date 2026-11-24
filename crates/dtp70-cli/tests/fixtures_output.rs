@@ -7,7 +7,7 @@ mod common;
 use common::FIXTURES;
 use dtp70_cli::cgats::Document;
 use dtp70_cli::chart::Chart;
-use dtp70_cli::colorimetry::{CalibrationStandard, Spectrum};
+use dtp70_cli::colorimetry::{CalibrationStandard, Spectrum, SpectrumExt};
 use dtp70_cli::output::{Measurement, OutputFormat, PatchReading, Provenance, partial, ti3};
 
 /// `ORIGINATOR` of the files chartread wrote.
@@ -265,7 +265,7 @@ fn an_empty_measurement_writes_an_empty_table() {
     assert!(text.contains("DEVCALSTD \"GMDI\"\n"));
     assert!(Document::parse(&text).is_ok());
     // A flat spectrum, for completeness: reading from the instrument's units.
-    let flat = Spectrum::from_fractions([0.5; 16]).unwrap();
+    let flat = Spectrum::new([0.5; 16]);
     assert!(
         (PatchReading::from_instrument(&flat, CalibrationStandard::Xrdi).xyz.y - 50.0).abs() < 1e-9
     );

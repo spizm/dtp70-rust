@@ -13,7 +13,7 @@
 use super::{Measurement, OutputError, Provenance, spectral_field_names};
 use crate::cgats::{Cell, Document, Keyword, Table};
 use crate::chart::Chart;
-use crate::colorimetry::{BAND_COUNT, FIRST_BAND_NM, LAST_BAND_NM};
+use crate::colorimetry::{BAND_COUNT, FIRST_BAND_NM, LAST_BAND_NM, SpectrumExt};
 
 /// The identifier line of a `.ti3`.
 pub const IDENTIFIER: &str = "CTI3";

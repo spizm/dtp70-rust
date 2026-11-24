@@ -34,7 +34,7 @@ pub use self::timestamp::{InvalidTimestamp, Timestamp};
 use crate::cgats::NotFinite;
 use crate::chart::{Chart, Patch};
 use crate::colorimetry::{
-    BAND_COUNT, BAND_SPACING_NM, CalibrationStandard, FIRST_BAND_NM, Spectrum, Xyz,
+    BAND_COUNT, BAND_SPACING_NM, CalibrationStandard, FIRST_BAND_NM, Spectrum, SpectrumExt, Xyz,
 };
 
 /// The default `ORIGINATOR` of a result written by this program.
@@ -238,8 +238,7 @@ impl Measurement {
             return Err(OutputError::ChartMismatch);
         }
         let finite = self.readings.iter().flatten().all(|reading| {
-            reading.xyz.to_array().iter().all(|v| v.is_finite())
-                && reading.spectrum.fractions().iter().all(|v| v.is_finite())
+            reading.xyz.to_array().iter().all(|v| v.is_finite()) && reading.spectrum.is_finite()
         });
         if finite { Ok(()) } else { Err(NotFinite.into()) }
     }

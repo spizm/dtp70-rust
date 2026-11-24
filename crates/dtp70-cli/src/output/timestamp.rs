@@ -62,6 +62,27 @@ fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
 }
 
 impl Timestamp {
+    /// 1970-01-01 00:00:00, where a clock that cannot be read starts.
+    const EPOCH: Self = Self { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
+
+    /// The wall clock of this machine now, in its time zone. If the zone
+    /// cannot be found the UTC time is used (`jiff` falls back to UTC); a
+    /// clock `jiff` cannot turn into a date gives the epoch.
+    #[must_use]
+    pub fn now() -> Self {
+        let now = jiff::ZonedDateTime::now();
+        let part = |value: i8| u8::try_from(value).ok();
+        Self::new(
+            i32::from(now.year()),
+            part(now.month()).unwrap_or(0),
+            part(now.day()).unwrap_or(0),
+            part(now.hour()).unwrap_or(0),
+            part(now.minute()).unwrap_or(0),
+            part(now.second()).unwrap_or(0),
+        )
+        .unwrap_or(Self::EPOCH)
+    }
+
     /// A date and time.
     ///
     /// # Errors

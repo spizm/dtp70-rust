@@ -1,8 +1,405 @@
 # dtp70
 
-A stand-alone driver and command-line tool, in Rust, for the X-Rite DTP70
+A driver and a command-line tool, in Rust, for the X-Rite DTP70
 chart-reading spectrophotometer (USB 0765:D070).
 
-Work in progress. See `docs/architecture.md`.
+`dtp70` reads a chart made with ArgyllCMS's `printtarg -i 70`, sheet by sheet,
+on the instrument, and writes the spectrum and D50 XYZ of every patch as the
+`.ti3` file that ArgyllCMS's `chartread` writes (which `colprof` and other
+Argyll tools read), or as JSON or CSV. It needs no ArgyllCMS and no libusb.
 
-Licence: GPL-2.0-or-later (`LICENSE`).
+| Crate | What it is |
+|---|---|
+| `crates/dtp70` | The driver: the protocol, the guards, calibration, alignment, the page read, and a simulated instrument for tests. No terminal, no file formats |
+| `crates/dtp70-cli` | The `dtp70` command: `.ti2` charts, `.ti3`/JSON/CSV results, the operator's prompts |
+
+The design is in `docs/architecture.md`.
+
+## Status
+
+**Nothing in this repository has yet run on a real DTP70.** The driver and the
+command have been tested only against the simulated instrument
+(`dtp70::sim`), whose behaviour is taken from the C driver this one is a
+redesign of. That C driver has run on one instrument, on macOS; this one
+reproduces its commands, order and timings, but the USB layer in particular
+(`nusb`, in place of libusb) has never opened the instrument. The first run
+on the unit is its first test, so:
+
+- Start with `dtp70 list` (sends nothing), then `dtp70 info`, before a read.
+- Keep a hand near the instrument's button: holding it ejects the sheet and
+  stops whatever the instrument is doing.
+- Linux and Windows have not been tried at all.
+
+Every command except `--help`, `--version` and `list` opens the instrument.
+
+## Building
+
+Rust 1.100 or later (`rust-version` in `Cargo.toml` tracks the current stable).
+
+```
+cargo build --release -p dtp70-cli       # target/release/dtp70
+cargo install --path crates/dtp70-cli    # into ~/.cargo/bin
+cargo test --workspace --all-features    # device-free: simulated instrument only
+```
+
+The tests never open a USB device. The optional cargo feature `simulate` adds
+a hidden `--simulate` flag that runs any subcommand against the simulated
+instrument instead of USB (for demonstrations; the simulated instrument prints
+the chart it is given, so a read of any chart works).
+
+### Access to the instrument
+
+**macOS**: nothing to install. Another program that has the instrument open
+(X-Rite's software, Argyll) stops `dtp70` opening it.
+
+**Linux**: the instrument has no kernel driver, but its device node is owned by
+root. `packaging/linux/70-dtp70.rules` gives the user at the local seat access
+(the `uaccess` tag):
+
+```
+sudo cp packaging/linux/70-dtp70.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+```
+
+then unplug the instrument and plug it in again. For a login that is not at
+the local seat (ssh, a container), give the device to a group instead: add
+`GROUP="plugdev", MODE="0660"` to the rule's line and add the user to that
+group. A system with ArgyllCMS's `55-Argyll.rules` already has an entry for
+the DTP70 and needs no second file. If `dtp70` says "permission denied" the
+rule is not in force; "in use" means another program has the instrument.
+*Not tried.*
+
+**Windows**: the instrument has to be bound to the WinUSB driver, which
+`dtp70` opens it through; X-Rite's driver and Argyll's `libusb0` driver do not
+work. Bind WinUSB once with [Zadig](https://zadig.akeo.ie/): run it as
+administrator, Options, List All Devices, pick the DTP70 (USB ID 0765 D070),
+choose WinUSB as the target driver, Replace Driver. This **replaces** the
+driver X-Rite's or Argyll's programs use for the instrument; to go back,
+uninstall the device in Device Manager with "delete the driver software", and
+unplug and replug the instrument. No signed INF is provided (the project has no
+code-signing certificate). The local time in `CREATED` is the machine's time
+zone where the system's zone database can be read, else UTC. *Not tried.*
+
+## Commands
+
+```
+dtp70 [-v|-vv|-vvv] [-q] <command>
+
+  read   <CHART.ti2> <OUTPUT>   read a chart and write the result
+  info                          print the instrument's identity, constants and settings
+  list                          list the attached DTP70s without opening them
+  eject                         eject a sheet an earlier run left in the instrument
+```
+
+`-v` (repeatable) and `-q` set what is shown on standard error: `-q` errors
+only; the default adds warnings; `-v` adds a line per step of the instrument;
+`-vv` every command and reply; `-vvv` every USB packet. They work before or
+after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
+`dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB.
+
+Which instrument, when several are attached (`read`, `info`, `eject`):
+`--serial SERIAL`, or `--bus BUS --address N` as `dtp70 list` shows them.
+
+### `dtp70 list`
+
+Asks the operating system which DTP70s are attached; sends nothing and opens
+nothing. One line each; `--json` for a JSON array of `{ "bus", "address",
+"serial_number" }`. Exits with status 4 when there is none.
+
+```
+$ dtp70 list
+bus 1 address 5 serial 002367
+```
+
+(An invented example: the bus names are the operating system's, so they differ
+between systems.)
+
+### `dtp70 info`
+
+Opens the instrument, starts a session as a read does, prints what it found
+and the settings the driver would read with, and closes the session. Starting
+a session sends read-only queries, then `EP`, which moves the paper only if a
+sheet was left gripped (not sent with `--no-init-eject`). `--json` prints
+JSON. It takes the driver options of `read` (below) so that you can see their
+effect.
+
+```
+$ dtp70 info
+Model:             DTP70
+Firmware version:  X-Rite DTP70 Firmware Version: G718
+Boot version:      X-Rite DTP70 Boot Version: G718
+Serial number:     002367
+Initialised:       yes
+Calibration constants:
+  Scale factors (SF):         loaded
+  Channel wavelengths (FS):   loaded
+  Plaque reflectance (LW):    loaded
+  Cross-talk matrix (GC):     loaded
+  Lamp temperature (MT):      29.6 C
+  Lamp usage (GG 00):         4562
+Tolerances:
+  BarOffset       10
+  PatchOffset     10
+  ...
+Head speed cap:      659 ticks/s
+LED:                 used
+Rescan rows:         yes
+Start-up eject:      yes
+Required UV index:   any
+Required backer:     any
+```
+
+(This session is from the simulated instrument.) With `--json`:
+`model`, `firmware_version`, `boot_version`, `serial_number` (strings or
+`null`), `initialised`, `constants` (`scale_factors`, `channel_wavelengths`,
+`plaque_reflectance`, `cross_talk`, each `{ "loaded": true }` or `{ "loaded":
+false, "reason": "..." }`; `lamp_temperature_c`, `lamp_usage`), and `settings`
+(`tolerances`: a list of `{ "name", "value" }`; `max_head_speed_ticks_per_second`,
+`led`, `rescan_rows`, `eject_at_init`, `required_uv_index`, `required_backer`).
+
+### `dtp70 eject`
+
+Starts a session and ends it. Starting a session sends, in this order: `MN`;
+`VI 01`, `VI 00` and `SN 00`; `SF`; `FS`, `LC` and `LW` once for each of the 16
+bands; `UR 00` and `UR 01`; `GC` (the protected calibration blob, read in
+pieces); `MT` and `GG 00` (all read-only queries); then `EP` (eject paper: the
+one command that moves the paper, and it does nothing with an empty feeder);
+then the settings `HS 1000`, `LM 1` and `SR 100`; then `IS 00` (LED idle). Ending
+the session sends nothing more. The head is never moved, the lamp never lit and
+nothing scanned. A test checks this list against what the simulated instrument
+receives.
+
+### `dtp70 read`
+
+```
+dtp70 read [options] CHART.ti2 OUTPUT
+```
+
+What it does, in order:
+
+1. Reads the `.ti2` and derives the sheets. A chart it cannot read, an output
+   path it cannot create (it creates and removes `OUTPUT.tmp` to find out), a
+   `--resume` that does not fit and a sheet whose grid the driver refuses are
+   all reported before the instrument is opened (exit status 3).
+2. Opens the instrument and starts a session (see `eject` for what that sends).
+3. For each sheet, prints chartread's prompt and waits for the sheet to be
+   started with the instrument's button or Return/space:
+
+   ```
+   Please insert sheet 1 of 3 into the instrument's feeder,
+   printed side up, top edge first, then
+   press the instrument's button or hit return to continue, Esc or 'q' to give up
+   ```
+
+   Esc, `q` or Ctrl-C give up. The sheet is gripped, read (the head and the
+   paper move, the lamp is lit) and ejected; "Sheet 1 of 3 read OK" follows.
+4. After the last sheet, "Please remove the last sheet from the instrument", the
+   session is closed (lamp off, LED idle) and `OUTPUT` is written, to
+   `OUTPUT.tmp` first and then renamed, so it is never half a file.
+
+An example, against the simulated instrument:
+
+```
+$ dtp70 read calsheet.ti2 calsheet.ti3
+Please insert sheet 1 of 1 into the instrument's feeder,
+printed side up, top edge first, then
+press the instrument's button or hit return to continue, Esc or 'q' to give up
+Sheet 1 of 1 read OK
+
+Please remove the last sheet from the instrument
+Wrote calsheet.ti3 (84 patches)
+```
+
+**After an error** (no edge found, a patch with no readings, the button pressed
+during the read, ...) the error is shown as `chartread` shows it, and the sheet
+has been ejected:
+
+```
+Got 'Measurement misread' (No alignment edge found - is the chart printed at 100% scale and fed top edge first?) error.
+If the sheet has been ejected, insert it again before retrying.
+Hit Esc or 'q' to give up, 's' to skip this sheet, any other key to retry:
+```
+
+Any other key reads the sheet again (put it back in the feeder first; the sheet
+is gripped at once, with no new trigger); `s` leaves the sheet out and goes on
+with the next; Esc or `q` give up. A **dead session** (a lost reply: the
+communication failed) is not offered for retry: the instrument must be switched
+off and on again.
+
+**Wrong sheet**: all pages of a chart look alike to the instrument, so after
+each sheet of a multi-sheet chart the measured L\* is correlated with the
+`.ti2`'s expected L\* of every page. A sheet that matches another page better by
+0.05 or more, or repeats an earlier sheet (mean |dL\*| below 1 over at least 10
+patches), is reported:
+
+```
+Sheet 1 looks like page 2, not page 1 (L* correlation with the .ti2 -0.344, with page 2 1.000).
+Hit 'r' to read sheet 1 again, Esc or 'q' to give up, any other key to keep these values:
+```
+
+The check needs the `.ti2`'s `XYZ_` fields, which `printtarg` writes.
+
+**Stopping, resuming and single sheets.** A read that ends before the chart is
+complete (you gave up, you skipped a sheet, or `--sheet` left sheets out) writes
+no `OUTPUT`. If it read at least one sheet, the complete sheets in hand go to
+`OUTPUT.partial` (always a `.ti3`). `--resume` takes the sheets in
+`OUTPUT.partial`, matched to the chart by `SAMPLE_LOC`, and reads the others;
+when every sheet is in hand `OUTPUT` is written and the partial file removed.
+`--sheet N` starts at sheet N (the sheets from N on are read even if the partial
+file holds them). The partial file must hold the same calibration standard as the
+run.
+
+**Options**
+
+| Option | Effect |
+|---|---|
+| `--format ti3\|json\|csv` | The format of `OUTPUT`. Default: from its extension (`.ti3`, `.json`, `.csv`, in any case), else `ti3` |
+| `--calstd XRDI\|XRGA\|GMDI` | The calibration standard of the spectra and XYZ written. Default: `ARGYLL_XCALSTD` if it is exactly one of the three (anything else is ignored with a warning), else `XRDI`, the instrument's own, unconverted. The instrument is taken to measure to XRDI (assumed, not verified) |
+| `-s, --sheet N` | Start at sheet N |
+| `-r, --resume` | Take the sheets in `OUTPUT.partial` |
+| `--max-head-speed N` | Cap the row scan head speed, 50 to 1000 ticks/s. Default 659, the fastest row speed run on the instrument |
+| `--expected-reads N` | The tolerance `ExpectedReads`, 1 to 50 |
+| `--min-reads N` | The tolerance `MinReads`, a whole number from 1 to 50 |
+| `--tolerance NAME=VALUE` | Any of the ten vendor tolerances (`BarOffset`, `PatchOffset`, `BarLocation`, `PatchLocation`, `PatchExclusion`, `MinReads`, `ExpectedReads`, `HeadSlowdown`, `RecalTime`, `InitRecalTime`); repeatable. Each has a range the driver enforces |
+| `--no-rescan` | Do not scan a row again when a patch got no readings |
+| `--no-led` | Never send `IS`: the LED is left as it is (the button still works) |
+| `--no-init-eject` | Do not send `EP` at the start: assume no sheet is in the instrument. Use it only with the feeder empty: a sheet left gripped by an earlier run would get the first sheet's grip on top of it, which has never been tried on the instrument |
+
+**Keys and signals.** At a prompt a single key is read without Return (the
+terminal is put in raw mode and restored on every way out of the program, an
+error included). If standard input is not a terminal there is no keyboard, but
+what is piped in is read as keys (`printf '\n' | dtp70 read ...` starts the
+first sheet), and a sheet can always be started with the instrument's button; a
+question that finds the input ended is answered by giving up. Ctrl-C, `SIGTERM`
+and `SIGHUP` do not end the program at once: they are answered like Esc at the
+next poll, so that the lamp is switched off and the sheet ejected first (a
+running row finishes first).
+
+## Output formats
+
+All three hold the same values: the patches that were read, in the chart's
+order, padding patches (`SAMPLE_ID` 0) left out. Spectra are reflectance in
+percent, 16 bands, 400 to 700 nm in 20 nm steps, in the calibration standard
+chosen. XYZ is D50, the CIE 1931 2 degree observer, in percent with Y = 100
+for a perfect diffuser and negative values set to 0, computed from the spectrum
+as Argyll's `xsp2cie` does. The `.ti3` rounds to 6 significant digits, as
+Argyll does; JSON and CSV keep every digit.
+
+### `.ti3`
+
+The CGATS file `chartread` writes: identifier `CTI3`, the same keywords in the
+same order (`DESCRIPTOR`, `ORIGINATOR`, `CREATED`, `DEVICE_CLASS`, the chart's
+`SINGLE_DIM_STEPS` and ink limits, `COLOR_REP` with `_XYZ` added,
+`TARGET_INSTRUMENT`, `DEVCALSTD`, `SPECTRAL_BANDS`, `SPECTRAL_START_NM`,
+`SPECTRAL_END_NM`) and the fields `SAMPLE_ID`, `SAMPLE_LOC`, the chart's device
+fields, `XYZ_X`, `XYZ_Y`, `XYZ_Z`, `SPEC_400` to `SPEC_700`. Written for the
+calibration chart of the C project, the writer reproduces the file chartread
+wrote byte for byte from the same readings (a test on five real charts). It
+differs from chartread's file in `ORIGINATOR` (`"dtp70"`) and in leaving out a
+calibration table of the `.ti2`, which is warned about.
+
+### JSON
+
+One document, pretty printed, UTF-8, ending in a newline:
+
+```json
+{
+  "schema": "dtp70-measurement",
+  "schema_version": 1,
+  "originator": "dtp70",
+  "instrument": "X-Rite DTP70",
+  "created": "2026-11-24T12:00:00",
+  "calibration_standard": "XRDI",
+  "units": { "xyz": "percent, D50, ...", "spectrum": "percent reflectance" },
+  "chart": {
+    "color_rep": "iRGB",
+    "device_fields": ["RGB_R", "RGB_G", "RGB_B"],
+    "patch_count": 84,
+    "sheet_count": 1,
+    "steps_per_pass": 6,
+    "keywords": { "SINGLE_DIM_STEPS": "11" }
+  },
+  "spectral": { "band_count": 16, "wavelengths_nm": [400.0, 420.0, "..."] },
+  "patches": [
+    {
+      "id": "1",
+      "location": "A1",
+      "device": { "RGB_R": 100.0, "RGB_G": 100.0, "RGB_B": 100.0 },
+      "xyz": { "x": 91.58, "y": 94.98, "z": 78.37 },
+      "spectrum": [94.99, 94.97, "..."]
+    }
+  ]
+}
+```
+
+- `schema` and `schema_version` identify the document; the version changes when a
+  field is removed or changes meaning.
+- `created` is local time without a zone, as the `.ti3`'s `CREATED` is.
+- `chart.keywords` holds the chart's keywords a `.ti3` carries over
+  (`SINGLE_DIM_STEPS`, `COMP_GREY_STEPS`, `MULTI_DIM_STEPS`,
+  `FULL_SPREAD_PATCHES`, the ink limits), as text; absent ones are left out.
+  `patch_count` is the chart's; `patches` holds those that were read.
+- `device` maps each device field of the chart to the patch's value, in the
+  chart's units, in the chart's field order.
+- `spectrum` has `spectral.band_count` elements, one for each of
+  `spectral.wavelengths_nm`.
+
+### CSV
+
+One header row and a row per patch, comma separated, `\n` line ends, fields
+quoted only when they must be:
+
+```
+SAMPLE_ID,SAMPLE_LOC,RGB_R,RGB_G,RGB_B,XYZ_X,XYZ_Y,XYZ_Z,SPEC_400,SPEC_420,...,SPEC_700
+```
+
+The columns are the `.ti3`'s: the patch's id and location, the chart's device
+fields in the chart's order, XYZ, then the 16 reflectances. CSV has no place for
+the file's metadata (calibration standard, time); use JSON or `.ti3` when that
+matters.
+
+## Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Done: the result is written, or the instrument was listed or described |
+| 1 | Any other failure (the terminal, an internal check) |
+| 2 | Bad command line, or an option value the driver refuses |
+| 3 | The chart, the partial file or the output path cannot be used; the instrument was not asked to do anything |
+| 4 | No instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none |
+| 5 | An instrument or measurement error ended the read, and you gave up after it |
+| 6 | Communication with the instrument failed: switch it off and on again |
+| 7 | You gave up (`q`, Esc, Ctrl-C, or the instrument's button) |
+| 8 | The chart is not complete (a sheet was skipped, or `--sheet` left sheets out); the sheets read are in `OUTPUT.partial` |
+| 9 | The chart was read but the result could not be written |
+
+Errors are printed on standard error as `dtp70: message`. What the operator was
+already told in the dialogue (giving up, an incomplete chart) is not repeated.
+
+## Differences from `dtp70read` (the C tool)
+
+`dtp70` follows `dtp70read`'s read step by step: the prompts, the keys, the
+error prompt with its skip, the wrong-sheet check, the partial file and
+`--resume`, `--sheet`, the checks before the instrument is opened. It differs in:
+
+- Subcommands (`read`, `info`, `list`, `eject`), `--format json|csv`, `--json`.
+- Exit statuses: the C tool's six are replaced by the ten above, which tell a
+  user's giving up, an instrument error and a dead session apart.
+- Logging is `-v`/`-q` and the `log` crate; there is no `-d N`. The chart
+  messages that `-v` printed on standard output go to the log on standard error.
+- `--calstd` takes the names in any case; `ARGYLL_XCALSTD` is read as before
+  (exactly `XRDI`, `XRGA` or `GMDI`, else ignored with a warning).
+- An eject that fails after a sheet is not retried at the prompt: the error is
+  shown and the session ends, whose close tries the eject once more.
+- Standard input that is not a terminal is read as keys, and the key flush
+  before a prompt is not done on it.
+- `info` takes no `--calstd`.
+- Ctrl-Z (`SIGTSTP`) is not ignored. A closed standard output does not end the
+  program (Rust ignores `SIGPIPE`).
+
+## Licence
+
+GPL-2.0-or-later; see `LICENSE`. The `XRGA`/`GMDI` conversion is derived from
+ArgyllCMS `spectro/xrga.c`, Copyright 2016 Graeme W. Gill, GPL version 2 or
+later. The program may be run by a program of any licence as a separate process;
+it may not be linked into one that is not GPL-compatible.
