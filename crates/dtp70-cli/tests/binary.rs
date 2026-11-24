@@ -117,6 +117,7 @@ fn the_simulated_instrument_lists_and_describes_itself() {
     assert_eq!(json["model"], "DTP70");
     let eject = dtp70(&["--simulate", "eject"], "", &here());
     assert_eq!(eject.code, 0, "{}", eject.stderr);
+    assert!(eject.stdout.contains("if any, has been ejected"), "{}", eject.stdout);
 }
 
 #[test]
@@ -160,4 +161,54 @@ fn errors_are_printed_with_the_program_name_and_their_status() {
     let no_instrument = dtp70(&["--simulate", "info", "--serial", "NOPE"], "", dir.path());
     assert_eq!(no_instrument.code, 4);
     assert!(no_instrument.stderr.starts_with("dtp70: "), "{}", no_instrument.stderr);
+}
+
+/// A three-sheet chart, read with three Returns piped in: a Return queued for
+/// a later prompt is not taken while a sheet is read.
+#[test]
+fn piped_keys_wait_for_their_prompts() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = common::flow::chart_text(&[5, 5, 2], 6, 70);
+    std::fs::write(dir.path().join("chart.ti2"), &chart).unwrap();
+    let read = dtp70(&["--simulate", "read", "chart.ti2", "chart.ti3"], "\n\n\n", dir.path());
+    assert_eq!(read.code, 0, "{}\n{}", read.stdout, read.stderr);
+    for sheet in 1..=3 {
+        assert!(read.stdout.contains(&format!("Sheet {sheet} of 3 read OK")), "{}", read.stdout);
+    }
+    assert!(read.stdout.contains("Wrote chart.ti3 (70 patches)"), "{}", read.stdout);
+}
+
+/// `--simulate` feeds the pages a run reads: the last sheet alone, then a
+/// resume of the others.
+#[test]
+fn the_simulated_instrument_reads_a_later_sheet_and_resumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = common::flow::chart_text(&[5, 5, 2], 6, 70);
+    std::fs::write(dir.path().join("chart.ti2"), &chart).unwrap();
+    let last =
+        dtp70(&["--simulate", "read", "--sheet", "3", "chart.ti2", "chart.ti3"], "\n", dir.path());
+    assert_eq!(last.code, 8, "{}\n{}", last.stdout, last.stderr);
+    assert!(dir.path().join("chart.ti3.partial").exists());
+    // Without --resume the partial file is not overwritten.
+    let refused = dtp70(&["--simulate", "read", "chart.ti2", "chart.ti3"], "\n\n", dir.path());
+    assert_eq!(refused.code, 3, "{}", refused.stderr);
+    assert!(refused.stderr.contains("--discard-partial"), "{}", refused.stderr);
+    let resumed =
+        dtp70(&["--simulate", "read", "--resume", "chart.ti2", "chart.ti3"], "\n\n", dir.path());
+    assert_eq!(resumed.code, 0, "{}\n{}", resumed.stdout, resumed.stderr);
+    assert!(!resumed.stdout.contains("looks like page"), "{}", resumed.stdout);
+    assert!(resumed.stdout.contains("Wrote chart.ti3 (70 patches)"), "{}", resumed.stdout);
+}
+
+/// A `-v` log line after a prompt starts on a line of its own, when standard
+/// output and standard error are one terminal. Here they are pipes, so the
+/// prompt's line is left as it is and the log is unchanged.
+#[test]
+fn log_lines_after_a_prompt_on_pipes_are_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("calsheet.ti2"), common::read("calsheet.ti2")).unwrap();
+    let read = dtp70(&["--simulate", "-v", "read", "calsheet.ti2", "c.ti3"], "\n", dir.path());
+    assert_eq!(read.code, 0, "{}", read.stderr);
+    assert!(!read.stderr.starts_with('\n'), "{}", read.stderr);
+    assert!(!read.stderr.contains("\n\n"), "{}", read.stderr);
 }

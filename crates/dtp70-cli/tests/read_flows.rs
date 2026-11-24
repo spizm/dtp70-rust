@@ -618,7 +618,7 @@ fn a_button_hold_at_the_prompt_goes_to_the_error_prompt() {
 }
 
 #[test]
-fn without_a_keyboard_a_question_gives_up() {
+fn with_the_input_ended_a_question_gives_up() {
     let work = Work::new();
     let chart_path = work.write("calsheet.ti2", &calsheet_text());
     let output = work.arg("calsheet.ti3");
@@ -633,7 +633,7 @@ fn without_a_keyboard_a_question_gives_up() {
     let run = run_command(
         &["read", &chart_path, &output],
         SimConnect::with_instrument(sim),
-        ScriptedConsole::without_keyboard(),
+        ScriptedConsole::new(),
     );
     assert_eq!(run.error().status(), ExitStatus::InstrumentError);
     assert!(run.said().contains("any other key to retry:\n"), "{}", run.said());
@@ -653,7 +653,7 @@ fn the_instruments_button_starts_a_sheet() {
     let run = run_command(
         &["read", &chart_path, &output],
         SimConnect::with_instrument(sim),
-        ScriptedConsole::without_keyboard(),
+        ScriptedConsole::new(),
     );
     run.result.as_ref().unwrap();
     assert!(work.exists("calsheet.ti3"));
@@ -874,4 +874,32 @@ fn the_printing_simulation_feeds_the_sheets_a_run_reads() {
     assert!(!run.said().contains("looks like page"), "{}", run.said());
     assert_matches_truth(&chart, &work.read("chart.ti3"), &[0, 1, 2], printed_truth(&chart));
     assert_eq!(run.commands().iter().filter(|c| c.starts_with("GP")).count(), 1);
+}
+
+#[test]
+fn an_interrupt_outside_the_dialogue_ends_the_read_with_status_7() {
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    // Before the instrument is opened: nothing is sent.
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::new(),
+        ScriptedConsole::new().interrupt_after(0),
+    );
+    assert!(matches!(run.error(), CliError::Interrupted { instrument_opened: false }));
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert!(run.commands().is_empty());
+    // While the session starts: it is closed again and no sheet is asked for.
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::new(),
+        ScriptedConsole::new().interrupt_after(1),
+    );
+    assert!(matches!(run.error(), CliError::Interrupted { instrument_opened: true }));
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert_eq!(run.connect.starts(), 1);
+    assert!(run.said().is_empty(), "{}", run.said());
+    assert!(!run.commands().iter().any(|c| c.starts_with("GP")));
+    assert!(!work.exists("calsheet.ti3") && !work.exists("calsheet.ti3.partial"));
 }

@@ -25,8 +25,7 @@ pub enum ExitStatus {
     /// The work was done: the result is written, or the instrument was
     /// listed, described or ejected.
     Success,
-    /// Something not covered below: the terminal failed, or an internal
-    /// check did.
+    /// The program found a fault in itself ([`CliError::Internal`]).
     Failure,
     /// The command line is wrong, or names a value the driver refuses.
     Usage,
@@ -39,13 +38,15 @@ pub enum ExitStatus {
     /// initialised.
     NoInstrument,
     /// An instrument or measurement error ended the read and the user gave
-    /// up after it.
+    /// up after it, or the session of `info` or `eject` could not be closed.
     InstrumentError,
     /// The communication with the instrument failed: the session is dead and
     /// the instrument must be switched off and on again.
     SessionDead,
-    /// The user gave up: at a prompt, with Esc, `q` or Ctrl-C, or by
-    /// pressing or holding the instrument's button.
+    /// The user gave up: at a prompt, with Esc or `q`, or by pressing or
+    /// holding the instrument's button; or the program was interrupted
+    /// (Ctrl-C, Ctrl-\\, a termination signal) and released the instrument
+    /// first.
     UserAbort,
     /// The read ended without giving up but the chart is not complete: a
     /// sheet was skipped, or `--sheet` left sheets out.
@@ -92,9 +93,9 @@ impl ExitStatus {
     pub const fn meaning(self) -> &'static str {
         match self {
             Self::Success => {
-                "done: the result is written, or the instrument was listed or described"
+                "done: the result is written, or the instrument was listed, described or ejected"
             }
-            Self::Failure => "any other failure (the terminal, an internal check)",
+            Self::Failure => "an internal error of the program (please report it)",
             Self::Usage => "bad command line, or an option value the driver refuses",
             Self::Input => {
                 "the chart, the partial file or the output path cannot be used (an OUTPUT.partial left without --resume included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started"
@@ -103,12 +104,14 @@ impl ExitStatus {
                 "no instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none"
             }
             Self::InstrumentError => {
-                "an instrument or measurement error ended the read, and you gave up after it"
+                "an instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed"
             }
             Self::SessionDead => {
                 "communication with the instrument failed: switch it off and on again"
             }
-            Self::UserAbort => "you gave up (q, Esc, Ctrl-C, or the instrument's button)",
+            Self::UserAbort => {
+                "you gave up (q, Esc, or the instrument's button), or the program was interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was released first"
+            }
             Self::Incomplete => {
                 "the chart is not complete (a sheet was skipped, or --sheet left sheets out); the sheets read are in OUTPUT.partial"
             }
@@ -264,8 +267,9 @@ pub enum CliError {
     /// The instrument could not be found, opened or initialised.
     #[error("{}", open_message(.0))]
     NoInstrument(Error),
-    /// A command that talks to the instrument failed outside a read.
-    #[error(transparent)]
+    /// The session of `info` or `eject` could not be closed: a sheet may
+    /// still be gripped, or the communication failed.
+    #[error("the session with the instrument could not be closed: {0}")]
     Instrument(Error),
     /// The user gave up, or an error ended the read and the user gave up
     /// after it. Already shown in the dialogue.
@@ -288,11 +292,23 @@ pub enum CliError {
         /// Where the readings were kept instead, if anywhere.
         saved: Option<SavedTo>,
     },
+    /// The program was interrupted (an interrupt or termination signal, or
+    /// Ctrl-C) outside a read's dialogue. If the instrument was opened, its
+    /// session was closed first.
+    #[error("{}", if *.instrument_opened {
+        "interrupted: the session with the instrument was closed before stopping"
+    } else {
+        "interrupted before the instrument was opened: nothing was sent to it"
+    })]
+    Interrupted {
+        /// Whether a session had been started.
+        instrument_opened: bool,
+    },
     /// No instrument is attached (for `list`).
     #[error("{0}")]
     NoneAttached(UsbError),
-    /// The program found something wrong with itself.
-    #[error("internal error: {0}")]
+    /// The program found something wrong with itself: a bug.
+    #[error("internal error (please report it): {0}")]
     Internal(String),
 }
 
@@ -314,6 +330,7 @@ impl CliError {
             Self::NoInstrument(_) | Self::NoneAttached(_) => ExitStatus::NoInstrument,
             Self::Instrument(error) => status_of(error),
             Self::GaveUp { cause } => cause.as_ref().map_or(ExitStatus::UserAbort, status_of),
+            Self::Interrupted { .. } => ExitStatus::UserAbort,
             Self::Incomplete => ExitStatus::Incomplete,
             Self::Output { .. } => ExitStatus::OutputNotWritten,
             Self::Internal(_) => ExitStatus::Failure,

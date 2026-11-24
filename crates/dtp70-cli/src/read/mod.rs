@@ -33,7 +33,7 @@ use crate::cgats::Document;
 use crate::chart::{Chart, ChartError};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
-use crate::commands::close_session as close;
+use crate::commands::{close_session, open_session, warn_on_close_error};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::{CliError, InputError, OutputFailure, SavedTo};
@@ -248,11 +248,15 @@ fn discard_partial<K: Console>(plan: &ReadPlan, console: &mut K) -> Result<(), I
 ///
 /// # Errors
 ///
-/// A [`CliError`]: [`CliError::Input`] before the instrument is touched;
-/// [`CliError::NoInstrument`] if it cannot be opened; [`CliError::GaveUp`]
-/// or [`CliError::Incomplete`] when the chart is not complete (the sheets
-/// read are in the partial file); [`CliError::Output`] if the result cannot
-/// be written.
+/// A [`CliError`]: [`CliError::Input`] before the instrument is touched
+/// (or, for a sheet too wide for the head, once the session has started);
+/// [`CliError::Interrupted`] if the program is interrupted before the
+/// session has started; [`CliError::NoInstrument`] if it cannot be opened;
+/// [`CliError::GaveUp`] or [`CliError::Incomplete`] when the chart is not
+/// complete (the sheets read are in the partial file);
+/// [`CliError::Internal`] if a sheet's readings do not fit the chart;
+/// [`CliError::Output`] if the result or the partial file cannot be
+/// written.
 pub fn read<C: Connect, K: Console>(
     plan: &ReadPlan,
     connect: &mut C,
@@ -292,25 +296,25 @@ pub fn read<C: Connect, K: Console>(
     let sheets: Vec<usize> =
         to_read.iter().enumerate().filter(|&(_, &wanted)| wanted).map(|(sheet, _)| sheet).collect();
     connect.prepare(&chart, &sheets);
-    let mut dtp70 = connect.start(&plan.selector, plan.options).map_err(CliError::NoInstrument)?;
+    let mut session = open_session(connect, console, &plan.selector, plan.options)?;
     // Now the scale constants are known, check 10 (the head's X range) runs too.
-    let grids = match check_grids(plan, &chart, &to_read, |grid| dtp70.check_chart(grid)) {
+    let grids = match check_grids(plan, &chart, &to_read, |grid| session.dtp70.check_chart(grid)) {
         Ok(grids) => grids,
         Err(error) => {
-            close(console, dtp70);
+            warn_on_close_error(console, close_session(session));
             return Err(error.into());
         }
     };
 
     let (end, sheets_read) = {
         let mut reading = Reading::new(&chart, &grids, &mut measurement, plan.standard, console);
-        let end = reading.read_sheets(&mut dtp70);
+        let end = reading.read_sheets(&mut session.dtp70);
         (end, reading.sheets_read)
     };
     if matches!(end, LoopEnd::Done) && sheets_read > 0 {
         console.say("\nPlease remove the last sheet from the instrument\n");
     }
-    close(console, dtp70);
+    warn_on_close_error(console, close_session(session));
     finish(plan, &chart, &measurement, sheets_read, end, console, &now)
 }
 

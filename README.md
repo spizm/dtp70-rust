@@ -77,8 +77,7 @@ choose WinUSB as the target driver, Replace Driver. This **replaces** the
 driver X-Rite's or Argyll's programs use for the instrument; to go back,
 uninstall the device in Device Manager with "delete the driver software", and
 unplug and replug the instrument. No signed INF is provided (the project has no
-code-signing certificate). The local time in `CREATED` is the machine's time
-zone where the system's zone database can be read, else UTC. *Not tried.*
+code-signing certificate). *Not tried.*
 
 ## Commands
 
@@ -193,8 +192,9 @@ What it does, in order:
    press the instrument's button or hit return to continue, Esc or 'q' to give up
    ```
 
-   Esc, `q` or Ctrl-C give up. The sheet is gripped, read (the head and the
-   paper move, the lamp is lit) and ejected; "Sheet 1 of 3 read OK" follows.
+   Esc or `q` give up. The sheet is gripped and read (the head and the paper
+   move, the lamp is lit); "Sheet 1 of 3 read OK" follows, then the
+   wrong-sheet check (below), and the sheet is ejected.
 4. After the last sheet, "Please remove the last sheet from the instrument", the
    session is closed (lamp off, LED idle) and `OUTPUT` is written, to a new
    temporary file next to it first (`OUTPUT.PID-N.tmp`, flushed to the disk)
@@ -287,15 +287,45 @@ calibration standard as the run.
 | `--no-led` | Never send `IS`: the LED is left as it is (the button still works) |
 | `--no-init-eject` | Do not send `EP` at the start: assume no sheet is in the instrument. Use it only with the feeder empty: a sheet left gripped by an earlier run would get the first sheet's grip on top of it, which has never been tried on the instrument |
 
-**Keys and signals.** At a prompt a single key is read without Return (the
-terminal is put in raw mode and restored on every way out of the program, an
-error included). If standard input is not a terminal there is no keyboard, but
-what is piped in is read as keys (`printf '\n' | dtp70 read ...` starts the
-first sheet), and a sheet can always be started with the instrument's button; a
-question that finds the input ended is answered by giving up. Ctrl-C, `SIGTERM`
-and `SIGHUP` do not end the program at once: they are answered like Esc at the
-next poll, so that the lamp is switched off and the sheet ejected first (a
-running row finishes first).
+**Keys.** At a prompt a single key is read without Return (the terminal is put
+in raw mode, and restored on every way out of the program, an error or a panic
+included). Return or space starts a sheet, as the instrument's button does; Esc
+or `q` at a sheet prompt gives up. While a sheet is read, Esc or `q` abort it:
+the lamp is switched off, the sheet ejected, and the error prompt asks what to
+do; other keys typed during a read are dropped, and so are keys typed before a
+question. At the error prompt and the wrong-sheet question any other printable
+key or Return is the "any other key" answer. Ctrl-C and `Ctrl-\` give up
+wherever they are typed (see below); Ctrl-D is the end of the input, which gives
+up. Every other control key (Ctrl-Z among them), Alt chords, arrows, function
+keys, Tab and Backspace are ignored: the prompt goes on waiting.
+
+**Piped input.** If standard input is not a terminal, what is piped in is read
+as keys, in order, each kept for the prompt it answers:
+`printf '\n\n\n' | dtp70 read ...` starts three sheets. While a sheet is read,
+only an Esc or `q` that comes next in the input is taken, and it aborts that
+sheet. Once the input has ended, a question (after an error, about a wrong
+sheet) is answered by giving up, but a sheet prompt waits for the instrument's
+button, without end: `dtp70 read ... < /dev/null` reads every sheet with the
+button alone. Ctrl-C or `SIGTERM` stops such a wait.
+
+**Signals.** While `read`, `info` or `eject` runs, Ctrl-C (`SIGINT`), `Ctrl-\`
+(`SIGQUIT`), `SIGTERM` and `SIGHUP` do not end the program at once. Before the
+instrument is opened the command stops with nothing sent; once it is open, the
+signal is answered like Esc at the next poll (a row being scanned finishes
+first) and every later question gives up, the session is closed (lamp off, a
+held sheet ejected, LED idle), the sheets read are kept in `OUTPUT.partial`,
+and the program ends with status 7. A second interrupt does not end it either:
+it prints, once, that the program stops as soon as the instrument is released.
+From just before the session starts until it is closed, Ctrl-Z (`SIGTSTP`) is
+ignored: a stopped program would leave the instrument with nobody reading it.
+On Windows, Ctrl-C, Ctrl-Break and `SIGTERM` are handled so; closing the
+console window is not (*not tried*). `list` opens nothing and keeps the default
+actions.
+
+If the program fails inside (a panic), the terminal is restored before the
+message is printed, and a sheet being read is released as the stack unwinds
+(lamp off, sheet ejected); the session is not closed, so the LED is not set
+idle.
 
 ## Output formats
 
@@ -318,7 +348,9 @@ fields, `XYZ_X`, `XYZ_Y`, `XYZ_Z`, `SPEC_400` to `SPEC_700`. Written for the
 calibration chart of the C project, the writer reproduces the file chartread
 wrote byte for byte from the same readings (a test on five real charts). It
 differs from chartread's file in `ORIGINATOR` (`"dtp70"`) and in leaving out a
-calibration table of the `.ti2`, which is warned about.
+calibration table of the `.ti2`, which is warned about. `CREATED` is the
+machine's local time (UTC where the time zone cannot be found), without a zone,
+as `chartread` writes it.
 
 ### JSON
 
@@ -384,14 +416,14 @@ matters.
 
 | Status | Meaning |
 |---|---|
-| 0 | Done: the result is written, or the instrument was listed or described |
-| 1 | Any other failure (the terminal, an internal check) |
+| 0 | Done: the result is written, or the instrument was listed, described or ejected |
+| 1 | An internal error of the program (please report it) |
 | 2 | Bad command line, or an option value the driver refuses |
 | 3 | The chart, the partial file or the output path cannot be used (an `OUTPUT.partial` left without `--resume` included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started |
 | 4 | No instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none |
-| 5 | An instrument or measurement error ended the read, and you gave up after it |
+| 5 | An instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed |
 | 6 | Communication with the instrument failed: switch it off and on again |
-| 7 | You gave up (`q`, Esc, Ctrl-C, or the instrument's button) |
+| 7 | You gave up (`q`, Esc, or the instrument's button), or the program was interrupted (Ctrl-C, `Ctrl-\`, `SIGTERM`, `SIGHUP`); the instrument was released first |
 | 8 | The chart is not complete (a sheet was skipped, or `--sheet` left sheets out); the sheets read are in `OUTPUT.partial` |
 | 9 | Sheets were read but the result or the partial file could not be written; the message says where the readings were kept, if anywhere |
 
@@ -413,11 +445,20 @@ error prompt with its skip, the wrong-sheet check, the partial file and
   (exactly `XRDI`, `XRGA` or `GMDI`, else ignored with a warning).
 - An eject that fails after a sheet is not retried at the prompt: the error is
   shown and the session ends, whose close tries the eject once more.
-- Standard input that is not a terminal is read as keys, and the key flush
-  before a prompt is not done on it.
+- Keys piped to standard input are kept for the prompts they answer (the C
+  tool's flush before a prompt drops them).
+- Control keys other than Ctrl-C, `Ctrl-\` and Ctrl-D, Alt chords and keys
+  without a character (arrows, function keys) are ignored at every prompt; the
+  C tool takes them as "any other key".
+- An interrupt before the session has started stops `read`, `info` and
+  `eject` with nothing sent; one during `info` or `eject` ends them with
+  status 7 once the session is closed.
+- A partial file carries the chart's fingerprint, and `--resume` also checks
+  `COLOR_REP`, the device fields and every patch's device values; an existing
+  `OUTPUT.partial` is not replaced without `--resume` or `--discard-partial`.
+- An `OUTPUT` that cannot be written at the end keeps the readings in
+  `OUTPUT.partial` (or a new file in the current directory).
 - `info` takes no `--calstd`.
-- Ctrl-Z (`SIGTSTP`) is not ignored. A closed standard output does not end the
-  program (Rust ignores `SIGPIPE`).
 
 ## Licence
 

@@ -2,8 +2,8 @@
 
 use std::fmt::Write as _;
 
-use dtp70::usb::{DeviceInfo, UsbError};
-use dtp70::{Clock, Dtp70, Transport, TriggerMode};
+use dtp70::usb::{DeviceInfo, DeviceSelector, UsbError};
+use dtp70::{Clock, Dtp70, Error, Options, Transport, TriggerMode};
 use serde::Serialize;
 
 use crate::cli::{EjectArgs, InfoArgs, ListArgs};
@@ -11,16 +11,64 @@ use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::CliError;
 use crate::info::InfoReport;
+use crate::signals::InstrumentHold;
+
+/// A session with the instrument, and the hold that keeps Ctrl-Z and a
+/// second interrupt from stopping the program while it is open
+/// ([`crate::signals`]). Ended by [`close_session`].
+#[derive(Debug)]
+pub(crate) struct Session<T: Transport, C: Clock> {
+    /// The instrument.
+    pub(crate) dtp70: Dtp70<T, C>,
+    /// Dropped after the session is closed.
+    hold: InstrumentHold,
+}
+
+/// Opens the instrument and starts a session, unless the program has been
+/// interrupted already; and if an interrupt comes while the session starts,
+/// closes it again.
+///
+/// **Sends** what [`Connect::start`] sends, and the close's commands after an
+/// interrupt.
+///
+/// # Errors
+///
+/// [`CliError::Interrupted`] (nothing sent, or the session closed again);
+/// [`CliError::NoInstrument`] if the instrument cannot be opened or
+/// initialised.
+pub(crate) fn open_session<C: Connect, K: Console>(
+    connect: &mut C,
+    console: &mut K,
+    selector: &DeviceSelector,
+    options: Options,
+) -> Result<Session<C::Transport, C::Clock>, CliError> {
+    if console.interrupt_requested() {
+        return Err(CliError::Interrupted { instrument_opened: false });
+    }
+    let hold = InstrumentHold::new();
+    let dtp70 = connect.start(selector, options).map_err(CliError::NoInstrument)?;
+    let session = Session { dtp70, hold };
+    if console.interrupt_requested() {
+        warn_on_close_error(console, close_session(session));
+        return Err(CliError::Interrupted { instrument_opened: true });
+    }
+    Ok(session)
+}
 
 /// Ends a session: the lamp off if it may be on, a gripped sheet ejected,
-/// the LED idle. A failure is shown unless the session was already dead (the
-/// operator has been told).
-pub(crate) fn close_session<K: Console, T: Transport, C: Clock>(
-    console: &mut K,
-    dtp70: Dtp70<T, C>,
-) {
-    match dtp70.close() {
-        Ok(_) => {}
+/// the LED idle (see [`Dtp70::close`]); then the hold is let go.
+pub(crate) fn close_session<T: Transport, C: Clock>(session: Session<T, C>) -> Result<(), Error> {
+    let Session { dtp70, hold } = session;
+    let closed = dtp70.close().map(drop);
+    drop(hold);
+    closed
+}
+
+/// Shows a failed close, unless the session was already dead (a read has
+/// told the operator then).
+pub(crate) fn warn_on_close_error<K: Console>(console: &mut K, closed: Result<(), Error>) {
+    match closed {
+        Ok(()) => {}
         Err(error) if error.is_session_dead() => log::debug!("the session was dead: {error}"),
         Err(error) => console.warn(&format!("warning: closing the session: {error}")),
     }
@@ -36,18 +84,24 @@ pub(crate) fn close_session<K: Console, T: Transport, C: Clock>(
 ///
 /// [`CliError::Usage`] for a value the driver refuses;
 /// [`CliError::NoInstrument`] if the instrument cannot be opened or
-/// initialised.
+/// initialised; [`CliError::Instrument`] if the session cannot be closed
+/// (the report is printed first); [`CliError::Interrupted`] if the program
+/// was interrupted (nothing is printed then).
 pub fn info<C: Connect, K: Console>(
     args: &InfoArgs,
     connect: &mut C,
     console: &mut K,
 ) -> Result<(), CliError> {
     let options = args.driver.options(TriggerMode::Program)?;
-    let dtp70 = connect.start(&args.device.selector(), options).map_err(CliError::NoInstrument)?;
-    let report = InfoReport::of(&dtp70);
-    close_session(console, dtp70);
+    let session = open_session(connect, console, &args.device.selector(), options)?;
+    let report = InfoReport::of(&session.dtp70);
+    let closed = close_session(session);
+    if console.interrupt_requested() {
+        warn_on_close_error(console, closed);
+        return Err(CliError::Interrupted { instrument_opened: true });
+    }
     console.say(&if args.json { report.to_json() } else { report.to_text() });
-    Ok(())
+    closed.map_err(CliError::Instrument)
 }
 
 /// `dtp70 eject`: starts a session, which ejects a sheet an earlier run left
@@ -56,16 +110,26 @@ pub fn info<C: Connect, K: Console>(
 /// # Errors
 ///
 /// [`CliError::NoInstrument`] if the instrument cannot be opened or
-/// initialised.
+/// initialised; [`CliError::Instrument`] if the session cannot be closed
+/// (a sheet may still be gripped); [`CliError::Interrupted`] if the program
+/// was interrupted.
 pub fn eject<C: Connect, K: Console>(
     args: &EjectArgs,
     connect: &mut C,
     console: &mut K,
 ) -> Result<(), CliError> {
     let options = dtp70::Options { use_led: !args.no_led, ..dtp70::Options::default() };
-    let dtp70 = connect.start(&args.device.selector(), options).map_err(CliError::NoInstrument)?;
-    close_session(console, dtp70);
-    console.say("The instrument is initialised; a sheet it held has been ejected.\n");
+    let session = open_session(connect, console, &args.device.selector(), options)?;
+    let closed = close_session(session);
+    if console.interrupt_requested() {
+        warn_on_close_error(console, closed);
+        return Err(CliError::Interrupted { instrument_opened: true });
+    }
+    closed.map_err(CliError::Instrument)?;
+    // The instrument does not say whether the eject found a sheet.
+    console.say(
+        "The eject was sent and the session closed: a sheet the instrument held, if any, has been ejected.\n",
+    );
     Ok(())
 }
 

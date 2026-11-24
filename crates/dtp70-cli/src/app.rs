@@ -17,7 +17,8 @@ use crate::error::{CliError, ExitStatus};
 use crate::logger;
 use crate::output::Timestamp;
 use crate::read::{self, ReadPlan, STANDARD_VARIABLE};
-use crate::terminal::{TerminalConsole, install_interrupt_handler};
+use crate::signals;
+use crate::terminal::{TerminalConsole, install_panic_hook};
 
 /// What a run is given besides the command line.
 #[derive(Debug)]
@@ -75,12 +76,15 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
 #[must_use]
 pub fn execute(cli: &Cli) -> ExitStatus {
     logger::init(cli.verbose, cli.quiet);
+    install_panic_hook();
     // A command that opens the instrument must release it on Ctrl-C; `list`
     // opens nothing and may be stopped at once.
     if !matches!(cli.command, Command::List(_))
-        && let Err(error) = install_interrupt_handler()
+        && let Err(error) = signals::install()
     {
-        log::warn!("Ctrl-C will end the program at once, with the instrument as it is: {error}");
+        log::warn!(
+            "Ctrl-C and Ctrl-Z may stop the program at once, with the instrument as it is: {error}"
+        );
     }
     #[cfg(feature = "simulate")]
     if cli.simulate() {

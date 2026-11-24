@@ -35,8 +35,9 @@ Examples:
   dtp70 eject                             clear a sheet an earlier run left gripped
 
 Exit status:
-  0  done: the result is written, or the instrument was listed or described
-  1  any other failure (the terminal, an internal check)
+  0  done: the result is written, or the instrument was listed, described
+     or ejected
+  1  an internal error of the program (please report it)
   2  bad command line, or an option value the driver refuses
   3  the chart, the partial file or the output path cannot be used (an
      OUTPUT.partial left without --resume included); nothing was read.
@@ -45,9 +46,11 @@ Exit status:
   4  no instrument could be opened or initialised (none attached, no
      permission, not a DTP70), or `list` found none
   5  an instrument or measurement error ended the read, and you gave up
-     after it
+     after it; or the session of `info` or `eject` could not be closed
   6  communication with the instrument failed: switch it off and on again
-  7  you gave up (q, Esc, Ctrl-C, or the instrument's button)
+  7  you gave up (q, Esc, or the instrument's button), or the program was
+     interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was
+     released first
   8  the chart is not complete (a sheet was skipped, or --sheet left
      sheets out); the sheets read are in OUTPUT.partial
   9  sheets were read but the result or the partial file could not be
@@ -71,8 +74,8 @@ Not yet run on a real DTP70: only against the simulated instrument.";
         the spectrum and D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` \
         writes (which `colprof` reads), or as JSON or CSV. It needs no ArgyllCMS. `info`, \
         `list` and `eject` look at, and clear, the instrument.\n\n\
-        Only `--help` and `--version` are free of side effects: every other command \
-        opens the instrument.",
+        Only `--help`, `--version` and `list` leave the instrument alone: `read`, \
+        `info` and `eject` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
     after_long_help = AFTER_LONG_HELP,
     propagate_version = true,
@@ -127,12 +130,24 @@ pub enum Command {
     ///
     /// Reads the chart's sheets one after the other. For each sheet it asks
     /// you to put the sheet in the feeder, printed side up and top edge
-    /// first, and to start it with the instrument's button or with Return;
-    /// Esc or `q` gives up. After each sheet the sheet is ejected, and a
-    /// sheet that looks like another page of the chart is reported.
+    /// first, and to start it with the instrument's button or with Return or
+    /// space; Esc or `q` at that prompt gives up. After each sheet the sheet
+    /// is ejected, and a sheet that looks like another page of the chart is
+    /// reported.
     ///
-    /// After an error, any key tries the sheet again (put it back in the
-    /// feeder first), `s` skips the sheet, Esc or `q` gives up.
+    /// While a sheet is read, Esc or `q` abort it: the lamp is switched off,
+    /// the sheet ejected, and the error prompt follows. After an error, any
+    /// other printable key or Return tries the sheet again (put it back in
+    /// the feeder first), `s` skips the sheet, Esc or `q` gives up. Ctrl-C,
+    /// Ctrl-\ and SIGTERM give up wherever they come, once the instrument is
+    /// released; Ctrl-D is the end of the input; other control keys, arrows
+    /// and function keys are ignored.
+    ///
+    /// Without a terminal, the keys are read from standard input in order,
+    /// each kept for its prompt (`printf '\n\n' | dtp70 read ...` starts
+    /// two sheets). Once the input has ended, a question gives up, but a
+    /// sheet prompt waits for the instrument's button without end.
+    ///
     /// A read that stops before the chart is complete keeps the sheets it
     /// has in OUTPUT.partial; `--resume` reads the others. The chart and the
     /// output path are checked before the instrument is opened.
