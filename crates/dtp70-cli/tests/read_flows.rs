@@ -538,6 +538,108 @@ fn a_dead_session_is_not_offered_for_retry() {
 }
 
 #[test]
+fn q_during_a_read_aborts_the_page_and_ejects_the_sheet() {
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    let keys = ScriptedConsole::new()
+        .start(Key::Enter)
+        .during_read(3, Key::Char('q'))
+        .answer(Key::Char('q'));
+    let run = run_command(&["read", &chart_path, &output], SimConnect::new(), keys);
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    let said = run.said();
+    assert!(said.contains("Got 'User hit Abort Key' (Aborted by user) error.\n"), "{said}");
+    let commands = run.commands();
+    assert!(
+        commands.iter().any(|c| c == "LP 0") && commands.iter().any(|c| c == "EP"),
+        "{commands:?}"
+    );
+    assert!(!commands.iter().any(|c| c == "IS 2"), "no red LED for a user abort: {commands:?}");
+    assert!(!work.exists("calsheet.ti3") && !work.exists("calsheet.ti3.partial"));
+    let state = run.connect.instrument().state();
+    assert!(!state.lamp_on);
+    assert!(run.connect.instrument().gripped_sheet().is_none());
+}
+
+#[test]
+fn ctrl_c_gives_up_at_every_question() {
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    // Ctrl-C while the page is read, then again at the question after the abort.
+    let keys = ScriptedConsole::new()
+        .start(Key::Enter)
+        .during_read(2, Key::Interrupt)
+        .answer(Key::Interrupt);
+    let run = run_command(&["read", &chart_path, &output], SimConnect::new(), keys);
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert!(run.connect.instrument().gripped_sheet().is_none());
+    // Ctrl-C while waiting for the sheet to start: nothing moves.
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::new(),
+        ScriptedConsole::new().start_after(3, Key::Interrupt),
+    );
+    assert_eq!(run.error().status(), ExitStatus::UserAbort);
+    assert!(!run.commands().iter().any(|c| c.starts_with("GP")));
+}
+
+#[test]
+fn a_button_hold_at_the_prompt_goes_to_the_error_prompt() {
+    use dtp70::sim::{HoldTiming, UserAbortPeriod};
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    let sim = SimulatedInstrument::new();
+    sim.inject(
+        Trigger::nth(dtp70::protocol::command::Mnemonic::Xy, 2),
+        Injection::ButtonHold {
+            timing: HoldTiming::WhilePending,
+            period: UserAbortPeriod::Commands(3),
+        },
+    );
+    // The hold ends the first wait; any key retries; Return then starts the sheet.
+    let keys = ScriptedConsole::new().answer(Key::Char('x')).start_after(2, Key::Enter);
+    let run = run_command(&["read", &chart_path, &output], SimConnect::with_instrument(sim), keys);
+    run.result.as_ref().unwrap();
+    let said = run.said();
+    assert!(
+        said.contains("Got 'User hit Abort Key' (Cancelled by holding the DTP70 button - the instrument ejected the sheet) error."),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "\nPress the instrument's button or hit return to continue, Esc or 'q' to give up\n"
+        ),
+        "{said}"
+    );
+    assert_eq!(run.commands().iter().filter(|c| c.starts_with("GP")).count(), 1);
+}
+
+#[test]
+fn without_a_keyboard_a_question_gives_up() {
+    let work = Work::new();
+    let chart_path = work.write("calsheet.ti2", &calsheet_text());
+    let output = work.arg("calsheet.ti3");
+    let sim = SimulatedInstrument::new();
+    // The button starts the sheet; the read fails; there is nobody to answer.
+    sim.inject(
+        Trigger::nth(dtp70::protocol::command::Mnemonic::Xy, 2),
+        Injection::ButtonPress(dtp70::sim::EventPlacement::BeforeReply),
+    );
+    let sheet = Sheet::letter().with_chart(PrintedChart::letter_calibration().without_bars());
+    sim.load_feeder(vec![sheet]);
+    let run = run_command(
+        &["read", &chart_path, &output],
+        SimConnect::with_instrument(sim),
+        ScriptedConsole::without_keyboard(),
+    );
+    assert_eq!(run.error().status(), ExitStatus::InstrumentError);
+    assert!(run.said().contains("any other key to retry:\n"), "{}", run.said());
+}
+
+#[test]
 fn the_instruments_button_starts_a_sheet() {
     let work = Work::new();
     let chart_path = work.write("calsheet.ti2", &calsheet_text());
@@ -707,14 +809,11 @@ fn driver_options_reach_the_session() {
     );
 
     // Values the driver refuses are usage errors, before anything is opened.
-    {
-        let message = "--expected-reads: ";
-        let full = ["read", "--expected-reads", "60", chart_path.as_str(), output.as_str()];
-        let run = run_command(&full, SimConnect::new(), ScriptedConsole::new());
-        assert_eq!(run.error().status(), ExitStatus::Usage);
-        assert!(run.error().to_string().starts_with(message), "{}", run.error());
-        assert_eq!(run.connect.starts(), 0);
-    }
+    let full = ["read", "--expected-reads", "60", chart_path.as_str(), output.as_str()];
+    let run = run_command(&full, SimConnect::new(), ScriptedConsole::new());
+    assert_eq!(run.error().status(), ExitStatus::Usage);
+    assert!(run.error().to_string().starts_with("--expected-reads: "), "{}", run.error());
+    assert_eq!(run.connect.starts(), 0);
 }
 
 #[test]

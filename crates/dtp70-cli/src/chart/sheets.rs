@@ -88,3 +88,31 @@ pub struct Sheet {
     /// The grid the sheet is read with.
     pub grid: SheetGrid,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_grid_converts_to_the_drivers_grid() {
+        let grid = SheetGrid {
+            passes: 14,
+            steps: 6,
+            patch_count: 84,
+            origin_x_mm: -65.0,
+            origin_y_mm: 165.0,
+            pass_increment_x_mm: 10.0,
+            pass_increment_y_mm: 0.5,
+            step_increment_x_mm: 0.25,
+            step_increment_y_mm: 10.0,
+        };
+        let driver = ChartGrid::from(&grid);
+        assert_eq!((driver.passes, driver.steps, driver.patch_count), (14, 6, 84));
+        let point = |point: ChartPoint| (point.x.get(), point.y.get());
+        assert_eq!(point(driver.origin), (-65.0, 165.0));
+        assert_eq!(point(driver.pass_increment), (10.0, 0.5));
+        assert_eq!(point(driver.step_increment), (0.25, 10.0));
+        assert_eq!(point(driver.pass_offset), (0.0, 0.0));
+        assert_eq!(ChartGrid::from(grid), driver);
+    }
+}

@@ -11,7 +11,7 @@
 //! 2. The instrument is opened and a session started
 //!    ([`CliError::NoInstrument`]); the grids are checked again, now with
 //!    the instrument's scale constants.
-//! 3. The sheets are read ([`session`]). However that ends, the session is
+//! 3. The sheets are read (the sheet loop in `session`). However that ends, the session is
 //!    closed: the lamp off, a gripped sheet ejected, the LED idle.
 //! 4. The result is written: `OUTPUT` if every sheet is in hand, else the
 //!    complete sheets to `OUTPUT.partial`.

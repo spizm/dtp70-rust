@@ -63,7 +63,11 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
 #[must_use]
 pub fn execute(cli: &Cli) -> ExitStatus {
     logger::init(cli.verbose, cli.quiet);
-    if let Err(error) = install_interrupt_handler() {
+    // A command that opens the instrument must release it on Ctrl-C; `list`
+    // opens nothing and may be stopped at once.
+    if !matches!(cli.command, Command::List(_))
+        && let Err(error) = install_interrupt_handler()
+    {
         log::warn!("Ctrl-C will end the program at once, with the instrument as it is: {error}");
     }
     #[cfg(feature = "simulate")]

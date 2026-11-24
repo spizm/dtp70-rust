@@ -2,7 +2,7 @@
 //!
 //! Raw mode is entered the first time a key is wanted and left when the
 //! [`TerminalConsole`] is dropped, which happens on every way out of the
-//! program, an error included ([`RawModeGuard`] is the one place that
+//! program, an error included (a guard, `RawModeGuard`, is the one place that
 //! restores the terminal). While it is on, a newline does not return the
 //! cursor, so every line this module writes ends in CR LF, and so does the
 //! logger ([`line_ending`]).
