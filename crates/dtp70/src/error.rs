@@ -12,7 +12,7 @@ use crate::protocol::command::{FormError, Mnemonic, ReplyError};
 use crate::protocol::frame::FramingLost;
 use crate::protocol::status::InstrumentStatus;
 use crate::transport::TransportError;
-use crate::units::{Celsius, OutOfRange};
+use crate::units::{Band, Celsius, OutOfRange};
 
 /// Everything that can go wrong in the driver.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -269,6 +269,43 @@ pub enum CalibrationError {
     /// The backer the caller required was not detected.
     #[error("Backer verification failed")]
     BackerMismatch,
+    /// A channel's actual centre wavelength (`FS`) is not within 10 nm of its band, or
+    /// does not exceed the previous channel's.
+    #[error(
+        "DTP70 channel wavelength implausible: the {band} channel reads {nanometres} nm (it \
+         must be within 10 nm of nominal and above the channel before)"
+    )]
+    ImplausibleWavelength {
+        /// The channel.
+        band: Band,
+        /// Its wavelength as read, nm.
+        nanometres: f64,
+    },
+    /// A channel's plaque reflectance (`LW`) is outside 0.5 to 1.0.
+    #[error(
+        "DTP70 plaque reflectance implausible: the {band} channel reads {fraction} (expected \
+         0.5 to 1.0)"
+    )]
+    ImplausiblePlaqueReflectance {
+        /// The channel.
+        band: Band,
+        /// Its reflectance as read, a fraction.
+        fraction: f64,
+    },
+    /// A diagonal entry of the cross-talk matrix is outside 0.5 to 1.5.
+    #[error(
+        "DTP70 cross-talk matrix implausible: the {band} diagonal entry is {value} (expected \
+         0.5 to 1.5)"
+    )]
+    ImplausibleCrossTalk {
+        /// The row.
+        band: Band,
+        /// The diagonal entry as read.
+        value: f64,
+    },
+    /// The cross-talk matrix cannot be inverted.
+    #[error("DTP70 cross-talk matrix is singular")]
+    SingularCrossTalk,
 }
 
 /// The chart could not be located on the sheet.
@@ -319,6 +356,24 @@ pub enum MeasurementError {
          it again"
     )]
     ReadingsSkipped,
+    /// A record had the wrong number of bytes.
+    #[error(
+        "Data from DTP70 didn't parse as expected (a measurement record had {length} bytes, \
+         expected 40)"
+    )]
+    RecordLength {
+        /// The bytes received.
+        length: usize,
+    },
+    /// A measurement stream had no reading after its header record.
+    #[error(
+        "Data from DTP70 didn't parse as expected (a measurement stream had {records} \
+         record(s), a header and at least one reading are needed)"
+    )]
+    StreamTooShort {
+        /// The records received.
+        records: usize,
+    },
 }
 
 /// Who or what stopped the work.
