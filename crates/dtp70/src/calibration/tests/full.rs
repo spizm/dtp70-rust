@@ -61,7 +61,7 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     assert_eq!(state.lamp_model().indicator(), LampIndicator::SideSensor);
     // The schedule starts at the end, after HS 599, with InitRecalTime 0.
     assert_eq!(calibration.schedule().last_calibration(), FULL_CALIBRATION_WAITS);
-    assert!(calibration.schedule().interval().is_zero());
+    assert_eq!(calibration.schedule().interval_s(), 0.0);
 }
 
 #[test]

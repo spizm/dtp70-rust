@@ -78,8 +78,8 @@ impl PageCalibration {
         instrument.set_head_speed(row_speed)?;
         let schedule = RecalibrationSchedule::start(
             instrument.now(),
-            self.initial_interval,
-            self.max_interval,
+            self.initial_interval_s,
+            self.max_interval_s,
         );
         self.collect_lamp_off_events(instrument);
         verify_required(&self.required, uv_index, backer).inspect_err(|error| {

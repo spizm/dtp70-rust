@@ -141,30 +141,30 @@ impl PageCalibration {
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
     ) -> Result<(), Error> {
-        let start = instrument.now();
+        // The host clock in whole milliseconds, as the wait is timed.
+        let start_ms = instrument.now().as_millis();
         self.info.cooldown_waits = self.info.cooldown_waits.saturating_add(1);
         info!("dtp70: lamp too warm, waiting for it to cool down");
         let saved = instrument.head_position()?;
         instrument.move_to_location(Location::Park)?;
         instrument.head_position()?;
         instrument.move_head_by(HeadMove::new(COOLDOWN_PARK_DX, YTicks::ZERO)?)?;
-        let mut waited = Duration::ZERO;
+        let mut waited_ms: u128 = 0;
         loop {
             let temperature = instrument.lamp_temperature()?;
-            debug!("dtp70: lamp {temperature} after {:.1} s", waited.as_secs_f64());
+            debug!("dtp70: lamp {temperature} after {waited_ms} ms");
             if temperature.get() <= LAMP_COOLED.get() {
                 break;
             }
-            if waited.saturating_add(COOLDOWN_POLL_INTERVAL) > COOLDOWN_MAX_WAIT {
-                debug!(
-                    "dtp70: lamp still {temperature}, giving up after {:.1} s",
-                    waited.as_secs_f64()
-                );
+            if waited_ms.saturating_add(COOLDOWN_POLL_INTERVAL.as_millis())
+                > COOLDOWN_MAX_WAIT.as_millis()
+            {
+                debug!("dtp70: lamp still {temperature}, giving up after {waited_ms} ms");
                 return Err(CalibrationError::CooldownTimeout.into());
             }
             check_abort(instrument, operator)?;
             instrument.sleep(COOLDOWN_POLL_INTERVAL);
-            waited = instrument.now().saturating_sub(start);
+            waited_ms = instrument.now().as_millis().saturating_sub(start_ms);
         }
         move_head_back(instrument, saved)
     }

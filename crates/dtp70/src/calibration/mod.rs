@@ -38,7 +38,7 @@ pub(crate) use update::RecalibrationSchedule;
 use std::time::Duration;
 
 use crate::instrument::Instrument;
-use crate::options::{Options, RequiredDetection};
+use crate::options::{Options, RequiredDetection, Tolerance};
 use crate::spectral::{LampTimer, Sample, ScanCalibration, SpectralConstants, Spectrum};
 use crate::transport::{Clock, Transport};
 
@@ -58,8 +58,8 @@ pub(crate) const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
 pub(crate) struct PageCalibration {
     spectral: SpectralConstants,
     required: RequiredDetection,
-    initial_interval: Duration,
-    max_interval: Duration,
+    initial_interval_s: f64,
+    max_interval_s: f64,
     timer: LampTimer,
     info: CalibrationInfo,
 }
@@ -82,8 +82,8 @@ impl PageCalibration {
         Self {
             spectral: *constants.spectral(),
             required: options.required,
-            initial_interval: options.tolerances.init_recal_time(),
-            max_interval: options.tolerances.recal_time(),
+            initial_interval_s: options.tolerances.get(Tolerance::InitRecalTime),
+            max_interval_s: options.tolerances.get(Tolerance::RecalTime),
             timer,
             info: CalibrationInfo::default(),
         }
