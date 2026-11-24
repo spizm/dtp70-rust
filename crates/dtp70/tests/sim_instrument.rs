@@ -165,9 +165,12 @@ fn grip_moves_and_eject() {
     instrument.move_head_by(head_move(187, 1146)).unwrap();
     assert_eq!(sim.state().location, None);
     assert_eq!(position(&mut instrument), (219, 1420));
-    instrument.allow_reverse_moves(true);
-    instrument.move_head_by(head_move(0, -189)).unwrap();
+    instrument
+        .with_reverse_moves(|instrument| instrument.move_head_by(head_move(0, -189)))
+        .unwrap();
     assert_eq!(position(&mut instrument), (219, 1231));
+    // Outside the scope reverse feeds are refused again.
+    assert!(instrument.move_head_by(head_move(0, -10)).is_err());
     instrument.move_to_location(Location::DarkReference).unwrap();
     assert_eq!(position(&mut instrument), (-2, 1231));
     let extremes = sim.extremes();

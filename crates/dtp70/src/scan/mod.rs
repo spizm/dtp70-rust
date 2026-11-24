@@ -117,28 +117,29 @@ pub(crate) fn read_page<T: Transport, C: Clock>(
     let frames_sent_at_start = instrument.link().frames_sent();
     let started = instrument.now();
     let mut info = ReadInfo::new(request.chart);
-    instrument.allow_reverse_moves(true);
-    // A button press or hold since GP is kept, so it aborts at the next check.
-    instrument.events_mut().clear_user_abort_status();
-    let mut calibration = PageCalibration::start(instrument, request.constants, request.options);
+    let patches = instrument.with_reverse_moves(|instrument| {
+        // A button press or hold since GP is kept, so it aborts at the next check.
+        instrument.events_mut().clear_user_abort_status();
+        let mut calibration =
+            PageCalibration::start(instrument, request.constants, request.options);
 
-    let result = Page {
-        instrument: &mut *instrument,
-        operator,
-        calibration: &mut calibration,
-        info: &mut info,
-        chart: request.chart,
-        options: request.options,
-        scale: request.constants.scale(),
-    }
-    .read(divisor);
+        let result = Page {
+            instrument: &mut *instrument,
+            operator,
+            calibration: &mut calibration,
+            info: &mut info,
+            chart: request.chart,
+            options: request.options,
+            scale: request.constants.scale(),
+        }
+        .read(divisor);
 
-    info.calibration = calibration.finish(instrument);
-    let patches = result.map_err(|error| {
-        debug!("dtp70: read failed ({error}), cleaning up");
-        abandon_page(instrument, request.options, error, frames_sent_at_start)
+        info.calibration = calibration.finish(instrument);
+        result.map_err(|error| {
+            debug!("dtp70: read failed ({error}), cleaning up");
+            abandon_page(instrument, request.options, error, frames_sent_at_start)
+        })
     });
-    instrument.allow_reverse_moves(false);
     if let Ok(patches) = &patches {
         info.readings = ReadingsPerPatch::of(patches);
     }

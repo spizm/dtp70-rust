@@ -16,6 +16,11 @@ default = ["usb"]
 usb = ["dep:nusb"]
 # The simulated instrument, for tests of this crate and of programs built on it.
 sim = []
+# Makes public two methods of `Instrument` that set what the guards check against
+# without a chart read (`set_y_ceiling`, `with_reverse_moves`), for this crate's own
+# integration tests against the simulated instrument. Not for a program that drives
+# a real instrument: a chart read sets both itself.
+test-hooks = []
 
 [dependencies]
 log.workspace = true
@@ -23,7 +28,7 @@ thiserror.workspace = true
 nusb = { version = "0.2", optional = true }
 
 [dev-dependencies]
-dtp70 = { path = ".", features = ["sim"] }
+dtp70 = { path = ".", features = ["sim", "test-hooks"] }
 
 [lints]
 workspace = true

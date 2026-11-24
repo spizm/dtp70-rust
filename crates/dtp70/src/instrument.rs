@@ -1,6 +1,7 @@
 //! The instrument: every command, guarded, sent and accounted for.
 //!
-//! [`Instrument`] joins the [`Link`] and the [`Mechanism`]. Every command takes the same
+//! [`Instrument`] joins the link (the exchanges over the transport) and the [`Mechanism`].
+//! Every command takes the same
 //! route, in this order:
 //!
 //! 1. refuse on a dead session;
@@ -17,8 +18,10 @@ use std::time::Duration;
 
 use log::debug;
 
-use crate::error::{Error, ProtocolError};
-use crate::link::{Drained, EventLog, Link, MaybeReply, Reply, StreamEnd};
+pub use crate::link::EventLog;
+
+use crate::error::{Error, FatalError, ProtocolError};
+use crate::link::{Drained, Link, MaybeReply, Reply, StreamEnd};
 use crate::mechanism::{Mechanism, Outcome, Setting, SheetAtStart};
 use crate::protocol::command::{
     ALIGNMENT_RECORD_BYTES, AlignmentRecord, AlignmentScan, Command, CommandForm, EjectSheet,
@@ -34,6 +37,20 @@ use crate::protocol::event::Event;
 use crate::protocol::status::{InstrumentStatus, WireStatus};
 use crate::transport::{Clock, Transport};
 use crate::units::{Band, Celsius, HeadSpeed, ScaleFactors, YTicks};
+
+/// A method public to the crate's own integration tests with the feature `test-hooks`, and
+/// crate-internal otherwise: it sets what the guards check against without a chart read.
+macro_rules! test_hook {
+    ($(#[$meta:meta])* fn $name:ident $($rest:tt)*) => {
+        #[cfg(feature = "test-hooks")]
+        $(#[$meta])*
+        pub fn $name $($rest)*
+
+        #[cfg(not(feature = "test-hooks"))]
+        $(#[$meta])*
+        pub(crate) fn $name $($rest)*
+    };
+}
 
 /// The instrument in one session: the link, and what the driver knows about the
 /// mechanism and the LED.
@@ -107,14 +124,26 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 
     /// The link.
     #[must_use]
-    pub const fn link(&self) -> &Link<T, C> {
+    pub(crate) const fn link(&self) -> &Link<T, C> {
         &self.link
+    }
+
+    /// The failure that killed the session, if one did.
+    #[must_use]
+    pub const fn death(&self) -> Option<&FatalError> {
+        self.link.death()
     }
 
     /// The mechanism record.
     #[must_use]
     pub const fn mechanism(&self) -> &Mechanism {
         &self.mechanism
+    }
+
+    /// The mechanism record, to set up a unit test's state directly.
+    #[cfg(test)]
+    pub(crate) const fn mechanism_mut_for_tests(&mut self) -> &mut Mechanism {
+        &mut self.mechanism
     }
 
     /// The LED state last set and acknowledged, `None` if not known (at the session start
@@ -132,14 +161,14 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     }
 
     /// Records that the LED is not to be used for the rest of the session.
-    pub const fn mark_led_unsupported(&mut self) {
+    pub(crate) const fn mark_led_unsupported(&mut self) {
         self.led_unsupported = true;
     }
 
     /// Records again what a button hold made the firmware do, in case a command sent
     /// since the hold's event changed the record (a stream lights the lamp): no sheet
     /// gripped, the lamp off, the LED not known. Sends nothing.
-    pub const fn record_hold_aftermath(&mut self) {
+    pub(crate) const fn record_hold_aftermath(&mut self) {
         self.mechanism.assume_no_sheet();
         self.mechanism.assume_lamp_off();
         self.led = None;
@@ -152,7 +181,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     }
 
     /// The events recorded, to clear the ones acted on.
-    pub const fn events_mut(&mut self) -> &mut EventLog {
+    pub(crate) const fn events_mut(&mut self) -> &mut EventLog {
         self.link.events_mut()
     }
 
@@ -175,7 +204,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 
     /// Kills the session because the replies were found one out of step at its start.
     /// Returns the error to report.
-    pub fn declare_out_of_step(&mut self) -> Error {
+    pub(crate) fn declare_out_of_step(&mut self) -> Error {
         self.link.declare_out_of_step()
     }
 
@@ -183,44 +212,52 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     // The mechanism record, as the layers above set it
 
     /// Uses the instrument's `SF` scale for the guards from now on.
-    pub const fn set_scale_factors(&mut self, scale: ScaleFactors) {
+    pub(crate) const fn set_scale_factors(&mut self, scale: ScaleFactors) {
         self.mechanism.set_scale(scale);
     }
 
-    /// Allows reverse feeds and diagonal row scans (for a sheet read only), or forbids
-    /// them.
-    pub const fn allow_reverse_moves(&mut self, allowed: bool) {
-        self.mechanism.set_reverse_moves_allowed(allowed);
+    test_hook! {
+        /// Runs `read` with reverse feeds and diagonal row scans allowed (a sheet read),
+        /// and forbids them again when it returns, whatever it returns: they cannot stay
+        /// allowed after the read.
+        fn with_reverse_moves<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
+            self.mechanism.set_reverse_moves_allowed(true);
+            let result = read(self);
+            self.mechanism.set_reverse_moves_allowed(false);
+            result
+        }
     }
 
-    /// Sets the highest Y a forward move may reach on the held sheet. Returns `false`,
-    /// changing nothing, if no sheet is held.
-    pub const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
-        self.mechanism.set_y_ceiling(ceiling)
+    test_hook! {
+        /// Sets the highest Y a forward move may reach on the held sheet (a chart read
+        /// sets it from the chart). Returns `false`, changing nothing, if no sheet is held.
+        fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
+            self.mechanism.set_y_ceiling(ceiling)
+        }
     }
 
     /// Records that a chart read succeeded on the held sheet.
-    pub const fn mark_sheet_read(&mut self) {
+    pub(crate) const fn mark_sheet_read(&mut self) {
         self.mechanism.mark_sheet_read();
     }
 
     /// Records that every `EP` of an eject failed.
-    pub const fn mark_eject_failed(&mut self) {
+    pub(crate) const fn mark_eject_failed(&mut self) {
         self.mechanism.mark_eject_failed();
     }
 
     /// Records that no sheet is gripped, without an `EP` (the caller says so).
-    pub const fn assume_no_sheet(&mut self) {
+    pub(crate) const fn assume_no_sheet(&mut self) {
         self.mechanism.assume_no_sheet();
     }
 
     /// Takes the lamp epoch flag (see [`Mechanism::lamp_epoch_pending`]).
-    pub const fn take_lamp_epoch_pending(&mut self) -> bool {
+    pub(crate) const fn take_lamp_epoch_pending(&mut self) -> bool {
         self.mechanism.take_lamp_epoch_pending()
     }
 
     /// Takes the count of lamp-off events in a sheet read.
-    pub const fn take_lamp_off_events_in_read(&mut self) -> u32 {
+    pub(crate) const fn take_lamp_off_events_in_read(&mut self) -> u32 {
         self.mechanism.take_lamp_off_events_in_read()
     }
 

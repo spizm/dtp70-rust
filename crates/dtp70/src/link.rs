@@ -35,15 +35,15 @@ use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 
 /// USB write timeout. A write that does not finish promptly means trouble; it is never
 /// retried.
-pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Shortest read timeout. A read that times out makes the macOS USB layer send a
 /// clear-halt to the instrument, so the endpoint is never polled with short timeouts.
-pub const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
+pub(crate) const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Largest stream data kept, bytes: 20,000 records of 40 bytes. Beyond it the frames are
 /// read and dropped and the stream is an error.
-pub const MAX_STREAM_BYTES: usize = 800_000;
+pub(crate) const MAX_STREAM_BYTES: usize = 800_000;
 
 /// Hex bytes shown in a log line before it is cut.
 const HEX_LOG_BYTES: usize = 64;
@@ -136,7 +136,7 @@ impl EventLog {
 
 /// A complete frame found in the receive buffer before a command was sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Drained {
+pub(crate) enum Drained {
     /// An event the driver acts on.
     Event(Event),
     /// A reply no command was waiting for: the last exchange may have taken the wrong
@@ -151,18 +151,18 @@ pub enum Drained {
 
 /// A reply, with the events that came before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reply {
+pub(crate) struct Reply {
     /// Events that arrived while the reply was awaited, in order.
-    pub events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
     /// The status byte.
-    pub status: u8,
+    pub(crate) status: u8,
     /// The payload.
-    pub payload: Vec<u8>,
+    pub(crate) payload: Vec<u8>,
 }
 
 /// What a read for a reply that may not come found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MaybeReply {
+pub(crate) enum MaybeReply {
     /// A reply came.
     Reply(Reply),
     /// The read timed out with nothing received and nothing buffered; the session is
@@ -175,7 +175,7 @@ pub enum MaybeReply {
 
 /// How a stream ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StreamEnd {
+pub(crate) enum StreamEnd {
     /// The end token came: the data frames' payloads, concatenated.
     Complete(Vec<u8>),
     /// The end token came, but the data passed [`MAX_STREAM_BYTES`]; the frames beyond it
@@ -191,11 +191,11 @@ pub enum StreamEnd {
 
 /// A stream's outcome, with the events that came during it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamReply {
+pub(crate) struct StreamReply {
     /// Events that arrived during the stream, in order.
-    pub events: Vec<Event>,
+    pub(crate) events: Vec<Event>,
     /// How it ended.
-    pub end: StreamEnd,
+    pub(crate) end: StreamEnd,
 }
 
 /// The result of one receive: a frame, or (only where allowed) a clean timeout.
@@ -236,7 +236,7 @@ impl fmt::Display for Hex<'_> {
 ///
 /// A dead session stays dead: start a new session (after a power cycle) with a new link,
 /// [`Link::into_parts`] gives the transport back.
-pub struct Link<T, C> {
+pub(crate) struct Link<T, C> {
     transport: T,
     clock: C,
     reassembler: Reassembler,
@@ -258,7 +258,7 @@ impl<T, C> fmt::Debug for Link<T, C> {
 
 impl<T: Transport, C: Clock> Link<T, C> {
     /// A new session over `transport`, timed by `clock`. Sends nothing.
-    pub const fn new(transport: T, clock: C) -> Self {
+    pub(crate) const fn new(transport: T, clock: C) -> Self {
         Self {
             transport,
             clock,
@@ -275,53 +275,53 @@ impl<T: Transport, C: Clock> Link<T, C> {
     }
 
     /// Ends the session and gives back the transport and the clock.
-    pub fn into_parts(self) -> (T, C) {
+    pub(crate) fn into_parts(self) -> (T, C) {
         (self.transport, self.clock)
     }
 
     /// The failure that killed the session, if one did.
     #[must_use]
-    pub const fn death(&self) -> Option<&FatalError> {
+    pub(crate) const fn death(&self) -> Option<&FatalError> {
         self.death.as_ref()
     }
 
     /// Whether the session is dead.
     #[must_use]
-    pub const fn is_dead(&self) -> bool {
+    pub(crate) const fn is_dead(&self) -> bool {
         self.death.is_some()
     }
 
     /// The events recorded.
     #[must_use]
-    pub const fn events(&self) -> &EventLog {
+    pub(crate) const fn events(&self) -> &EventLog {
         &self.events
     }
 
     /// The events recorded, to clear the ones acted on.
-    pub const fn events_mut(&mut self) -> &mut EventLog {
+    pub(crate) const fn events_mut(&mut self) -> &mut EventLog {
         &mut self.events
     }
 
     /// Frames sent in this session.
     #[must_use]
-    pub const fn frames_sent(&self) -> u64 {
+    pub(crate) const fn frames_sent(&self) -> u64 {
         self.frames_sent
     }
 
     /// The clock's time.
     #[must_use]
-    pub fn now(&self) -> Duration {
+    pub(crate) fn now(&self) -> Duration {
         self.clock.now()
     }
 
     /// Waits on the clock.
-    pub fn sleep(&mut self, duration: Duration) {
+    pub(crate) fn sleep(&mut self, duration: Duration) {
         self.clock.sleep(duration);
     }
 
     /// Kills the session because the replies were found out of step (the session start's
     /// check of `VI 01`). Returns the error to report.
-    pub fn declare_out_of_step(&mut self) -> Error {
+    pub(crate) fn declare_out_of_step(&mut self) -> Error {
         self.kill(FatalError::OutOfStep)
     }
 
@@ -332,7 +332,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     /// # Errors
     ///
     /// [`Error::SessionDead`]; or lost framing in the buffer (the session is then dead).
-    pub fn prepare(&mut self) -> Result<Prepared<'_, T, C>, Error> {
+    pub(crate) fn prepare(&mut self) -> Result<Prepared<'_, T, C>, Error> {
         self.check_alive()?;
         let drained = self.drain()?;
         Ok(Prepared { link: self, drained })
@@ -345,7 +345,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     /// # Errors
     ///
     /// [`Error::SessionDead`]; or the receive failure that killed the session.
-    pub fn read_reply(&mut self, timeout: Duration) -> Result<Reply, Error> {
+    pub(crate) fn read_reply(&mut self, timeout: Duration) -> Result<Reply, Error> {
         self.check_alive()?;
         let start = self.clock.now();
         let mut events = Vec::new();
@@ -365,7 +365,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     ///
     /// [`Error::SessionDead`]; or the receive failure that killed the session (a timeout
     /// after part of a frame included).
-    pub fn read_reply_if_any(&mut self, timeout: Duration) -> Result<MaybeReply, Error> {
+    pub(crate) fn read_reply_if_any(&mut self, timeout: Duration) -> Result<MaybeReply, Error> {
         self.check_alive()?;
         let start = self.clock.now();
         let mut events = Vec::new();
@@ -556,7 +556,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
 
 /// An exchange whose receive buffer has been drained: what was drained, and the right to
 /// send one request.
-pub struct Prepared<'a, T, C> {
+pub(crate) struct Prepared<'a, T, C> {
     link: &'a mut Link<T, C>,
     drained: Vec<Drained>,
 }
@@ -570,7 +570,7 @@ impl<T, C> fmt::Debug for Prepared<'_, T, C> {
 impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// What the drain found, in arrival order.
     #[must_use]
-    pub fn drained(&self) -> &[Drained] {
+    pub(crate) fn drained(&self) -> &[Drained] {
         &self.drained
     }
 
@@ -580,7 +580,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// # Errors
     ///
     /// The write or receive failure that killed the session.
-    pub fn exchange(self, command: &Command) -> Result<Reply, Error> {
+    pub(crate) fn exchange(self, command: &Command) -> Result<Reply, Error> {
         let request = Request::Command(*command);
         self.link.send(&request)?;
         let start = self.link.clock.now();
@@ -607,7 +607,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
     /// # Errors
     ///
     /// The write or receive failure that killed the session.
-    pub fn stream(self, stream: &StreamCommand) -> Result<StreamReply, Error> {
+    pub(crate) fn stream(self, stream: &StreamCommand) -> Result<StreamReply, Error> {
         let request = Request::Stream(*stream);
         let mnemonic = stream.mnemonic();
         self.link.send(&request)?;

@@ -3,8 +3,9 @@
 //! [`Mechanism`] is the driver's record of the head, the sheet, the lamp and the tracked
 //! settings, kept from the replies alone and from the events that change them. The
 //! guards ([`Mechanism::check`]) decide from this record, never from the instrument,
-//! whether a move or scan may be sent; the bookkeeping ([`Mechanism::apply_reply`] and
-//! friends) updates it after every reply, successful or not. Pure: no I/O.
+//! whether a move or scan may be sent; the bookkeeping (`apply_reply` and friends,
+//! internal to the crate: only the instrument keeps the record) updates it after every
+//! reply, successful or not. Pure: no I/O.
 //!
 //! The guards are safety rules of the driver; the instrument itself enforces none of them
 //! except its X stop.
@@ -207,7 +208,7 @@ pub struct TrackedSettings {
 
 /// How the instrument answered a command or stream, for the bookkeeping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome<'a> {
+pub(crate) enum Outcome<'a> {
     /// Status 00, with the reply's payload (empty for a stream).
     Answered(&'a [u8]),
     /// A non-zero status. `user_abort` is set for 0x14, the answer during and after a
@@ -469,7 +470,7 @@ impl Mechanism {
     }
 
     /// Takes the lamp epoch flag, clearing it.
-    pub const fn take_lamp_epoch_pending(&mut self) -> bool {
+    pub(crate) const fn take_lamp_epoch_pending(&mut self) -> bool {
         std::mem::replace(&mut self.lamp_epoch_pending, false)
     }
 
@@ -489,7 +490,7 @@ impl Mechanism {
     }
 
     /// Takes the count of lamp-off events in a sheet read, clearing it.
-    pub const fn take_lamp_off_events_in_read(&mut self) -> u32 {
+    pub(crate) const fn take_lamp_off_events_in_read(&mut self) -> u32 {
         std::mem::replace(&mut self.lamp_off_events_in_read, 0)
     }
 
@@ -516,18 +517,18 @@ impl Mechanism {
     // What the layers above set
 
     /// Uses the instrument's scale factors for the guards from now on.
-    pub const fn set_scale(&mut self, scale: ScaleFactors) {
+    pub(crate) const fn set_scale(&mut self, scale: ScaleFactors) {
         self.scale = scale;
     }
 
     /// Allows or forbids reverse feeds and diagonal row scans (on for a sheet read only).
-    pub const fn set_reverse_moves_allowed(&mut self, allowed: bool) {
+    pub(crate) const fn set_reverse_moves_allowed(&mut self, allowed: bool) {
         self.reverse_moves_allowed = allowed;
     }
 
     /// Sets the highest Y a forward move may reach on the held sheet (the chart's bottom
     /// edge plus its trailer). Returns `false`, changing nothing, if no sheet is held.
-    pub const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
+    pub(crate) const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
         match &mut self.sheet {
             Sheet::Held(held) => {
                 held.ceiling = Some(ceiling);
@@ -538,14 +539,14 @@ impl Mechanism {
     }
 
     /// Records that a chart read succeeded on the held sheet.
-    pub const fn mark_sheet_read(&mut self) {
+    pub(crate) const fn mark_sheet_read(&mut self) {
         if let Sheet::Held(held) = &mut self.sheet {
             held.read = true;
         }
     }
 
     /// Records that every `EP` of an eject failed: a held sheet may still be gripped.
-    pub const fn mark_eject_failed(&mut self) {
+    pub(crate) const fn mark_eject_failed(&mut self) {
         if let Sheet::Held(_) = self.sheet {
             self.sheet = Sheet::EjectFailed;
         }
@@ -553,13 +554,13 @@ impl Mechanism {
 
     /// Records that no sheet is gripped without an `EP`: the initialisation without its
     /// eject, when the caller says no sheet is in the instrument.
-    pub const fn assume_no_sheet(&mut self) {
+    pub(crate) const fn assume_no_sheet(&mut self) {
         self.sheet = Sheet::Out;
     }
 
     /// Records that the lamp is off without an `LP 00`: the firmware switched it off
     /// itself (a button hold).
-    pub const fn assume_lamp_off(&mut self) {
+    pub(crate) const fn assume_lamp_off(&mut self) {
         self.lamp = Lamp::Off;
     }
 
@@ -735,7 +736,7 @@ impl Mechanism {
     /// put the head back: no sheet, lamp off, head position and location unknown, and the
     /// tracked settings forgotten (they are not known to survive a hold). A lamp-off event
     /// starts a new lamp timer epoch and is counted if it comes inside a sheet read.
-    pub fn apply_event(&mut self, event: Event) {
+    pub(crate) fn apply_event(&mut self, event: Event) {
         match event {
             Event::ButtonPressed => {}
             Event::ButtonHeld => {
@@ -756,14 +757,14 @@ impl Mechanism {
 
     /// Records a stale reply, found before a command was sent: the last exchange may have
     /// taken the wrong reply, so the head position is no longer trusted.
-    pub const fn apply_stale_reply(&mut self) {
+    pub(crate) const fn apply_stale_reply(&mut self) {
         self.position = HeadPosition::Unknown;
         self.location = None;
     }
 
     /// Records that a stream is about to be sent: a `CS` or `MS` with the lamp mode not
     /// known to be off lights the lamp, and so does every `AS`, whatever the lamp mode.
-    pub fn note_stream_sent(&mut self, stream: &StreamCommand) {
+    pub(crate) fn note_stream_sent(&mut self, stream: &StreamCommand) {
         if self.settings.lamp_mode != Some(Setting::Known(LampMode::Off))
             || matches!(stream, StreamCommand::Alignment(_))
         {
@@ -788,7 +789,12 @@ impl Mechanism {
     /// - `HS`, `LM` and `SR`, set or read, record the value; a failed set forgets it; a
     ///   change of `LM` starts a lamp timer epoch. `MR` forgets all three.
     /// - Status 0x14 (a button hold) forgets all three before anything else.
-    pub fn apply_reply(&mut self, request: &Request, outcome: Outcome<'_>, button_held: bool) {
+    pub(crate) fn apply_reply(
+        &mut self,
+        request: &Request,
+        outcome: Outcome<'_>,
+        button_held: bool,
+    ) {
         let answered = matches!(outcome, Outcome::Answered(_));
         let user_abort = matches!(outcome, Outcome::Failed { user_abort: true });
         if user_abort {

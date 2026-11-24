@@ -51,7 +51,7 @@ fn page(sim: &SimulatedInstrument, grid: &ChartGrid) -> (SimInstrument, Chart) {
     instrument.set_scale_factors(scale());
     instrument.grip_sheet().unwrap();
     assert!(instrument.set_y_ceiling(chart.y_ceiling(&scale())));
-    instrument.allow_reverse_moves(true);
+    instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
     (instrument, chart)
 }
 
@@ -466,7 +466,7 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
     instrument.grip_sheet().unwrap();
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
-    instrument.allow_reverse_moves(true);
+    instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
     let head_move = HeadMove::new(XTicks::new(x), YTicks::new(y - grip_y));
     if let Ok(head_move) = head_move {
         instrument.move_head_by(head_move).unwrap();
