@@ -1,0 +1,55 @@
+-> 02 00 00 00 00 58 59 0d   (XY)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 00 00 00
+   reply_id 02  size 4  status 00 (ok)  payload "...."
+-> 02 00 00 00 00 53 46 0d   (SF)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 20 06 0d 83
+   reply_id 02  size 4  status 00 (ok)  payload " ..."
+-> 02 00 00 00 01 4d 54 01 0d   (MT)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 02 00 01 d9
+   reply_id 02  size 2  status 00 (ok)  payload ".."
+-> 02 00 00 00 01 4d 54 00 0d   (MT)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 02 00 01 d9
+   reply_id 02  size 2  status 00 (ok)  payload ".."
+-> 02 00 00 00 01 47 47 00 0d   (GG)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 00 11 d2
+   reply_id 02  size 4  status 00 (ok)  payload "...."
+-> 02 00 00 00 01 55 52 00 0d   (UR)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 37 2d 45
+   reply_id 02  size 4  status 00 (ok)  payload ".7-E"
+-> 02 00 00 00 01 55 52 01 0d   (UR)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 21 de cc
+   reply_id 02  size 4  status 00 (ok)  payload ".!.."
+-> 02 00 00 00 00 47 43 0d   (GC)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 02 00 05 00
+   reply_id 02  size 2  status 00 (ok)  payload ".."
+-> 02 00 00 00 02 46 53 01 90 0d   (FS)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 00 9c 0e
+   reply_id 02  size 4  status 00 (ok)  payload "...."
+-> 02 00 00 00 02 4c 43 01 90 0d   (LC)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 00 97 a2 87
+   reply_id 02  size 4  status 00 (ok)  payload "...."
+-> 02 00 00 00 02 4c 57 01 90 0d   (LW)
+<- ff 00 00 00 01 7f 06
+   reply_id ff  size 1  status 7f (event)  payload "."
+<- 02 00 00 00 04 00 04 ac ff 90
+   reply_id 02  size 4  status 00 (ok)  payload "...."
