@@ -230,7 +230,7 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
         "Examples:",
         "Exit status:",
         "ARGYLL_XCALSTD",
-        "Not yet run on a real DTP70",
+        "Linux and Windows have not been tried",
     ] {
         assert!(help.contains(needed), "{needed}");
     }

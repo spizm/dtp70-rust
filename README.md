@@ -17,18 +17,12 @@ The design is in `docs/architecture.md`.
 
 ## Status
 
-**Nothing in this repository has yet run on a real DTP70.** The driver and the
-command have been tested only against the simulated instrument
-(`dtp70::sim`), whose behaviour is taken from the C driver this one is a
-redesign of. That C driver has run on one instrument, on macOS; this one
-reproduces its commands, order and timings, but the USB layer in particular
-(`nusb`, in place of libusb) has never opened the instrument. The first run
-on the unit is its first test, so:
+Used with one DTP70 on macOS. Linux and Windows have not been tried. So:
 
-- Start with `dtp70 list` (sends nothing), then `dtp70 info`, before a read.
+- On a new system, start with `dtp70 list` (sends nothing), then
+  `dtp70 info`, before a read.
 - Keep a hand near the instrument's button: holding it ejects the sheet and
   stops whatever the instrument is doing.
-- Linux and Windows have not been tried at all.
 
 Every command except `--help`, `--version` and `list` opens the instrument.
 
@@ -176,9 +170,6 @@ receives.
 
 ### `dtp70 head`
 
-*Not yet verified on the author's DTP70*: `ML 04` has never been sent to the
-instrument by this program; the move is documented by X-Rite.
-
 `dtp70 head clean` starts a session as `eject` does (so a sheet left gripped is
 ejected first), sends `ML 04`, which moves the head to the optics cleaning
 position at the centre of the measurement path, and ends the session with the
@@ -310,7 +301,7 @@ calibration standard as the run.
 | `-s, --sheet N` | Start at sheet N |
 | `-r, --resume` | Take the sheets in `OUTPUT.partial` |
 | `--discard-partial` | Delete an existing `OUTPUT.partial` and read the chart from the start |
-| `--max-head-speed N` | Cap the row scan head speed, 50 to 1000 ticks/s. Default 659, the fastest row speed run on the instrument |
+| `--max-head-speed N` | Cap the row scan head speed, 50 to 1000 ticks/s. Default 659. 1000 gives 1 or 2 readings per 10 mm patch instead of 3, and about twice the scatter |
 | `--expected-reads N` | The tolerance `ExpectedReads`, 1 to 50 |
 | `--min-reads N` | The tolerance `MinReads`, a whole number from 1 to 50 |
 | `--tolerance NAME=VALUE` | Any of the ten vendor tolerances (`BarOffset`, `PatchOffset`, `BarLocation`, `PatchLocation`, `PatchExclusion`, `MinReads`, `ExpectedReads`, `HeadSlowdown`, `RecalTime`, `InitRecalTime`); repeatable. Each has a range the driver enforces |
@@ -386,11 +377,13 @@ the transport.
 
 **Inside.** The UV filter lever and the white calibration reference are behind
 the front cover, and are reached with the head at the centre of the path, the
-optics cleaning position: `dtp70 head clean` puts it there (*not yet verified
-on the author's DTP70*) and `dtp70 head park` brings it back. The optics glass
-is cleaned from below with the head there, the instrument switched off and its
-power disconnected, and the head left where it is. Never move the head by
-hand.
+optics cleaning position: `dtp70 head clean` puts it there and `dtp70 head
+park` brings it back. The lever on the right is "UV excluded", which the
+calibration detects as UV index 1; on the left, the factory setting, it is "UV
+included", index 0. The
+optics glass is cleaned from below with the head there, the instrument switched
+off and its power disconnected, and the head left where it is. Never move the
+head by hand.
 
 ## Output formats
 

@@ -331,8 +331,9 @@ pub(crate) fn identify<T: Transport, C: Clock, K>(
 ///    failed eject is not an initialisation failure unless the session died; it leaves
 ///    the sheet recorded as [`Sheet::EjectFailed`](crate::mechanism::Sheet::EjectFailed),
 ///    so the next page ejects again before it grips. With the option off nothing is sent
-///    and no sheet is recorded as held (if one was left gripped, the first page's `GP`
-///    lands on it, which has never been sent to the instrument).
+///    and no sheet is recorded as held; if a sheet was left
+///    gripped, the first page's `GP` lands on it, which has never been sent to the
+///    instrument.
 /// 2. `HS 1000`, `LM 1`, `SR 100`, the power-on values (an earlier session may have left
 ///    others), each sent only if not known to be in force.
 /// 3. The LED idle (`IS 00`).

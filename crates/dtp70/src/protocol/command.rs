@@ -237,13 +237,14 @@ pub enum SerialSlot {
     Plaque,
 }
 
-/// The UV ratio index `UR` reads (read form only). Which index means "UV filter in" is
-/// inferred, not verified.
+/// The UV ratio index `UR` reads (read form only): the factory white R400/R700 ratio for
+/// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
+/// index 0 "UV included" (lever on the left, the factory setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UvRatioIndex {
-    /// `UR 00`.
+    /// `UR 00`: UV included.
     Zero,
-    /// `UR 01`.
+    /// `UR 01`: UV excluded.
     One,
 }
 
@@ -314,8 +315,8 @@ pub enum Location {
     Backer,
     /// 4: the optics cleaning position: the head at the centre of the measurement path,
     /// where the operator can reach the optics glass (from below), the UV filter lever and
-    /// the white calibration reference (behind the front cover). Never sent to the
-    /// instrument; documented by the vendor. Its head X on the unit is not known. The
+    /// the white calibration reference (behind the front cover). The move takes about
+    /// 0.8 s, and `ML 00` back about 1.05 s. Its head X there is not known. The
     /// guards allow it only with no sheet held, outside a sheet read and with the lamp
     /// off, and allow nothing mechanical after it but `ML 00` and `ML 04` again
     /// ([`Mechanism::check`](crate::mechanism::Mechanism::check)).
@@ -475,7 +476,8 @@ impl RowScan {
 }
 
 /// The number of readings of a stationary scan, `CS n`: 1 to 500 (a driver rule; the
-/// largest sent to the unit is 164, the lamp warm-up may ask for up to 500).
+/// largest sent to the unit is 300, which streamed its readings in 3.0 s; the lamp warm-up
+/// may ask for up to 500).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReadingCount(u16);
 
@@ -930,8 +932,9 @@ pub struct ReadBlob {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampTemperature;
 
-/// `GG 00`: the lamp usage counter, seconds of lamp-on time. Gauges 1 and 2 (reserved X
-/// and Y tick odometers) are not read and do not exist here.
+/// `GG 00`: the lamp usage counter, seconds of lamp-on time. Gauges 1 and 2 (the vendor's
+/// reserved X and Y tick odometers) do not exist here: the unit answers both with 0x04
+/// (bad parameters), so firmware G718 does not implement them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampUsage;
 
@@ -1396,7 +1399,7 @@ mod tests {
         table.insert(("SR".to_owned(), 2, false), range(100..=100));
         table.insert(("LM".to_owned(), 1, false), range(0..=1));
         table.insert(("LP".to_owned(), 1, false), range(0..=0));
-        // ML 04, the optics cleaning position, is the vendor's; never sent by this driver.
+        // ML 04 is the optics cleaning position.
         table.insert(("ML".to_owned(), 1, false), range(0..=4));
         table.insert(("MH".to_owned(), 8, false), None);
         table.insert(("CS".to_owned(), 2, true), range(1..=500));

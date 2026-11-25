@@ -14,8 +14,7 @@
 //! [`SheetReading`]: a reflectance [`Spectrum`] per patch and the read's [`ReadInfo`].
 //! [`HeldSheet::release`] ejects the sheet, and [`Dtp70::close`] ends the session. An
 //! [`Operator`] is asked for the trigger and, between the steps of a read, whether to
-//! abort. For cleaning, [`Dtp70::move_head_to_cleaning_position`] (`ML 04`, never sent to
-//! the instrument) moves the head where the operator can reach the optics, and
+//! abort. For cleaning, [`Dtp70::move_head_to_cleaning_position`] (`ML 04`) moves the head where the operator can reach the optics, and
 //! [`Dtp70::park_head`] (`ML 00`) brings it back.
 //!
 //! ```no_run

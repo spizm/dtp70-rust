@@ -420,7 +420,7 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
         | (b"GC", 4, false) => true,
         (b"VI" | b"IS", 1, false) => byte <= 2,
         (b"SN", 1, false) => byte <= 3,
-        // ML 04, the optics cleaning position, is the vendor's; never sent to the unit.
+        // ML 04, the optics cleaning position, is the vendor's; the unit answered it OK.
         (b"ML", 1, false) => byte <= 4,
         (b"FS" | b"LC" | b"LW", 2, false) => band(word(0)),
         (b"UR" | b"LM", 1, false) => byte <= 1,

@@ -218,9 +218,11 @@ for context on file and argument errors; the CLI library has its own
 - Comments say what the code does and why, in plain sentences, no longer than
   the reader needs. They state the fact relied on rather than pointing at a
   page. They carry no reverse-engineering history and no comparison with the
-  C driver or with X-Rite's software. What has **not** run on the instrument,
-  or is assumed, is said in plain words ("never sent to the instrument",
-  "assumed, not verified").
+  C driver or with X-Rite's software. Everything is taken to work on the
+  instrument unless shown otherwise, so nothing is marked as confirmed or as
+  having run there. What has **not** run on the instrument, or is assumed, is
+  said in plain words ("never sent to the instrument", "assumed, not
+  verified").
 - Tests live next to the code (`#[cfg(test)] mod tests`) for pure modules and
   in `crates/*/tests/` when they drive the simulated instrument. Expected
   numbers come from the C project's tests or documents, with the source named

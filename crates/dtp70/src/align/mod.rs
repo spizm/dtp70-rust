@@ -83,7 +83,8 @@ pub(crate) const POSITION_TOLERANCE_TICKS: f64 = 3.0;
 /// centre.
 const TOP_EDGE_PROBE_MULTIPLES: [f64; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0];
 
-/// Passes of the top-edge search; the window is doubled after each.
+/// Passes of the top-edge search (the 20 mm window, then 40 mm); the window is doubled
+/// after each. On an empty feeder the 16 scans take about 14 s from the grip to the `EP`.
 const TOP_EDGE_SEARCH_PASSES: usize = 2;
 
 /// Lowest head X a move to a chart point may aim for: one tick inside the travel.

@@ -26,9 +26,8 @@
 //! and the paper** (forward and back), lights the lamp and sets `HS`. On success the sheet
 //! stays gripped with the lamp on, for the release.
 //!
-//! Never run on the instrument: a row at `HS 1000` (the head speed rule gives it for
-//! patches about 14.4 mm and wider with the cap raised); the full calibration after a
-//! lamp-off event; the cool-down wait.
+//! Never run on the instrument: the full calibration after a lamp-off event; the
+//! cool-down wait.
 
 mod cut;
 mod reading;

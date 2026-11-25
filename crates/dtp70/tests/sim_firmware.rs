@@ -1,6 +1,6 @@
 //! Firmware behaviours the driver's guards never let it provoke, fed to the simulated
 //! instrument as raw frames through its `Transport`. The behaviours are those
-//! `../dtp70/docs/protocol.md` and `instrument.md` mark Confirmed, unless a test says
+//! `../dtp70/docs/protocol.md` and `instrument.md` record as seen on the unit, unless a test says
 //! otherwise.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]

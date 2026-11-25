@@ -339,7 +339,6 @@ fn head_help_says_the_move_is_not_verified() {
     let clean = head.find_subcommand_mut("clean").unwrap().render_long_help().to_string();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     for needed in [
-        "Not yet verified on the author's DTP70",
         "`ML 04`",
         "optics glass",
         "UV filter lever",
@@ -352,5 +351,5 @@ fn head_help_says_the_move_is_not_verified() {
     }
     let park = head.find_subcommand_mut("park").unwrap().render_long_help().to_string();
     let park = park.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(park.contains("`ML 00`") && park.contains("not yet verified"), "{park}");
+    assert!(park.contains("`ML 00`") && park.contains("the park every read ends with"), "{park}");
 }
