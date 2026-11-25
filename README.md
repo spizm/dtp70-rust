@@ -26,6 +26,33 @@ Used with one DTP70 on macOS. Linux and Windows have not been tried. So:
 
 Every command except `--help`, `--version` and `list` opens the instrument.
 
+## Downloads
+
+Each release on GitHub (Releases) has the `dtp70` binary, with this README and
+the licence, for:
+
+| Archive | For |
+|---|---|
+| `dtp70-vX.Y.Z-universal-apple-darwin.tar.gz` | macOS, Apple silicon and Intel (one universal binary) |
+| `dtp70-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz` | Linux on x86-64 (any distribution: statically linked; holds the udev rule) |
+| `dtp70-vX.Y.Z-aarch64-unknown-linux-musl.tar.gz` | Linux on 64-bit ARM (a Raspberry Pi 4 or 5 with a 64-bit system, ...) |
+| `dtp70-vX.Y.Z-x86_64-pc-windows-msvc.zip` | Windows 10 or later on x86-64 |
+| `dtp70-vX.Y.Z-aarch64-pc-windows-msvc.zip` | Windows on ARM |
+
+`SHA256SUMS` lists their checksums (`shasum -a 256 -c SHA256SUMS`). The
+binaries are not signed. On macOS, a file downloaded with a browser is refused
+until its quarantine is cleared: `xattr -d com.apple.quarantine dtp70` (one
+fetched with `curl` is not quarantined). Windows SmartScreen may ask to
+confirm the first run. The instrument still needs the access set up below.
+
+To make a release: set `version` in the root `Cargo.toml`, commit, and push a
+tag `v` and that version (`git tag v0.2.0 && git push origin v0.2.0`).
+`.github/workflows/release.yml` builds the five archives and publishes the
+release; a tag with a suffix (`v0.2.0-rc.1`) makes a pre-release, and a tag
+that is not the version in `Cargo.toml` publishes nothing. Run by hand, or on a
+pull request that changes it, the workflow builds the archives as workflow
+artifacts and publishes nothing.
+
 ## Building
 
 Rust 1.100 or later (`rust-version` in `Cargo.toml` tracks the current stable).
