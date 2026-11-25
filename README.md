@@ -72,7 +72,7 @@ cargo install --git https://github.com/spizm/dtp70-rust dtp70-cli
 ## Make a printer profile
 
 You need ArgyllCMS installed for steps 1, 2 and 5. The example profiles an RGB
-printer on A4 paper; the chart is named `mypaper`.
+printer on US Letter (8.5 x 11 in) paper; the chart is named `mypaper`.
 
 1. **Make the patch set:**
 
@@ -82,11 +82,11 @@ printer on A4 paper; the chart is named `mypaper`.
 
    (`-d 2` is an RGB printer, `-d 4` CMYK; `-f` is the number of patches.)
 
-2. **Lay it out for the DTP70** (`-i 70` is what matters; use `-p Letter` for
-   US Letter):
+2. **Lay it out for the DTP70** (`-i 70` is what matters; use `-p A4` for
+   A4 paper):
 
    ```bash
-   printtarg -v -i 70 -p A4 -t 300 mypaper
+   printtarg -v -i 70 -p Letter -t 300 mypaper
    ```
 
    This writes `mypaper.ti2` and the chart as 300 dpi TIFF image(s) to print.
