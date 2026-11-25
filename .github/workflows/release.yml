@@ -112,6 +112,9 @@ jobs:
                 target/aarch64-apple-darwin/release/dtp70 \
                 target/x86_64-apple-darwin/release/dtp70
               lipo -info "dist/$ARCHIVE/dtp70"
+              # Apple silicon runs no unsigned arm64 code, and the joined
+              # binary is not signed: sign it ad hoc (no identity).
+              codesign --sign - --force "dist/$ARCHIVE/dtp70"
               codesign --verify --verbose "dist/$ARCHIVE/dtp70"
               ;;
             *-windows-*) cp "target/$NAME/release/dtp70.exe" "dist/$ARCHIVE/" ;;
