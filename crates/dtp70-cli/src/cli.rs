@@ -461,7 +461,7 @@ pub struct ReadArgs {
     ///
     /// By default from the extension of OUTPUT (.ti3, .json, .csv), else ti3.
     /// The .ti3 is what ArgyllCMS's `chartread` writes. JSON and CSV hold the
-    /// same values (spectra and XYZ in percent) without rounding; the README
+    /// same values (spectra and XYZ in percent) without rounding; docs/reference.md
     /// lists their fields.
     #[arg(long, value_name = "FORMAT", value_enum, help_heading = "Output")]
     pub format: Option<FormatArg>,

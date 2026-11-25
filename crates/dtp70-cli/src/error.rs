@@ -19,7 +19,7 @@ use crate::output::OutputError;
 use crate::output::partial::PartialError;
 
 /// How the program ends. The numbers are part of the interface and are listed
-/// in `dtp70 --help` and the README.
+/// in `dtp70 --help` and `docs/reference.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExitStatus {
     /// The work was done: the result is written, or the instrument was
