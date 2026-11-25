@@ -636,8 +636,7 @@ fn eject_failures() {
 #[test]
 fn the_optics_cleaning_position_and_back() {
     // The operator's head moves: ML 04 and ML 00, nothing else; a hold between them is
-    // refused with nothing sent; after the park a read goes on as usual. The simulated
-    // instrument only: ML 04 has never been sent to the unit.
+    // refused with nothing sent; after the park a read goes on as usual.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);

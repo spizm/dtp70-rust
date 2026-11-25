@@ -1,18 +1,16 @@
 //! The USB transport, over nusb.
 //!
-//! **Not yet run on the instrument.** Nothing in this module has talked to a DTP70 or to
-//! any USB device; it is written from the instrument's documented USB layout and from the
-//! nusb 0.2 documentation. The first run on the unit is its first test.
+//! Written from the instrument's documented USB layout and from the nusb 0.2
+//! documentation. Used on macOS; Linux and Windows have not been tried.
 //!
 //! # What it does
 //!
 //! [`UsbTransport`] implements [`Transport`] over the instrument's only interface:
 //! configuration 1, interface 0, bulk OUT `0x01` and interrupt IN `0x81`, 64 bytes per
 //! packet. [`list_devices`] finds DTP70s (USB 0765:D070) without opening them, and
-//! [`UsbTransport::open`] opens the only one or a selected one. Opening does what the
-//! libusb host that has run on the unit does: select configuration 1 only if it is not
-//! already active, claim interface 0, and send nothing else: no clear-halt, no reset, no
-//! kernel-driver detach.
+//! [`UsbTransport::open`] opens the only one or a selected one. Opening selects
+//! configuration 1 only if it is not already active, claims interface 0, and sends
+//! nothing else: no clear-halt, no reset, no kernel-driver detach.
 //!
 //! # Timeouts and late packets
 //!
@@ -392,7 +390,7 @@ fn find_all() -> Result<Vec<(DeviceInfo, nusb::DeviceInfo)>, UsbError> {
 
 /// An open DTP70: the real [`Transport`].
 ///
-/// Holds the claimed interface and its two endpoints. Not yet run on the instrument.
+/// Holds the claimed interface and its two endpoints.
 pub struct UsbTransport {
     // Field order is drop order: endpoints, then the interface, then the device.
     out: Endpoint<Bulk, Out>,

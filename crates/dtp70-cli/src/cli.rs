@@ -20,7 +20,7 @@ const LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "\nCopyright 2026, Michael Spiz.\n",
     "Licence: GNU General Public License version 2 or later. There is NO WARRANTY.\n",
-    "Not yet run on a real DTP70: only against the simulated instrument."
+    "Used on macOS; Linux and Windows have not been tried."
 );
 
 /// What the long help ends with: examples, the exit status, the environment.
@@ -63,7 +63,7 @@ Environment:
   ARGYLL_XCALSTD  XRDI, XRGA or GMDI: the calibration standard of a read,
                   as in ArgyllCMS; --calstd overrides it
 
-Not yet run on a real DTP70: only against the simulated instrument.";
+Used on macOS; Linux and Windows have not been tried.";
 
 /// `dtp70`: read printed charts on an X-Rite DTP70.
 #[derive(Debug, Parser)]
@@ -189,8 +189,7 @@ pub enum Command {
     /// Move the head for cleaning, and park it again
     ///
     /// `dtp70 head clean` moves the head to the optics cleaning position and
-    /// leaves it there; `dtp70 head park` moves it back home. Not yet
-    /// verified on the author's DTP70.
+    /// leaves it there; `dtp70 head park` moves it back home.
     Head(HeadArgs),
 }
 
@@ -206,9 +205,6 @@ pub struct HeadArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum HeadAction {
     /// Move the head to the optics cleaning position and leave it there
-    ///
-    /// Not yet verified on the author's DTP70: this program has never sent
-    /// `ML 04` to the instrument. The move is documented by X-Rite.
     ///
     /// Starts a session as `dtp70 eject` does (the same read-only queries,
     /// `EP`, the settings `HS 1000`, `LM 1` and `SR 100`, and `IS 00`), then
@@ -234,8 +230,7 @@ pub enum HeadAction {
     /// Starts a session as `dtp70 eject` does (the same read-only queries,
     /// `EP`, the settings `HS 1000`, `LM 1` and `SR 100`, and `IS 00`), then
     /// sends `ML 00`, which moves the head to its home position, and ends
-    /// the session. `ML 00` is the park every read ends with; from the
-    /// optics cleaning position it is not yet verified on the author's DTP70.
+    /// the session. `ML 00` is the park every read ends with.
     /// Refused, with the head not moved, if a sheet may still be gripped
     /// after the start-up eject.
     ///
@@ -316,7 +311,8 @@ fn parse_tolerance(text: &str) -> Result<ToleranceSetting, String> {
 pub struct DriverArgs {
     /// Cap the row scan head speed, ticks per second (50 to 1000)
     ///
-    /// The default is 659, the fastest row speed run on the instrument.
+    /// The default is 659. 1000 gives 1 or 2 readings per 10 mm patch
+    /// instead of 3, and about twice the scatter.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(50..=1000), help_heading = "Driver")]
     pub max_head_speed: Option<u16>,
 

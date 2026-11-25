@@ -214,10 +214,14 @@ impl PageCalibration {
         let one = instrument.uv_ratio(UvRatioIndex::One)?;
         let references = UvReferences::from_raw(zero, one);
         let detection = UvDetection::of_white(first_white, &references);
+        let nearer = match detection.index {
+            UvIndex::Zero => "UR 00 (UV included)",
+            UvIndex::One => "UR 01 (UV excluded)",
+        };
         info!(
-            "dtp70: UV filter detection: white R400/R700 {:.4}, nearer UR {:?} (UR 00 {:.4}, \
-             UR 01 {:.4}); UR 01 is assumed to mean UV filter in",
-            detection.ratio, detection.index, references.zero, references.one
+            "dtp70: UV filter detection: white R400/R700 {:.4}, nearer {nearer} (UR 00 {:.4}, \
+             UR 01 {:.4})",
+            detection.ratio, references.zero, references.one
         );
         self.info.uv_filter = Some(UvFilterCheck { detection, references });
         Ok(detection.index)

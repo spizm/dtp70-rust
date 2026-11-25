@@ -3,3 +3,4 @@
 *.partial
 *.tmp
 .DS_Store
+/logs/

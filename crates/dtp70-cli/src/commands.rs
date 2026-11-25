@@ -135,7 +135,7 @@ pub fn eject<C: Connect, K: Console>(
 
 /// What `dtp70 head clean` prints once the head is at the cleaning position.
 pub const AT_CLEANING_POSITION: &str = "\
-The head is at the optics cleaning position (ML 04 sent; not yet verified on the author's DTP70).
+The head is at the optics cleaning position (ML 04 sent).
 You may now clean the optics glass (from below: switch the instrument off and disconnect its power
 first, and leave the head where it is), change the UV filter lever, or clean the white calibration
 reference (behind the front cover). Never move the head by hand.
@@ -150,8 +150,7 @@ pub const PARKED: &str = "The head is parked (ML 00 sent).\n";
 /// session. See the help of the commands for what is sent.
 ///
 /// **Sends** what starting a session sends, then `ML 04` (clean: **moves
-/// the head** to the optics cleaning position, never sent to the instrument
-/// before) or `ML 00` (park: **moves the head** home), then the close's
+/// the head** to the optics cleaning position) or `ML 00` (park: **moves the head** home), then the close's
 /// commands (none after a start-up that left the LED idle). The head move
 /// is refused, with nothing sent, if a sheet may still be gripped.
 ///

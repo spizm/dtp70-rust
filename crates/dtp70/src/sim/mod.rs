@@ -36,7 +36,7 @@
 //! (`../dtp70/driver/test/dtp70_mock.c`) presents it, which is what the reference
 //! command sequence `../dtp70/driver/test/letter-sequence.txt` was generated against: the
 //! same constants, chart, sheet placement, optics and times. Where the firmware's
-//! behaviour is confirmed on the unit and the reference read does not depend on it, the
+//! behaviour is known from the unit and the reference read does not depend on it, the
 //! simulation follows the unit: event 6 right behind every reply and stream; an `AS`
 //! lights the lamp whatever the lamp mode; a hold answers a pending command 0x14 after
 //! 4.8 s of silence, with event 4 in front and event 5 behind; a lone 0x0D is answered on

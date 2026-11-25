@@ -170,9 +170,9 @@ impl DarkReference {
     }
 }
 
-/// The UV filter detection on a full calibration's first white. Which index means "UV
-/// filter in" is assumed, not verified (`UR 01` is labelled "EX", UV excluded), so only the
-/// index is reported; it has no effect on the maths.
+/// The UV filter detection on a full calibration's first white. Index 1 is UV excluded
+/// (`UR 01` is labelled "EX"), index 0 UV included. Only the index is reported; it has no
+/// effect on the maths.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UvDetection {
     /// The white's R400 / R700 ratio (0 if the 700 nm count is 0).
@@ -280,7 +280,7 @@ mod tests {
             Ok(Some(HealthWarning::LampDim))
         );
         assert_eq!(check_health(&white_with_560(11_173.0), 15_961, 0), Ok(None));
-        // The unit's white of 13515 to 13653 passes (the passing case, Confirmed).
+        // The unit's white of 13515 to 13653 passes (the passing case).
         assert_eq!(check_health(&white_with_560(13_515.0), 15_961, 4_562), Ok(None));
     }
 

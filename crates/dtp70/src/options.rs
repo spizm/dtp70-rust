@@ -315,13 +315,14 @@ impl Tolerances {
     }
 }
 
-/// The UV filter state a calibration may be required to detect. Which index means
-/// "filter in" is inferred, not verified.
+/// The UV filter state a calibration may be required to detect, by the index of the
+/// factory `UR` ratio the white is nearer. Index 1 is UV excluded (the lever on the
+/// right), index 0 UV included (the lever on the left).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UvIndex {
-    /// The white's R400/R700 ratio is nearer `UR 00`.
+    /// The white's R400/R700 ratio is nearer `UR 00`: UV included.
     Zero,
-    /// The white's R400/R700 ratio is nearer `UR 01`.
+    /// The white's R400/R700 ratio is nearer `UR 01`: UV excluded.
     One,
 }
 
@@ -334,7 +335,9 @@ pub enum Backer {
     White,
 }
 
-/// What the calibration must detect, if anything; a read that detects otherwise fails.
+/// What the calibration must detect, if anything; a read that detects otherwise fails
+/// after its full calibration, with 0x48 (UV filter) or 0x47 (backer), then lamp off and
+/// `EP`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RequiredDetection {
     /// The UV filter state required, if any.
@@ -350,17 +353,17 @@ pub struct Options {
     pub tolerances: Tolerances,
     /// What starts a page.
     pub trigger: TriggerMode,
-    /// The cap on a page's row head speed (default 659 ticks/s, the fastest row speed
-    /// run on the unit; [`HeadSpeed::MAX`] is no cap).
+    /// The cap on a page's row head speed (default 659 ticks/s; [`HeadSpeed::MAX`],
+    /// 1000, is no cap: it gives 1 or 2 readings per 10 mm patch instead of 3, and
+    /// about twice the scatter).
     pub max_head_speed: HeadSpeed,
     /// Whether the LED is used. Off: `IS` is never sent; the button still works.
     pub use_led: bool,
     /// Whether a row with an empty patch is scanned again, slower.
     pub rescan_rows: bool,
     /// Whether the initialisation ejects (`EP`) so the first page starts from a known
-    /// state. Off: nothing is sent and no sheet is assumed in the instrument (if a session
-    /// that died left one gripped, the first page's `GP` lands on it, which has never
-    /// been sent to the instrument).
+    /// state. Off: nothing is sent and no sheet is assumed in the instrument (if a session that died left one gripped, the first page's
+    /// `GP` lands on it, which has never been sent to the instrument).
     pub eject_at_init: bool,
     /// What the calibration must detect.
     pub required: RequiredDetection,

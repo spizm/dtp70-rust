@@ -1,8 +1,9 @@
 //! The status byte of a reply or stream frame.
 //!
 //! 0x00 is success and 0x7F marks an event; every other value is an error code. Codes are
-//! seven-bit values. Only 0x00, 0x01, 0x14 and 0x7F have been seen from the instrument; for
-//! the other codes it is not known whether the firmware can produce them. Many are raised
+//! seven-bit values. Only 0x00, 0x01, 0x04, 0x14 and 0x7F have been seen from the instrument
+//! (0x04 for `GG 01` and `GG 02`, gauges the firmware does not implement); for the other
+//! codes it is not known whether the firmware can produce them. Many are raised
 //! by host software (target definitions, script commands, verification targets), some by
 //! software that checks the readings, this driver among them: such a code arriving from
 //! the instrument is reported as unexpected, so that it can never pass for the driver's own
@@ -50,7 +51,8 @@ pub enum InstrumentStatus {
     MissingParameter,
     /// 0x03: the setting was made, but a parameter was adjusted when set.
     ParameterAdjusted,
-    /// 0x04: bad parameters.
+    /// 0x04: bad parameters. The unit answers `GG 01` and `GG 02` (the reserved odometers)
+    /// with it, without a payload, and stays in step.
     BadParameters,
     /// 0x05: a problem in the BLOB or in the data sent with the total-configuration
     /// command.
@@ -476,7 +478,7 @@ impl InstrumentStatus {
     #[must_use]
     pub const fn origin(self) -> StatusOrigin {
         match self {
-            Self::BadCommand | Self::UserAbort => StatusOrigin::Instrument,
+            Self::BadCommand | Self::BadParameters | Self::UserAbort => StatusOrigin::Instrument,
             Self::LampLife
             | Self::LampDim
             | Self::LampDimWarning
@@ -489,8 +491,7 @@ impl InstrumentStatus {
             | Self::BackerVerify
             | Self::UvVerify
             | Self::BadTolerance => StatusOrigin::Driver,
-            Self::BadParameters
-            | Self::BlobProblem
+            Self::BlobProblem
             | Self::NoScanBuffer
             | Self::NeedsCalibration
             | Self::BackerUnknown
@@ -696,7 +697,7 @@ mod tests {
         assert_eq!(S::BadCommand.origin(), StatusOrigin::Instrument);
         assert_eq!(S::UserAbort.origin(), StatusOrigin::Instrument);
         assert_eq!(S::MissingParameter.origin(), StatusOrigin::Unknown);
-        assert_eq!(S::BadParameters.origin(), StatusOrigin::Host);
+        assert_eq!(S::BadParameters.origin(), StatusOrigin::Instrument);
         assert_eq!(S::LampDim.origin(), StatusOrigin::Driver);
         assert_eq!(S::ScanCancelled.origin(), StatusOrigin::Host);
     }

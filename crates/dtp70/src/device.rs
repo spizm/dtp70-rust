@@ -272,8 +272,8 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// `ML 04`, which **moves the head** to the centre of the measurement path, where the
     /// operator can reach the optics glass (from below), the UV filter lever and the white
     /// calibration reference (behind the front cover). The paper does not move and the
-    /// lamp is not switched on. Never sent to the instrument by this driver; documented by
-    /// the vendor, who says never to move the head by hand.
+    /// lamp is not switched on. Documented by the vendor, who says never to move the head by
+    /// hand.
     ///
     /// From then on the session sends no scan and no mechanical command but `ML 00`
     /// ([`Dtp70::park_head`]) and `ML 04`, until an `ML 00` is answered: a sheet hold is
