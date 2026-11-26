@@ -221,9 +221,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.info.chart_found = Some(ChartFound {
             offset: location.mapping.offset(),
             rotation_deg: location.mapping.rotation_deg(),
-            forward_offset: location.forward_offset.offset,
-            forward_offset_runout: location.forward_offset.runout,
-            top_edge_scans: search.progress.top_edge_scans,
+            forward_offset: location.forward_offset,
         });
         self.check_abort()?;
 
@@ -241,7 +239,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             readings_missing: 0,
         };
         let mut mapping = location.mapping;
-        let forward_offset_mm = location.forward_offset.offset.get();
+        let forward_offset_mm = location.forward_offset.get();
 
         // Row 0 starts with the park move and the full calibration.
         self.check_abort()?;

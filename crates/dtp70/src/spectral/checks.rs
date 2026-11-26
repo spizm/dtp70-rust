@@ -4,7 +4,8 @@
 use std::fmt;
 
 use crate::error::CalibrationError;
-use crate::options::{Backer, RequiredDetection, UvIndex};
+use crate::options::{Backer, RequiredDetection};
+use crate::protocol::command::UvRatioIndex;
 use crate::spectral::bands::PerBand;
 use crate::spectral::calibration::ScanCalibration;
 use crate::spectral::constants::{SpectralConstants, UvReferences};
@@ -186,9 +187,9 @@ impl DarkReference {
 pub struct UvDetection {
     /// The white's R400 / R700 ratio (0 if the 700 nm count is 0).
     pub ratio: f64,
-    /// [`UvIndex::One`] if the ratio is nearer `UR 01` than `UR 00`, else
-    /// [`UvIndex::Zero`].
-    pub index: UvIndex,
+    /// [`UvRatioIndex::One`] if the ratio is nearer `UR 01` than `UR 00`, else
+    /// [`UvRatioIndex::Zero`].
+    pub index: UvRatioIndex,
 }
 
 impl UvDetection {
@@ -199,9 +200,9 @@ impl UvDetection {
         let last = white[Band::ALL[Band::COUNT - 1]];
         let ratio = if last == 0.0 { 0.0 } else { white[Band::ALL[0]] / last };
         let index = if (references.zero - ratio).abs() > (references.one - ratio).abs() {
-            UvIndex::One
+            UvRatioIndex::One
         } else {
-            UvIndex::Zero
+            UvRatioIndex::Zero
         };
         Self { ratio, index }
     }
@@ -228,7 +229,7 @@ pub fn detect_backer(plaque_540: i16, backer_540: i16) -> Backer {
 /// [`CalibrationError::UvFilterMismatch`] or [`CalibrationError::BackerMismatch`].
 pub fn verify_required(
     required: &RequiredDetection,
-    uv_index: UvIndex,
+    uv_index: UvRatioIndex,
     backer: Backer,
 ) -> Result<(), CalibrationError> {
     if required.uv_index.is_some_and(|wanted| wanted != uv_index) {
@@ -453,13 +454,13 @@ mod tests {
         let references = UvReferences::from_raw(3_616_069, 2_219_724);
         let detection = UvDetection::of_white(&white_with_ratio(0.13), &references);
         assert!((detection.ratio - 0.13).abs() < 1e-12);
-        assert_eq!(detection.index, UvIndex::One);
+        assert_eq!(detection.index, UvRatioIndex::One);
         // Hand-made: 0.36 is nearer UR 00.
         let detection = UvDetection::of_white(&white_with_ratio(0.36), &references);
-        assert_eq!(detection.index, UvIndex::Zero);
+        assert_eq!(detection.index, UvRatioIndex::Zero);
         // Hand-made: the rule is strict, so a ratio midway between the references is index 0.
         let tie = UvReferences { zero: 0.5, one: 0.25 };
-        assert_eq!(UvDetection::of_white(&white_with_ratio(0.375), &tie).index, UvIndex::Zero);
+        assert_eq!(UvDetection::of_white(&white_with_ratio(0.375), &tie).index, UvRatioIndex::Zero);
     }
 
     #[test]
@@ -470,7 +471,7 @@ mod tests {
         let white = PerBand::from_fn(|band| if band.index() == 15 { 0.0 } else { 9_000.0 });
         let detection = UvDetection::of_white(&white, &references);
         assert_eq!(detection.ratio, 0.0);
-        assert_eq!(detection.index, UvIndex::One);
+        assert_eq!(detection.index, UvRatioIndex::One);
     }
 
     #[test]
@@ -498,23 +499,24 @@ mod tests {
         // A mismatch fails with UvFilterMismatch before BackerMismatch; a required black
         // backer that is not detected fails.
         let none = RequiredDetection::default();
-        assert_eq!(verify_required(&none, UvIndex::One, Backer::White), Ok(()));
+        assert_eq!(verify_required(&none, UvRatioIndex::One, Backer::White), Ok(()));
         let backer_black = RequiredDetection { uv_index: None, backer: Some(Backer::Black) };
         assert_eq!(
-            verify_required(&backer_black, UvIndex::One, Backer::White),
+            verify_required(&backer_black, UvRatioIndex::One, Backer::White),
             Err(CalibrationError::BackerMismatch)
         );
-        assert_eq!(verify_required(&backer_black, UvIndex::One, Backer::Black), Ok(()));
-        let uv_zero = RequiredDetection { uv_index: Some(UvIndex::Zero), backer: None };
+        assert_eq!(verify_required(&backer_black, UvRatioIndex::One, Backer::Black), Ok(()));
+        let uv_zero = RequiredDetection { uv_index: Some(UvRatioIndex::Zero), backer: None };
         assert_eq!(
-            verify_required(&uv_zero, UvIndex::One, Backer::White),
+            verify_required(&uv_zero, UvRatioIndex::One, Backer::White),
             Err(CalibrationError::UvFilterMismatch)
         );
-        let both = RequiredDetection { uv_index: Some(UvIndex::Zero), backer: Some(Backer::Black) };
+        let both =
+            RequiredDetection { uv_index: Some(UvRatioIndex::Zero), backer: Some(Backer::Black) };
         assert_eq!(
-            verify_required(&both, UvIndex::One, Backer::White),
+            verify_required(&both, UvRatioIndex::One, Backer::White),
             Err(CalibrationError::UvFilterMismatch)
         );
-        assert_eq!(verify_required(&both, UvIndex::Zero, Backer::Black), Ok(()));
+        assert_eq!(verify_required(&both, UvRatioIndex::Zero, Backer::Black), Ok(()));
     }
 }

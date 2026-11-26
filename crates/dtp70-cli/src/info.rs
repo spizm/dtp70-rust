@@ -37,7 +37,7 @@
 
 use std::fmt;
 
-use dtp70::{Backer, CalibrationError, Dtp70, Options, Tolerance, UvIndex};
+use dtp70::{Backer, CalibrationError, Dtp70, Options, Tolerance, UvRatioIndex};
 use dtp70::{Clock, LoadedConstants, Transport};
 use serde::Serialize;
 
@@ -168,8 +168,8 @@ impl SettingsReport {
             rescan_rows: options.rescan_rows,
             eject_at_init: options.eject_at_init,
             required_uv_index: options.required.uv_index.map(|index| match index {
-                UvIndex::Zero => "0",
-                UvIndex::One => "1",
+                UvRatioIndex::Zero => "0",
+                UvRatioIndex::One => "1",
             }),
             required_backer: options.required.backer.map(|backer| match backer {
                 Backer::Black => "black",

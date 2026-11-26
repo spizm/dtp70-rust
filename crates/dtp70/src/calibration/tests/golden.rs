@@ -10,8 +10,8 @@ use super::constants::unit_loaded;
 use super::{queue_saved_full_calibration, queue_stream};
 use crate::calibration::PageCalibration;
 use crate::mechanism::SheetAtStart;
-use crate::options::{Backer, Options, UvIndex};
-use crate::protocol::command::ReadingCount;
+use crate::options::{Backer, Options};
+use crate::protocol::command::{ReadingCount, UvRatioIndex};
 use crate::spectral::{
     DarkReference, LampIndicator, LampTimer, Sample, ScanAverage, ScanCalibration,
     SpectralConstants, Spectrum, UvDetection, UvReferences,
@@ -55,8 +55,8 @@ fn check_dark_reference(prefix: &str, dark: DarkReference) {
 fn check_uv(prefix: &str, uv: UvDetection) {
     check(&format!("{prefix}.uv.ratio"), &[uv.ratio]);
     let index = match uv.index {
-        UvIndex::Zero => 0,
-        UvIndex::One => 1,
+        UvRatioIndex::Zero => 0,
+        UvRatioIndex::One => 1,
     };
     assert_eq!(index, GOLDEN.integer(&format!("{prefix}.uv.index")), "{prefix}: UV index");
 }

@@ -97,9 +97,8 @@ pub use error::{
 pub use instrument::Instrument;
 pub use mechanism::{Mechanism, Refusal, SheetAtStart};
 pub use operator::{Armed, Measuring, NoOperator, Operator};
-pub use options::{
-    Backer, Options, RequiredDetection, Tolerance, Tolerances, TriggerMode, UvIndex,
-};
+pub use options::{Backer, Options, RequiredDetection, Tolerance, Tolerances, TriggerMode};
+pub use protocol::command::UvRatioIndex;
 pub use protocol::date_code::DateCode;
 pub use protocol::status::InstrumentStatus;
 pub use scan::{

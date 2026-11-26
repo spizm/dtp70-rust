@@ -478,17 +478,6 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
     WindowPlan::Scan { start, direction, steps, forward_offset_pair }
 }
 
-/// The forward offset: how much further right a left to right scan sees an edge than a
-/// right to left one.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ForwardOffset {
-    /// The left to right edge less the right to left edge (about 0.8 mm on the unit).
-    pub offset: Millimetres,
-    /// The run-out the scans used beyond the window on the left: [`RUNUP_TICKS`], or
-    /// less where the X travel ends.
-    pub runout: XTicks,
-}
-
 /// An edge window's outcome, once planned and, if allowed, scanned.
 #[derive(Debug, Clone, PartialEq)]
 enum WindowScan {
@@ -500,7 +489,7 @@ enum WindowScan {
         /// The run-out of the pair's scans.
         runout: XTicks,
         /// What the pair found.
-        result: Result<Option<(InstrumentPoint, ForwardOffset)>, Error>,
+        result: Result<Option<(InstrumentPoint, Millimetres)>, Error>,
     },
     /// Not scanned, counted as no edge.
     NoEdge,
@@ -553,7 +542,7 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
     scale: &ScaleFactors,
     steps: u16,
     runout: i32,
-) -> Result<Option<(InstrumentPoint, ForwardOffset)>, Error> {
+) -> Result<Option<(InstrumentPoint, Millimetres)>, Error> {
     let total = u16::try_from(i32::from(steps) + RUNUP_TICKS + runout).unwrap_or(u16::MAX);
     let (runup_records, runout_records) =
         (RUNUP_TICKS.unsigned_abs() as usize, runout.unsigned_abs() as usize);
@@ -599,10 +588,7 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
         "forward offset {offset_mm:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks)",
         right_to_left.x_ticks, left_to_right.x_ticks
     );
-    Ok(Some((
-        right_to_left,
-        ForwardOffset { offset: Millimetres::new(offset_mm), runout: XTicks::new(runout) },
-    )))
+    Ok(Some((right_to_left, Millimetres::new(offset_mm))))
 }
 
 /// One edge scan over a window: planned ([`plan_window`]); if allowed, a move to its
@@ -709,8 +695,10 @@ fn search_top_edge<T: Transport, C: Clock>(
 pub(crate) struct ChartLocation {
     /// The mapping from chart mm to ticks: rotation and translation.
     pub mapping: ChartMapping,
-    /// The forward offset, measured at the left mark's outer edge.
-    pub forward_offset: ForwardOffset,
+    /// The forward offset, measured at the left mark's outer edge: how much further right
+    /// a left to right scan sees an edge than a right to left one (the left to right edge
+    /// less the right to left edge, about 0.8 mm on the unit).
+    pub forward_offset: Millimetres,
 }
 
 /// What the page alignment did, recorded as it goes, so that a failed alignment still
@@ -890,7 +878,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         mapping.offset().x.get(),
         mapping.offset().y.get(),
         mapping.rotation_deg(),
-        forward_offset.offset.get()
+        forward_offset.get()
     );
     Ok(ChartLocation { mapping, forward_offset })
 }

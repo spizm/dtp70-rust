@@ -27,7 +27,8 @@ use dtp70::spectral::HealthWarning;
 use dtp70::{
     AbortSource, AlignmentError, Backer, CalibrationError, Chart, ChartError, Constant, Dtp70,
     Error, HeadSpeed, MeasurementError, NoOperator, OptionError, Options, Refusal,
-    RequiredDetection, SheetError, SheetReading, Tolerance, TransportError, TriggerMode, UvIndex,
+    RequiredDetection, SheetError, SheetReading, Tolerance, TransportError, TriggerMode,
+    UvRatioIndex,
 };
 
 /// A sheet held, read and released with no operator.
@@ -110,7 +111,7 @@ fn the_short_last_page_of_an_a4_chart() {
     assert!(reading.is_padding(24, 2) && !reading.is_padding(24, 1));
     let found = reading.info().chart_found.unwrap();
     assert!((found.offset.x.get() - (-24.15 - 105.0)).abs() < 0.3, "{found:?}");
-    assert_eq!(found.top_edge_scans, [1, 1]);
+    assert_eq!(reading.info().top_edge_scans, [1, 1]);
     dtp70.close().unwrap();
     assert_clean(&sim);
 }
@@ -882,7 +883,7 @@ fn the_detection_required() {
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     dtp70.options_mut().required =
-        RequiredDetection { uv_index: Some(UvIndex::Zero), backer: None };
+        RequiredDetection { uv_index: Some(UvRatioIndex::Zero), backer: None };
     let before = sent_count(&sim);
     let error = read_and_release(&mut dtp70, &chart).unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::UvFilterMismatch));
@@ -891,7 +892,8 @@ fn the_detection_required() {
     assert_error_clean_up(&page);
     assert_cleaned_up(&sim);
 
-    dtp70.options_mut().required = RequiredDetection { uv_index: Some(UvIndex::One), backer: None };
+    dtp70.options_mut().required =
+        RequiredDetection { uv_index: Some(UvRatioIndex::One), backer: None };
     read_and_release(&mut dtp70, &chart).unwrap();
 
     dtp70.options_mut().required =
@@ -993,7 +995,7 @@ fn the_calibration_checks_in_a_read() {
 
     sim.update_constants(|constants| constants.uv_ratio[0] = 1_300_000);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert_eq!(reading.info().calibration.uv_filter.unwrap().detection.index, UvIndex::Zero);
+    assert_eq!(reading.info().calibration.uv_filter.unwrap().detection.index, UvRatioIndex::Zero);
     sim.update_constants(|constants| constants.uv_ratio[0] = 3_616_000);
 
     sim.update_optics(|optics| optics.backer = 0.8);

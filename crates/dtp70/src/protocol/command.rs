@@ -254,9 +254,11 @@ impl SerialSlot {
     }
 }
 
-/// The UV ratio index `UR` reads (read form only): the factory white R400/R700 ratio for
-/// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
-/// index 0 "UV included" (lever on the left, the factory setting).
+/// The position of the UV filter lever, by the index of its factory white R400/R700 ratio:
+/// the index `UR` reads (read form only), and the UV filter state a calibration detects
+/// (the index of the ratio the white is nearer) or may be required to detect. Index 1 is
+/// "UV excluded" (lever on the right), index 0 "UV included" (lever on the left, the
+/// factory setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum UvRatioIndex {
