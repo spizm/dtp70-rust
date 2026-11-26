@@ -37,7 +37,6 @@ pub use number::{NotANumber, NotFinite, format_real, parse_numbers};
 pub(crate) use number::{NumberToken, classify_number};
 pub use parse::{ParseError, ParseProblem};
 use thiserror::Error;
-pub use write::quote;
 
 /// A parsed or constructed CGATS file.
 #[derive(Debug, Clone, PartialEq)]
@@ -223,12 +222,6 @@ impl Table {
     #[must_use]
     pub fn rows(&self) -> &[Vec<Cell>] {
         &self.rows
-    }
-
-    /// The cell of a row and a field.
-    #[must_use]
-    pub fn cell(&self, row: usize, field: usize) -> Option<&Cell> {
-        self.rows.get(row)?.get(field)
     }
 }
 

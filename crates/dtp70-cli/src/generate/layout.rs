@@ -6,7 +6,7 @@
 //!
 //! - **along the feed**: a leader of at least [`LEADER_MM`] with nothing
 //!   printed in it, the rows, then a trailer that holds the pass letters and
-//!   the page label ([`PageLayout::trailer_mm`]). Paper left over is split
+//!   the page label. Paper left over is split
 //!   between the leader and the trailer;
 //! - **across the feed**: a lane of clear paper of at least [`MIN_LANE_MM`]
 //!   outside each bar, a bar one patch wide on each side, and between them
@@ -304,12 +304,6 @@ impl PageLayout {
         self.steps
     }
 
-    /// Patches on a full sheet.
-    #[must_use]
-    pub const fn patches_per_sheet(&self) -> usize {
-        self.passes * self.steps
-    }
-
     /// The grid's left edge, x: where the left bar ends. The same on every
     /// sheet, a short last sheet included.
     #[must_use]
@@ -317,22 +311,10 @@ impl PageLayout {
         self.grid_left_mm
     }
 
-    /// The grid's top edge, y: the leader.
-    #[must_use]
-    pub const fn grid_top_mm(&self) -> f64 {
-        self.grid_top_mm
-    }
-
     /// The grid's bottom edge, y: where the labels start.
     #[must_use]
     pub fn grid_bottom_mm(&self) -> f64 {
         self.grid_top_mm + self.steps as f64 * self.patch_mm
-    }
-
-    /// Paper below the grid, mm.
-    #[must_use]
-    pub fn trailer_mm(&self) -> f64 {
-        self.paper.length_mm - self.grid_bottom_mm()
     }
 
     /// The centre of the first patch (pass 0, step 0): `XY_ORIGIN`.
@@ -362,6 +344,11 @@ mod tests {
         PageLayout::new(paper, patch_mm, DEFAULT_MARGIN_MM).unwrap()
     }
 
+    /// Paper below the grid, mm.
+    fn trailer_mm(layout: &PageLayout) -> f64 {
+        layout.paper.length_mm - layout.grid_bottom_mm()
+    }
+
     fn close(found: f64, expected: f64) -> bool {
         (found - expected).abs() < 1e-9
     }
@@ -387,8 +374,8 @@ mod tests {
         assert!(close(letter.grid_left_mm(), -87.95));
         assert!(close(letter.pass_left_mm(17), 82.05));
         assert!(close(letter.grid_bottom_mm(), 262.7));
-        assert!(close(letter.trailer_mm(), 16.7));
-        assert_eq!(letter.patches_per_sheet(), 374);
+        assert!(close(trailer_mm(&letter), 16.7));
+        assert_eq!(letter.passes() * letter.steps(), 374);
     }
 
     #[test]
@@ -411,13 +398,13 @@ mod tests {
                     let what = format!("{paper}, {patch} mm, margin {margin}");
                     assert!(left_outer >= lane - paper.width_mm / 2.0 - 1e-9, "{what}");
                     assert!(right_outer <= paper.width_mm / 2.0 - lane + 1e-9, "{what}");
-                    assert!(layout.grid_top_mm() >= LEADER_MM, "{what}");
+                    assert!(layout.grid_top_mm >= LEADER_MM, "{what}");
                     let right_centre = right_outer - 0.5 * patch;
                     assert!(right_centre <= MAX_RIGHT_BAR_CENTRE_MM + 1e-6, "{what}");
                     let trailer = (margin + 2.0 * LABEL_LINE_MM).max(MIN_TRAILER_MM);
-                    assert!(layout.trailer_mm() >= trailer - 1e-9, "{what}");
+                    assert!(trailer_mm(&layout) >= trailer - 1e-9, "{what}");
                     // One more row or pass would not fit.
-                    assert!(layout.trailer_mm() - trailer < 2.0 * patch, "{what}");
+                    assert!(trailer_mm(&layout) - trailer < 2.0 * patch, "{what}");
                 }
             }
         }
