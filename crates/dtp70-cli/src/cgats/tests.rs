@@ -26,10 +26,10 @@ fn crlf_comments_quotes_and_keyword_declarations() {
     assert_eq!(table.keywords().len(), 3);
     assert_eq!(table.rows().len(), 2);
     // Column kinds are inferred from all the cells of a column.
-    assert_eq!(table.cell(0, 0), Some(&Cell::Text("1".into())));
-    assert_eq!(table.cell(1, 1), Some(&Cell::Quoted("say \"x\"".into())));
-    assert_eq!(table.cell(0, 2), Some(&Cell::Real(5.0)));
-    assert_eq!(table.cell(1, 2), Some(&Cell::Real(-0.0025)));
+    assert_eq!(table.rows()[0][0], Cell::Text("1".into()));
+    assert_eq!(table.rows()[1][1], Cell::Quoted("say \"x\"".into()));
+    assert_eq!(table.rows()[0][2], Cell::Real(5.0));
+    assert_eq!(table.rows()[1][2], Cell::Real(-0.0025));
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn several_tables_with_and_without_the_repeated_identifier() {
     assert_eq!(doc.tables[0].rows().len(), 2);
     assert_eq!(doc.tables[1].rows().len(), 1);
     assert_eq!(doc.tables[2].keywords().len(), 1);
-    assert_eq!(doc.tables[0].cell(0, 0), Some(&Cell::Integer(1)));
+    assert_eq!(doc.tables[0].rows()[0][0], Cell::Integer(1));
 }
 
 #[test]

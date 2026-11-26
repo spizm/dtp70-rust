@@ -16,7 +16,7 @@ const CHARTREAD: &str = "Argyll chartread";
 /// The readings in a chartread `.ti3`, taken the way a resume takes them.
 fn reference_measurement(chart: &Chart, ti3_text: &str) -> Measurement {
     let resumed = partial::resume(chart, ti3_text, CalibrationStandard::Xrdi).unwrap();
-    assert_eq!(resumed.sheets_kept, resumed.sheets_total);
+    assert_eq!(resumed.sheets_kept, chart.sheets().len());
     resumed.measurement
 }
 
@@ -134,7 +134,7 @@ fn json_holds_the_same_data() {
     assert_eq!(first["location"], "A1");
     assert_eq!(first["device"]["RGB_R"], 100.0);
     let file_value =
-        |name: &str| table.cell(0, table.field_index(name).unwrap()).unwrap().as_number().unwrap();
+        |name: &str| table.rows()[0][table.field_index(name).unwrap()].as_number().unwrap();
     for (key, name) in [("x", "XYZ_X"), ("y", "XYZ_Y"), ("z", "XYZ_Z")] {
         assert_eq!(first["xyz"][key].as_f64().unwrap(), file_value(name));
     }
@@ -234,7 +234,7 @@ fn partial_file_keeps_complete_sheets_only() {
     assert_eq!(Document::parse(&text).unwrap().first_table().unwrap().rows().len(), 352);
 
     let resumed = partial::resume(&chart, &text, CalibrationStandard::Xrdi).unwrap();
-    assert_eq!((resumed.sheets_kept, resumed.sheets_total), (1, 2));
+    assert_eq!((resumed.sheets_kept, chart.sheets().len()), (1, 2));
     assert_eq!(resumed.measurement.read_count(), 352);
     assert!(resumed.measurement.is_sheet_complete(&chart, 0));
     assert!(!resumed.measurement.is_complete(&chart));

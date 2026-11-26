@@ -102,11 +102,6 @@ impl SheetReading {
         self.patches.iter()
     }
 
-    /// The reflectances of the real patches in pass-major order.
-    pub fn spectra(&self) -> impl ExactSizeIterator<Item = &Spectrum> {
-        self.patches.iter().map(|patch| &patch.spectrum)
-    }
-
     /// The diagnostics of the read.
     #[must_use]
     pub const fn info(&self) -> &ReadInfo {

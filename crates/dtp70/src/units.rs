@@ -108,15 +108,6 @@ impl<A: Axis> Ticks<A> {
         }
     }
 
-    /// The difference, or `None` if it would overflow.
-    #[must_use]
-    pub const fn checked_sub(self, other: Self) -> Option<Self> {
-        match self.count.checked_sub(other.count) {
-            Some(count) => Some(Self::new(count)),
-            None => None,
-        }
-    }
-
     /// The sum, clamped to the `i32` range.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
@@ -286,31 +277,10 @@ impl ScaleFactors {
         self.y_mm_per_tick
     }
 
-    /// Millimetres per tick on axis `A`.
-    #[must_use]
-    pub fn mm_per_tick<A: Axis>(&self) -> f64 {
-        A::mm_per_tick(self)
-    }
-
     /// A tick count on axis `A` in millimetres.
     #[must_use]
     pub fn to_mm<A: Axis>(&self, ticks: Ticks<A>) -> Millimetres {
         Millimetres(f64::from(ticks.get()) * A::mm_per_tick(self))
-    }
-
-    /// A length in ticks on axis `A`, truncated toward zero (a whole tick is the
-    /// smallest step the instrument takes). `None` if the result is not finite or does
-    /// not fit an `i32`.
-    #[must_use]
-    pub fn to_ticks_toward_zero<A: Axis>(&self, length: Millimetres) -> Option<Ticks<A>> {
-        let ticks = (length.0 / A::mm_per_tick(self)).trunc();
-        if ticks.is_finite() && ticks >= f64::from(i32::MIN) && ticks <= f64::from(i32::MAX) {
-            // The range check above makes the conversion exact.
-            #[expect(clippy::cast_possible_truncation, reason = "range checked just above")]
-            Some(Ticks::new(ticks as i32))
-        } else {
-            None
-        }
     }
 }
 
@@ -411,9 +381,6 @@ impl Band {
     /// Nominal centre of band 0, nm.
     pub const FIRST_NM: u16 = 400;
 
-    /// Nominal centre of band 15, nm.
-    pub const LAST_NM: u16 = 700;
-
     /// Band spacing, nm.
     pub const STEP_NM: u16 = 20;
 
@@ -494,7 +461,6 @@ mod tests {
     fn ticks_arithmetic_is_checked() {
         let x = XTicks::new(i32::MAX);
         assert_eq!(x.checked_add(XTicks::new(1)), None);
-        assert_eq!(XTicks::new(5).checked_sub(XTicks::new(7)), Some(XTicks::new(-2)));
         assert_eq!(XTicks::new(i32::MIN).unsigned_abs(), 2_147_483_648);
         assert_eq!(format!("{}", YTicks::new(274)), "274 Y ticks");
     }
@@ -506,9 +472,6 @@ mod tests {
         assert!((scale.x_mm_per_tick() - 0.250_183).abs() < 1e-6);
         assert!((scale.y_mm_per_tick() - 0.105_56).abs() < 1e-5);
         assert!((scale.to_mm(XTicks::new(32)).get() - 8.0).abs() < 0.01);
-        assert_eq!(scale.to_ticks_toward_zero::<AxisX>(Millimetres(-1.0)), Some(XTicks::new(-3)));
-        assert_eq!(scale.to_ticks_toward_zero::<AxisY>(Millimetres(f64::NAN)), None);
-        assert_eq!(scale.to_ticks_toward_zero::<AxisY>(Millimetres(1e12)), None);
     }
 
     #[test]

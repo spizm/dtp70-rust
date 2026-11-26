@@ -19,33 +19,24 @@ use crate::transport::{Clock, Transport, TransportError};
 use crate::units::HeadSpeed;
 
 /// The start of `MN`'s reply on a DTP70 (the reply is "DTP70" and a NUL).
-pub(crate) const MODEL_NAME: &[u8] = b"DTP70";
+const MODEL_NAME: &[u8] = b"DTP70";
 
 /// The start of the `VI 01` reply ("X-Rite DTP70 Firmware Version: " and the version).
-pub(crate) const FIRMWARE_PREFIX: &[u8] = b"X-Rite";
+const FIRMWARE_PREFIX: &[u8] = b"X-Rite";
 
 /// Most further replies read at the session start while the reply taken for `MN`'s is not
 /// the model name (replies an earlier session left queued). `MN` is never sent again for
 /// them.
-pub(crate) const STALE_REPLY_MAX_READS: u32 = 3;
+const STALE_REPLY_MAX_READS: u32 = 3;
 
 /// Most times the identity and the constants are read while a button hold makes the
 /// instrument answer 0x14.
-pub(crate) const INIT_ROUNDS: u32 = 3;
+const INIT_ROUNDS: u32 = 3;
 
 /// The model name `MN` answered at the session start, checked to be a DTP70. Given to
 /// [`identify`], which needs the session start to have run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Model(String);
-
-impl Model {
-    /// The model name, printable ("DTP70").
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -440,7 +431,7 @@ mod tests {
     fn a_session_start() {
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.ok(b"DTP70\0");
-        assert_eq!(start_session(&mut instrument).unwrap().as_str(), "DTP70");
+        assert_eq!(start_session(&mut instrument).unwrap().to_string(), "DTP70");
         assert_eq!(script.sent(), ["MN"]);
         // A model name at once gets no extra read (no timeout, no clear-halt).
         assert_eq!(script.read_timeouts(), 0);
@@ -459,7 +450,7 @@ mod tests {
             let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
             script.bytes(&bytes);
             script.ok(b"DTP70\0");
-            assert_eq!(start_session(&mut instrument).unwrap().as_str(), "DTP70");
+            assert_eq!(start_session(&mut instrument).unwrap().to_string(), "DTP70");
             assert_eq!(script.sent(), ["MN"]);
             assert_eq!(script.read_timeouts(), 0);
             // The earlier session's events are forgotten.
@@ -493,7 +484,7 @@ mod tests {
         script.fail_read(TransportError::Timeout);
         statuses(&script, 0x14, 2);
         script.ok(b"DTP70\0");
-        assert_eq!(start_session(&mut instrument).unwrap().as_str(), "DTP70");
+        assert_eq!(start_session(&mut instrument).unwrap().to_string(), "DTP70");
         assert_eq!(script.sent(), ["MN", "MN", "MN", "MN"]);
         assert_eq!(script.read_timeouts(), 1);
         assert!(!instrument.is_session_dead());
@@ -746,7 +737,9 @@ mod tests {
         script.ok(FIRMWARE);
         script.ok(BOOT);
         script.ok(SERIAL);
-        let error = Error::Calibration(crate::error::CalibrationError::ConstantsNotLoaded);
+        let error = Error::Calibration(crate::error::CalibrationError::ConstantNotRead {
+            constant: crate::error::Constant::ScaleFactors,
+        });
         let returned = error.clone();
         assert_eq!(
             identify(&mut instrument, &Options::default(), &model(), |_| Err::<(), _>(

@@ -263,7 +263,7 @@ pub fn read<C: Connect, K: Console>(
         console.say(&format!(
             "Resuming: {} of {} sheets taken from {}\n",
             resumed.sheets_kept,
-            resumed.sheets_total,
+            chart.sheets().len(),
             partial_path.display()
         ));
         measurement = resumed.measurement;

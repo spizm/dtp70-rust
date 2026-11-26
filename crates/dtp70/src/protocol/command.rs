@@ -715,9 +715,6 @@ pub struct Position {
 }
 
 impl Position {
-    /// Bytes of the `XY` reply: i16 X, i16 Y.
-    pub const REPLY_BYTES: usize = 4;
-
     /// Decodes an `XY` reply.
     ///
     /// # Errors
@@ -809,10 +806,10 @@ macro_rules! command_forms {
         impl Command {
             /// The name of every form, in declaration order: the allow-list test checks
             /// that it builds every one.
-            pub(crate) const FORM_NAMES: &[&str] = &[$(stringify!($name)),*];
+            const FORM_NAMES: &[&str] = &[$(stringify!($name)),*];
 
             /// The name of the form.
-            pub(crate) const fn form_name(&self) -> &'static str {
+            const fn form_name(&self) -> &'static str {
                 match self {
                     $(Self::$name(_) => stringify!($name),)*
                 }
@@ -1332,15 +1329,6 @@ impl Request {
     #[must_use]
     pub const fn is_stream(&self) -> bool {
         matches!(self, Self::Stream(_))
-    }
-
-    /// The timeout of the reply, or of the whole stream.
-    #[must_use]
-    pub fn timeout(&self) -> Duration {
-        match self {
-            Self::Command(command) => command.reply_timeout(),
-            Self::Stream(stream) => stream.timeout(),
-        }
     }
 }
 

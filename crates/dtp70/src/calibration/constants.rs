@@ -23,7 +23,7 @@ use crate::units::{Band, Celsius, ScaleFactors};
 
 /// Bytes of the cross-talk matrix: 16 x 16 big-endian i32, row major, the last bytes of the
 /// protected blob (offset 0x100 of the unit's 0x500-byte blob).
-pub(crate) const CROSS_TALK_MATRIX_BYTES: u16 = 0x400;
+const CROSS_TALK_MATRIX_BYTES: u16 = 0x400;
 
 /// Raw `LC` divisor: coefficient = raw / 1e7.
 const LAMP_COMPENSATION_RAW_DIVISOR: f64 = 1e7;

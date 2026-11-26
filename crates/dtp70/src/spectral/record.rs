@@ -3,7 +3,7 @@
 //! A stream is a header record followed by one record per reading. Both are twenty
 //! big-endian 16-bit words. Every 40-byte pattern is a valid record (the words carry no
 //! reserved values), so decoding a [`MeasurementRecord`] cannot fail; only a stream with
-//! no reading, or bytes of the wrong length, are errors.
+//! no reading is an error.
 //!
 //! | Word | Header (record 0) | Reading (records 1 to n) |
 //! |---|---|---|
@@ -13,7 +13,7 @@
 //! | 18, 19 | head X, Y at the stream start, ticks | head X, Y of this reading, ticks |
 
 use crate::error::MeasurementError;
-use crate::protocol::command::{MEASUREMENT_RECORD_BYTES, MeasurementRecord};
+use crate::protocol::command::MeasurementRecord;
 use crate::spectral::bands::PerBand;
 use crate::units::{Celsius, XTicks, YTicks};
 
@@ -69,15 +69,6 @@ impl Reading {
         let head_y = YTicks::from(words.next_signed());
         Self { counts, side_sensor, lamp_timer, head_x, head_y }
     }
-
-    /// Decodes bytes as a reading.
-    ///
-    /// # Errors
-    ///
-    /// [`MeasurementError::RecordLength`] unless there are exactly 40 bytes.
-    pub fn from_slice(bytes: &[u8]) -> Result<Self, MeasurementError> {
-        record_from_slice(bytes).map(|record| Self::from_record(&record))
-    }
 }
 
 /// The first record of a stream: the instrument's state when the stream started.
@@ -106,26 +97,17 @@ impl StreamHeader {
         let head_y = YTicks::from(words.next_signed());
         Self { dark_offsets, lamp_temperature, head_x, head_y }
     }
-
-    /// Decodes bytes as a header.
-    ///
-    /// # Errors
-    ///
-    /// [`MeasurementError::RecordLength`] unless there are exactly 40 bytes.
-    pub fn from_slice(bytes: &[u8]) -> Result<Self, MeasurementError> {
-        record_from_slice(bytes).map(|record| Self::from_record(&record))
-    }
 }
 
 /// The whole of a `CS` or `MS` stream: its header and its readings (at least one when
-/// built by [`from_records`](Self::from_records) or [`from_bytes`](Self::from_bytes)).
+/// built by [`from_records`](Self::from_records)).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasurementStream {
     /// Record 0.
     pub header: StreamHeader,
     /// Records 1 to n, in the order the instrument sent them. Never empty when built by
-    /// [`from_records`](Self::from_records) or [`from_bytes`](Self::from_bytes); the field
-    /// is public, so a value built directly can hold none.
+    /// [`from_records`](Self::from_records); the field is public, so a value built directly
+    /// can hold none.
     pub readings: Vec<Reading>,
 }
 
@@ -144,26 +126,6 @@ impl MeasurementStream {
             _ => Err(MeasurementError::StreamTooShort { records: records.len() }),
         }
     }
-
-    /// Decodes a stream's data, the concatenated records.
-    ///
-    /// # Errors
-    ///
-    /// [`MeasurementError::RecordLength`] if the length is not a whole number of records,
-    /// else as [`from_records`](Self::from_records).
-    pub fn from_bytes(data: &[u8]) -> Result<Self, MeasurementError> {
-        let (records, rest) = data.as_chunks::<MEASUREMENT_RECORD_BYTES>();
-        if rest.is_empty() {
-            Self::from_records(records)
-        } else {
-            Err(MeasurementError::RecordLength { length: data.len() })
-        }
-    }
-}
-
-fn record_from_slice(bytes: &[u8]) -> Result<MeasurementRecord, MeasurementError> {
-    MeasurementRecord::try_from(bytes)
-        .map_err(|_| MeasurementError::RecordLength { length: bytes.len() })
 }
 
 #[cfg(test)]
@@ -233,23 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn wrong_length_is_an_error_not_a_panic() {
-        for length in (0..=80).filter(|&length| length != 40) {
-            let bytes = vec![0xA5; length];
-            assert_eq!(Reading::from_slice(&bytes), Err(MeasurementError::RecordLength { length }));
-            assert_eq!(
-                StreamHeader::from_slice(&bytes),
-                Err(MeasurementError::RecordLength { length })
-            );
-        }
-        assert_eq!(Reading::from_slice(&READING_RECORD), Ok(Reading::from_record(&READING_RECORD)));
-        assert_eq!(
-            StreamHeader::from_slice(&HEADER_RECORD).unwrap(),
-            StreamHeader::from_record(&HEADER_RECORD)
-        );
-    }
-
-    #[test]
     fn a_stream_is_a_header_and_readings() {
         let stream =
             MeasurementStream::from_records(&[HEADER_RECORD, READING_RECORD, [0; 40]]).unwrap();
@@ -268,25 +213,6 @@ mod tests {
         assert_eq!(
             MeasurementStream::from_records(&[HEADER_RECORD]),
             Err(MeasurementError::StreamTooShort { records: 1 })
-        );
-    }
-
-    #[test]
-    fn stream_bytes_must_be_whole_records() {
-        // A payload that is not a whole number of records is an error.
-        let data = [HEADER_RECORD, READING_RECORD, READING_RECORD].concat();
-        assert_eq!(MeasurementStream::from_bytes(&data).unwrap().readings.len(), 2);
-        assert_eq!(
-            MeasurementStream::from_bytes(&data[..119]),
-            Err(MeasurementError::RecordLength { length: 119 })
-        );
-        assert_eq!(
-            MeasurementStream::from_bytes(&data[..39]),
-            Err(MeasurementError::RecordLength { length: 39 })
-        );
-        assert_eq!(
-            MeasurementStream::from_bytes(&[]),
-            Err(MeasurementError::StreamTooShort { records: 0 })
         );
     }
 }

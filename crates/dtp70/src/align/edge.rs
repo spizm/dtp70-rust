@@ -99,7 +99,7 @@ pub(crate) struct Edge {
 /// the contrast is enough: min <= (2 max) / 3. Both in integer division, truncating.
 /// `None` (no edge) for fewer than two records or too little contrast.
 #[must_use]
-pub(crate) fn edge_threshold(samples: &[AlignmentSample]) -> Option<i32> {
+fn edge_threshold(samples: &[AlignmentSample]) -> Option<i32> {
     let (_, body) = samples.split_last()?;
     let min = body.iter().map(|sample| sample.level()).min()?;
     let max = body.iter().map(|sample| sample.level()).max()?;

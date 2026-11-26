@@ -35,13 +35,13 @@ use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 
 /// USB write timeout. A write that does not finish promptly means trouble; it is never
 /// retried.
-pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Shortest timeout of one packet read: when less of an exchange's timeout remains, the
 /// read still waits this long, so an exchange can end up to 1 s past its timeout. The USB
 /// transport does not cancel a read that times out; the pending read carries over to the
 /// next. The 1 s is taken as given, not varied on the instrument.
-pub(crate) const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
+const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Largest stream data kept, bytes: 20,000 records of 40 bytes. Beyond it the frames are
 /// read and dropped and the stream is an error.
@@ -106,7 +106,7 @@ impl EventLog {
     }
 
     /// Records a status 0x14.
-    pub(crate) const fn note_user_abort_status(&mut self) {
+    const fn note_user_abort_status(&mut self) {
         self.user_abort_status = true;
     }
 

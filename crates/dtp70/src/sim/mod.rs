@@ -61,18 +61,12 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
 
-pub use config::{
-    AlignmentStamps, BLOB_BYTES, Constants, DiagonalMoves, MATRIX_OFFSET, Mechanics, Optics,
-    Packets, Timing,
-};
+pub use config::{AlignmentStamps, Constants, DiagonalMoves, Mechanics, Optics, Packets, Timing};
 pub use fault::{
     EventPlacement, Happening, HoldTiming, Injection, Matcher, Trigger, UserAbortPeriod,
 };
 pub use recording::{Entry, ReceivedCommand, Recording, Violation, ViolationKind};
-pub use sheet::{
-    A4_LENGTH_MM, A4_WIDTH_MM, BAR_REFLECTANCE, LETTER_LENGTH_MM, LETTER_WIDTH_MM, Placement,
-    PrintedChart, Reflectance, Sheet, default_paper, synthetic_patch,
-};
+pub use sheet::{A4_WIDTH_MM, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};
 pub use unit::{Extremes, Rollers, UnitState};
 
 use crate::instrument::Instrument;
@@ -180,11 +174,6 @@ impl SimulatedInstrument {
         self.with(Unit::extremes)
     }
 
-    /// Forgets the extremes.
-    pub fn reset_extremes(&self) {
-        self.with_mut(Unit::reset_extremes);
-    }
-
     /// Checks the extremes against the driver's guards: no reverse feed longer than
     /// 20 mm, Y never below the grip position, X within -10 to 940 ticks. Returns each
     /// breach in words (none when the moves were all inside).
@@ -271,11 +260,6 @@ impl SimulatedInstrument {
     /// Changes the mechanics.
     pub fn update_mechanics(&self, f: impl FnOnce(&mut Mechanics)) {
         self.with_mut(|unit| f(&mut unit.mechanics));
-    }
-
-    /// Changes the timing.
-    pub fn set_timing(&self, timing: Timing) {
-        self.with_mut(|unit| unit.timing = timing);
     }
 
     /// Fills the feeder: each `GP` takes the next sheet, the last one repeats; an empty

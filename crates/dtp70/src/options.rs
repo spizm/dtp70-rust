@@ -1,7 +1,5 @@
 //! Options of a session: tolerances, trigger mode, speed cap, switches.
 
-use std::time::Duration;
-
 use crate::error::OptionError;
 use crate::units::{HeadSpeed, Millimetres};
 
@@ -231,15 +229,6 @@ impl Tolerances {
         Ok(())
     }
 
-    /// Sets a tolerance by its name.
-    ///
-    /// # Errors
-    ///
-    /// [`OptionError::UnknownTolerance`], or as [`Self::set`].
-    pub fn set_by_name(&mut self, name: &str, value: f64) -> Result<(), OptionError> {
-        self.set(Tolerance::from_name(name)?, value)
-    }
-
     /// `PatchOffset`: half the outer-edge scan window.
     #[must_use]
     pub const fn patch_offset(&self) -> Millimetres {
@@ -286,18 +275,6 @@ impl Tolerances {
     #[must_use]
     pub const fn init_recal_time_s(&self) -> f64 {
         self.init_recal_time_s
-    }
-
-    /// `RecalTime` as a duration.
-    #[must_use]
-    pub fn recal_time(&self) -> Duration {
-        Duration::from_secs_f64(self.recal_time_s)
-    }
-
-    /// `InitRecalTime` as a duration.
-    #[must_use]
-    pub fn init_recal_time(&self) -> Duration {
-        Duration::from_secs_f64(self.init_recal_time_s)
     }
 }
 
@@ -413,7 +390,7 @@ mod tests {
             assert_eq!(tolerance.range(), (minimum, maximum));
             assert_eq!(tolerance.whole_number(), name == "MinReads");
         }
-        assert_eq!(tolerances.recal_time(), Duration::from_secs(12));
+        assert_eq!(tolerances.recal_time_s(), 12.0);
         assert_eq!(tolerances.min_reads(), 1);
         let options = Options::default();
         assert_eq!(options.max_head_speed.ticks_per_second(), 659);
@@ -425,7 +402,7 @@ mod tests {
     fn values_are_validated() {
         let mut tolerances = Tolerances::default();
         assert!(matches!(
-            tolerances.set_by_name("Nonsense", 1.0),
+            Tolerance::from_name("Nonsense"),
             Err(OptionError::UnknownTolerance { .. })
         ));
         assert!(matches!(
@@ -439,14 +416,14 @@ mod tests {
             Err(OptionError::ToleranceNotWhole { .. })
         ));
         assert_eq!(tolerances.min_reads(), 1);
-        tolerances.set_by_name("MinReads", 3.0).unwrap();
+        tolerances.set(Tolerance::from_name("MinReads").unwrap(), 3.0).unwrap();
         assert_eq!(tolerances.min_reads(), 3);
         tolerances.set(Tolerance::RecalTime, 600.0).unwrap();
-        assert_eq!(tolerances.recal_time(), Duration::from_secs(600));
+        assert_eq!(tolerances.recal_time_s(), 600.0);
         // Every tolerance reads back by name what was set by name.
         for tolerance in Tolerance::ALL {
             let (_, maximum) = tolerance.range();
-            tolerances.set_by_name(tolerance.name(), maximum).unwrap();
+            tolerances.set(Tolerance::from_name(tolerance.name()).unwrap(), maximum).unwrap();
             assert_eq!(tolerances.get(tolerance), maximum, "{}", tolerance.name());
         }
         assert_eq!(tolerances.patch_offset(), Millimetres(10.0));

@@ -122,21 +122,6 @@ pub struct Cli {
     pub command: Command,
 }
 
-impl Cli {
-    /// Whether the simulated instrument was asked for.
-    #[must_use]
-    pub fn simulate(&self) -> bool {
-        #[cfg(feature = "simulate")]
-        {
-            self.simulate
-        }
-        #[cfg(not(feature = "simulate"))]
-        {
-            false
-        }
-    }
-}
-
 /// The subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {

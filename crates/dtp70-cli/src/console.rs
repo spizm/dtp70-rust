@@ -2,14 +2,16 @@
 //!
 //! Every flow of the command talks to a [`Console`], never to the terminal
 //! directly, so that a test can answer the prompts from a script
-//! ([`ScriptedConsole`]) and the real one ([`crate::terminal::TerminalConsole`])
-//! can own the raw terminal mode. [`ConsoleOperator`] adapts a console to the
-//! driver's [`Operator`]: while the driver waits for a sheet to start, Return
-//! or space starts it; while it reads, `q` or Esc abort.
+//! ([`ScriptedConsole`], feature `simulate`) and the real one
+//! ([`crate::terminal::TerminalConsole`]) can own the raw terminal mode.
+//! [`ConsoleOperator`] adapts a console to the driver's [`Operator`]: while
+//! the driver waits for a sheet to start, Return or space starts it; while it
+//! reads, `q` or Esc abort.
 //!
 //! A key the console ignores (an arrow, a control chord) never reaches the
 //! command: a question goes on waiting for a key it knows.
 
+#[cfg(any(test, feature = "simulate"))]
 use std::collections::VecDeque;
 
 use dtp70::{Armed, Measuring, Operator};
@@ -97,28 +99,6 @@ pub trait Console {
     fn interrupt_requested(&mut self) -> bool;
 }
 
-impl<K: Console + ?Sized> Console for &mut K {
-    fn say(&mut self, text: &str) {
-        (**self).say(text);
-    }
-
-    fn discard_pending_keys(&mut self) {
-        (**self).discard_pending_keys();
-    }
-
-    fn poll_key(&mut self, phase: Phase) -> Option<Key> {
-        (**self).poll_key(phase)
-    }
-
-    fn wait_key(&mut self) -> Key {
-        (**self).wait_key()
-    }
-
-    fn interrupt_requested(&mut self) -> bool {
-        (**self).interrupt_requested()
-    }
-}
-
 /// The driver's [`Operator`] for a console: the keyboard starts and aborts.
 ///
 /// - While the driver waits for a sheet to start ([`Operator::armed`]),
@@ -163,16 +143,8 @@ impl<K: Console + ?Sized> Operator for ConsoleOperator<'_, K> {
     }
 }
 
-/// What a [`ScriptedConsole`] was asked to do, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Transcript {
-    /// Text written to standard output.
-    Said(String),
-    /// The keys typed so far were dropped.
-    KeysDiscarded,
-}
-
 /// How a scripted key is offered.
+#[cfg(any(test, feature = "simulate"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Offer {
     /// To a poll of this phase, after this many polls of it that find nothing.
@@ -181,7 +153,8 @@ enum Offer {
     Answer,
 }
 
-/// A console that answers from a script, for tests and demonstrations.
+/// A console that answers from a script, for tests. Built with the feature
+/// `simulate` (the integration tests turn it on) and in the unit tests.
 ///
 /// The script is a queue of keys, each typed at the moment its place in the
 /// queue comes and the driver is doing what the key is for:
@@ -203,17 +176,18 @@ enum Offer {
 ///
 /// An interrupt outside the keys ([`Console::interrupt_requested`]) is
 /// scripted with [`interrupt_after`](Self::interrupt_after).
+#[cfg(any(test, feature = "simulate"))]
 #[derive(Debug, Default)]
 pub struct ScriptedConsole {
     script: VecDeque<(Offer, Key)>,
     empty_polls_left: Option<usize>,
-    /// Everything the command did to the console.
-    pub transcript: Vec<Transcript>,
-    polls: usize,
+    /// Everything written to standard output.
+    said: String,
     /// Interrupt checks left before the interrupt, if one is scripted.
     checks_before_interrupt: Option<usize>,
 }
 
+#[cfg(any(test, feature = "simulate"))]
 impl ScriptedConsole {
     /// A console with an empty script.
     #[must_use]
@@ -261,39 +235,20 @@ impl ScriptedConsole {
     /// Everything written to standard output, in one string.
     #[must_use]
     pub fn said(&self) -> String {
-        self.transcript
-            .iter()
-            .filter_map(|entry| match entry {
-                Transcript::Said(text) => Some(text.as_str()),
-                Transcript::KeysDiscarded => None,
-            })
-            .collect()
-    }
-
-    /// How many keys of the script have not been taken.
-    #[must_use]
-    pub fn keys_left(&self) -> usize {
-        self.script.len()
-    }
-
-    /// How many times the driver polled for a key.
-    #[must_use]
-    pub fn polls(&self) -> usize {
-        self.polls
+        self.said.clone()
     }
 }
 
+#[cfg(any(test, feature = "simulate"))]
 impl Console for ScriptedConsole {
     fn say(&mut self, text: &str) {
-        self.transcript.push(Transcript::Said(text.to_owned()));
+        self.said.push_str(text);
     }
 
-    fn discard_pending_keys(&mut self) {
-        self.transcript.push(Transcript::KeysDiscarded);
-    }
+    /// Nothing to drop: a scripted key is typed only when it is taken.
+    fn discard_pending_keys(&mut self) {}
 
     fn poll_key(&mut self, phase: Phase) -> Option<Key> {
-        self.polls += 1;
         let &(Offer::Poll(due_in, delay), key) = self.script.front()? else {
             return None;
         };

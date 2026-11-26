@@ -8,8 +8,7 @@ use super::{Cell, Document, NotFinite, Table, format_real};
 const IDENTIFIER_WIDTH: usize = 7;
 
 /// A string in quotes, a quote in it doubled.
-#[must_use]
-pub fn quote(text: &str) -> String {
+fn quote(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for c in text.chars() {

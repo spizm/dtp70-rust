@@ -52,10 +52,10 @@ pub struct Constants {
 }
 
 /// Bytes of the default protected blob.
-pub const BLOB_BYTES: usize = 0x500;
+const BLOB_BYTES: usize = 0x500;
 
 /// Offset of the cross-talk matrix in the default blob.
-pub const MATRIX_OFFSET: usize = 0x100;
+const MATRIX_OFFSET: usize = 0x100;
 
 impl Default for Constants {
     fn default() -> Self {

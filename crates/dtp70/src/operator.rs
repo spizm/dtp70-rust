@@ -6,10 +6,9 @@
 //! takes effect at the next step.
 
 /// What the operator says while the driver waits for the trigger to start a page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Armed {
     /// Keep waiting; asked again in 250 ms.
-    #[default]
     Wait,
     /// Start the page.
     Trigger,
@@ -18,10 +17,9 @@ pub enum Armed {
 }
 
 /// What the operator says between two steps of a page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Measuring {
     /// Go on.
-    #[default]
     Continue,
     /// Abort the page: the lamp is switched off and the sheet ejected.
     Abort,

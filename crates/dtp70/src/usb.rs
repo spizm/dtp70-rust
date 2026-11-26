@@ -202,17 +202,6 @@ pub enum UsbError {
     },
 }
 
-impl From<UsbError> for TransportError {
-    /// [`UsbError::NoDevice`] is [`TransportError::Disconnected`]; the others carry their
-    /// message in [`TransportError::Io`].
-    fn from(error: UsbError) -> Self {
-        match error {
-            UsbError::NoDevice => Self::Disconnected,
-            other => Self::Io(IoError::new(other)),
-        }
-    }
-}
-
 /// What to do about an access failure, for this operating system.
 const fn access_hint() -> &'static str {
     if cfg!(target_os = "linux") {
@@ -409,16 +398,6 @@ impl fmt::Debug for UsbTransport {
 }
 
 impl UsbTransport {
-    /// Opens the only DTP70 connected.
-    ///
-    /// # Errors
-    ///
-    /// [`UsbError::NoDevice`] if none, [`UsbError::Several`] if more than one, and what
-    /// [`UsbTransport::open`] reports.
-    pub fn open_only() -> Result<Self, UsbError> {
-        Self::open(&DeviceSelector::Only)
-    }
-
     /// Opens the DTP70 `selector` names.
     ///
     /// Sends: the standard requests to select configuration 1 if it is not the active one
@@ -759,11 +738,6 @@ mod tests {
 
     #[test]
     fn usb_errors_convert() {
-        assert_eq!(TransportError::from(UsbError::NoDevice), TransportError::Disconnected);
-        assert!(matches!(
-            TransportError::from(UsbError::UnexpectedLayout("x".into())),
-            TransportError::Io(_)
-        ));
         // An instrument that cannot be opened is not a dead session.
         let error = crate::Error::from(UsbError::NoDevice);
         assert_eq!(error, crate::Error::Usb(UsbError::NoDevice));

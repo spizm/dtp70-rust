@@ -123,7 +123,7 @@ fn every_paper_and_patch_size_gives_a_chart_the_driver_accepts() {
         for patch_mm in [6.0, 8.5, 10.0, 20.0] {
             let layout = PageLayout::new(paper, patch_mm, DEFAULT_MARGIN_MM).unwrap();
             // A part-filled last pass on a second sheet.
-            let count = layout.patches_per_sheet() + layout.steps() + 3;
+            let count = (layout.passes() + 1) * layout.steps() + 3;
             let made = make(count, &layout, PatchOrder::Random { seed: 1 });
             assert_eq!(made.chart.sheets().len(), 2, "{paper} {patch_mm}");
             for sheet in made.chart.sheets() {

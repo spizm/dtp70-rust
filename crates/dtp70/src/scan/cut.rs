@@ -21,7 +21,7 @@ use crate::spectral::Spectrum;
 use crate::units::Band;
 
 /// Two samples differ if the ratio of any band, sample over neighbour, is below this.
-pub(crate) const SAMPLE_RATIO_MIN: f64 = 0.9;
+const SAMPLE_RATIO_MIN: f64 = 0.9;
 
 /// Two samples differ if the ratio of any band, sample over neighbour, is above this.
 pub(crate) const SAMPLE_RATIO_MAX: f64 = 1.1;

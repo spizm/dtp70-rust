@@ -32,16 +32,13 @@ use thiserror::Error;
 
 pub use self::timestamp::{InvalidTimestamp, Timestamp};
 use crate::cgats::NotFinite;
-use crate::chart::{Chart, Patch};
+use crate::chart::{Chart, Patch, TARGET_INSTRUMENT};
 use crate::colorimetry::{
     BAND_COUNT, BAND_SPACING_NM, CalibrationStandard, FIRST_BAND_NM, Spectrum, SpectrumExt, Xyz,
 };
 
 /// The default `ORIGINATOR` of a result written by this program.
 pub const ORIGINATOR: &str = "dtp70";
-
-/// The default `TARGET_INSTRUMENT` of a result.
-pub const INSTRUMENT_NAME: &str = "X-Rite DTP70";
 
 /// What was measured at one patch: the spectrum and the XYZ computed from it,
 /// both in the calibration standard of the [`Measurement`].
@@ -249,7 +246,7 @@ impl Measurement {
 pub struct Provenance {
     /// `ORIGINATOR` of a `.ti3`; [`ORIGINATOR`] by default.
     pub originator: String,
-    /// `TARGET_INSTRUMENT`; [`INSTRUMENT_NAME`] by default.
+    /// `TARGET_INSTRUMENT`; [`TARGET_INSTRUMENT`] by default.
     pub instrument: String,
     /// `CREATED`: when the file is written.
     pub created: Timestamp,
@@ -259,7 +256,11 @@ impl Provenance {
     /// This program and the DTP70, created at the given time.
     #[must_use]
     pub fn new(created: Timestamp) -> Self {
-        Self { originator: ORIGINATOR.to_owned(), instrument: INSTRUMENT_NAME.to_owned(), created }
+        Self {
+            originator: ORIGINATOR.to_owned(),
+            instrument: TARGET_INSTRUMENT.to_owned(),
+            created,
+        }
     }
 }
 

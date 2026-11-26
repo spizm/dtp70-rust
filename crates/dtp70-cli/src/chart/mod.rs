@@ -256,7 +256,6 @@ pub struct Chart {
     patches: Vec<Patch>,
     device_fields: Vec<String>,
     color_rep: String,
-    target_instrument: Option<String>,
     carried_keywords: Vec<Keyword>,
     steps: usize,
     sheets: Vec<Sheet>,
@@ -546,22 +545,20 @@ impl Chart {
                     .map(|value| Keyword { name: (*name).to_owned(), value: value.to_owned() })
             })
             .collect();
-        let target_instrument = table.keyword("TARGET_INSTRUMENT").map(str::to_owned);
         let mut warnings = Vec::new();
         if document.tables.len() > 1 {
             warnings.push(ChartWarning::ExtraTables { table_count: document.tables.len() });
         }
-        if let Some(target) = &target_instrument
+        if let Some(target) = table.keyword("TARGET_INSTRUMENT")
             && target != TARGET_INSTRUMENT
             && target != TARGET_INSTRUMENT_ALTERNATIVE
         {
-            warnings.push(ChartWarning::OtherInstrument { target_instrument: target.clone() });
+            warnings.push(ChartWarning::OtherInstrument { target_instrument: target.to_owned() });
         }
         Ok(Self {
             patches,
             device_fields,
             color_rep,
-            target_instrument,
             carried_keywords,
             steps,
             sheets,
@@ -588,12 +585,6 @@ impl Chart {
     #[must_use]
     pub fn color_rep(&self) -> &str {
         &self.color_rep
-    }
-
-    /// `TARGET_INSTRUMENT`, if the chart says.
-    #[must_use]
-    pub fn target_instrument(&self) -> Option<&str> {
-        self.target_instrument.as_deref()
     }
 
     /// The keywords a result file carries over from the chart

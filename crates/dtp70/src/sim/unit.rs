@@ -654,10 +654,6 @@ impl Unit {
         self.extremes
     }
 
-    pub(crate) fn reset_extremes(&mut self) {
-        self.extremes = Extremes::default();
-    }
-
     pub(crate) fn arm(&mut self, armed: Armed) {
         self.armed.push(armed);
     }

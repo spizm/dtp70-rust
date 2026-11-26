@@ -261,7 +261,7 @@ mod tests {
 
     /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm
     /// steps (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
-    pub(crate) fn unit_like_wavelengths_raw() -> [u32; 16] {
+    fn unit_like_wavelengths_raw() -> [u32; 16] {
         let mut raw: [u32; 16] = std::array::from_fn(|i| 39_950 + 2_000 * i as u32);
         raw[13] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
         raw

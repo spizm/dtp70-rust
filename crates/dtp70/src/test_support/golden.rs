@@ -99,7 +99,7 @@ impl Golden {
 }
 
 /// A double printed as C99's `%a`: `[-]0x<h>[.<hhh>]p<exponent>`, normal or zero.
-pub(crate) fn parse_hex_float(text: &str) -> f64 {
+fn parse_hex_float(text: &str) -> f64 {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
@@ -124,7 +124,7 @@ pub(crate) fn parse_hex_float(text: &str) -> f64 {
 }
 
 /// The distance of two doubles in units in the last place.
-pub(crate) fn ulps(a: f64, b: f64) -> u64 {
+fn ulps(a: f64, b: f64) -> u64 {
     let ordered = |x: f64| {
         let bits = x.to_bits() as i64;
         if bits < 0 { i64::MIN - bits } else { bits }
@@ -135,7 +135,7 @@ pub(crate) fn ulps(a: f64, b: f64) -> u64 {
 /// How far a value computed through the solve may be from the golden one, in machine epsilons of
 /// its scale: its magnitude, or 1 for a smaller one, since a reflectance near 0 carries the
 /// rounding of the fractions it was summed from. The most seen on the saved streams is 1.5.
-pub(crate) const SOLVE_EPSILONS: f64 = 8.0;
+const SOLVE_EPSILONS: f64 = 8.0;
 
 /// Asserts that every value of `actual` is within [`SOLVE_EPSILONS`] of the golden
 /// `expected`, listing every one that is not.

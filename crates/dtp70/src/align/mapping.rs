@@ -116,7 +116,7 @@ impl ChartMapping {
     /// The rotation, radians.
     #[cfg(test)]
     #[must_use]
-    pub(crate) const fn rotation_rad(&self) -> f64 {
+    const fn rotation_rad(&self) -> f64 {
         self.rotation_rad
     }
 

@@ -27,11 +27,11 @@ use crate::transport::{Clock, Transport};
 /// Interval of the `XY` polls while the trigger wait watches the button. A poll always
 /// gets a reply, which brings the events queued in front of it, so no read times out (on
 /// macOS a read timeout makes the USB layer send a clear-halt to the instrument).
-pub(crate) const TRIGGER_POLL_INTERVAL: Duration = Duration::from_millis(250);
+const TRIGGER_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Interval of the polls while the instrument answers 0x14 after a button hold. Taken as
 /// given, not varied on the instrument.
-pub(crate) const HOLD_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const HOLD_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Longest wait for the 0x14 answers to end, from the first poll; then the wait gives up
 /// with [`AbortSource::ButtonStuck`]. A limit of the driver's choosing.
