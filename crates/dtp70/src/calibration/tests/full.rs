@@ -1,6 +1,8 @@
 //! The full calibration: its command sequence, its waits, what it records, each check
 //! that can fail it, and an abort between its steps.
 
+use std::time::Duration;
+
 use super::{
     FULL_CALIBRATION_SEQUENCE, FULL_CALIBRATION_WAITS, FakeUnit, Step, page, row_speed, wire,
     wire_all,
@@ -64,7 +66,7 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     assert_eq!(state.lamp_model().indicator(), LampIndicator::SideSensor);
     // The schedule starts at the end, after HS 599, with InitRecalTime 0.
     assert_eq!(calibration.schedule().last_calibration(), FULL_CALIBRATION_WAITS);
-    assert_eq!(calibration.schedule().interval_s(), 0.0);
+    assert_eq!(calibration.schedule().interval(), Duration::ZERO);
 }
 
 #[test]

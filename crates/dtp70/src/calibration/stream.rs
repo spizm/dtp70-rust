@@ -27,9 +27,8 @@ const LAMP_COOLED: Celsius = Celsius::new(48.0);
 /// The longest wait for the lamp to cool, a safety limit of the driver: the lamp stays on
 /// through the wait and starts no new lamp timer epoch, so the wait must stay under the
 /// 163.8 s (32,768 timer units) that the lamp timer unwrap can bridge between two
-/// readings. A lamp that needs longer fails the page. The wait is timed in whole
-/// milliseconds: the time waited is the difference of two host clock readings, each
-/// truncated to whole milliseconds.
+/// readings. A lamp that needs longer fails the page. The time waited is the difference
+/// of two host clock readings.
 pub(crate) const COOLDOWN_MAX_WAIT: Duration = Duration::from_secs(150);
 
 /// Interval between the `MT` polls of the cool-down. Taken as given, not varied on the
@@ -145,30 +144,27 @@ impl PageCalibration {
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
     ) -> Result<(), Error> {
-        // The host clock in whole milliseconds, as the wait is timed.
-        let start_ms = instrument.now().as_millis();
+        let start = instrument.now();
         self.info.cooldown_waits = self.info.cooldown_waits.saturating_add(1);
         info!("lamp too warm, waiting for it to cool down");
         let saved = instrument.head_position()?;
         instrument.move_to_location(Location::Park)?;
         instrument.head_position()?;
         instrument.move_head_by(HeadMove::new(COOLDOWN_PARK_DX, YTicks::ZERO)?)?;
-        let mut waited_ms: u128 = 0;
+        let mut waited = Duration::ZERO;
         loop {
             let temperature = instrument.lamp_temperature()?;
-            debug!("lamp {temperature} after {waited_ms} ms");
+            debug!("lamp {temperature} after {waited:?}");
             if temperature.get() <= LAMP_COOLED.get() {
                 break;
             }
-            if waited_ms.saturating_add(COOLDOWN_POLL_INTERVAL.as_millis())
-                > COOLDOWN_MAX_WAIT.as_millis()
-            {
-                debug!("lamp still {temperature}, giving up after {waited_ms} ms");
+            if waited.saturating_add(COOLDOWN_POLL_INTERVAL) > COOLDOWN_MAX_WAIT {
+                debug!("lamp still {temperature}, giving up after {waited:?}");
                 return Err(CalibrationError::CooldownTimeout.into());
             }
             check_abort(instrument, operator)?;
             instrument.sleep(COOLDOWN_POLL_INTERVAL);
-            waited_ms = instrument.now().as_millis().saturating_sub(start_ms);
+            waited = instrument.now().saturating_sub(start);
         }
         move_head_back(instrument, saved)
     }

@@ -58,8 +58,8 @@ pub(crate) const WHITE_PAIR_GAP: Duration = Duration::from_millis(1000);
 pub(crate) struct PageCalibration {
     spectral: SpectralConstants,
     required: RequiredDetection,
-    initial_interval_s: f64,
-    max_interval_s: f64,
+    initial_interval: Duration,
+    max_interval: Duration,
     timer: LampTimer,
     info: CalibrationInfo,
 }
@@ -81,8 +81,8 @@ impl PageCalibration {
         Self {
             spectral: *constants.spectral(),
             required: options.required,
-            initial_interval_s: options.tolerances.get(Tolerance::InitRecalTime),
-            max_interval_s: options.tolerances.get(Tolerance::RecalTime),
+            initial_interval: recalibration_interval(options, Tolerance::InitRecalTime),
+            max_interval: recalibration_interval(options, Tolerance::RecalTime),
             timer,
             info: CalibrationInfo::default(),
         }
@@ -154,4 +154,13 @@ impl Calibration {
     pub(crate) const fn schedule(&self) -> &RecalibrationSchedule {
         &self.schedule
     }
+}
+
+/// A recalibration tolerance (`InitRecalTime` or `RecalTime`, seconds) as a duration.
+///
+/// [`Tolerances`](crate::options::Tolerances) holds both in 0..=600 s, where the conversion
+/// cannot fail. Were it to fail, the interval would be zero: an update at every check, so
+/// that a bad value makes the calibration more frequent, never staler.
+fn recalibration_interval(options: &Options, tolerance: Tolerance) -> Duration {
+    Duration::try_from_secs_f64(options.tolerances.get(tolerance)).unwrap_or(Duration::ZERO)
 }
