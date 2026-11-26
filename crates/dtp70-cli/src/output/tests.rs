@@ -144,7 +144,7 @@ fn unusual_text_survives_the_ti3() {
     let written = ti3::render(&chart, &full(&chart), &provenance()).unwrap();
     let document = Document::parse(&written).unwrap();
     let table = document.first_table().unwrap();
-    assert_eq!(table.cell(0, 1).unwrap().as_text().unwrap(), "A \"1");
+    assert_eq!(table.rows()[0][1].as_text().unwrap(), "A \"1");
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn resume_of_a_chart_with_a_padding_patch() {
     let text = partial::render(&chart, &full(&chart), &provenance()).unwrap();
     let resumed = partial::resume(&chart, &text, CalibrationStandard::Xrdi).unwrap();
     // Both sheets are complete although the padding patch is not in the file.
-    assert_eq!((resumed.sheets_kept, resumed.sheets_total), (2, 2));
+    assert_eq!((resumed.sheets_kept, chart.sheets().len()), (2, 2));
     assert!(resumed.measurement.is_complete(&chart));
 }
 

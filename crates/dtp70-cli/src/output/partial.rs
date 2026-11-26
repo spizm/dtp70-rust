@@ -262,8 +262,6 @@ pub struct Resumed {
     pub measurement: Measurement,
     /// Complete sheets taken from the file.
     pub sheets_kept: usize,
-    /// Sheets in the chart.
-    pub sheets_total: usize,
 }
 
 /// The name of a field of a `.ti3` that holds a device value.
@@ -390,7 +388,7 @@ pub fn resume(
     }
     measurement.retain_complete_sheets(chart);
     let sheets_kept = measurement.complete_sheets(chart).count();
-    Ok(Resumed { measurement, sheets_kept, sheets_total: chart.sheets().len() })
+    Ok(Resumed { measurement, sheets_kept })
 }
 
 #[cfg(test)]
