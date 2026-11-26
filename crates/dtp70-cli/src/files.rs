@@ -267,6 +267,26 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether something exists at `path`. A symbolic link is followed; a path
+/// whose metadata cannot be read counts as nothing there.
+#[must_use]
+pub fn exists(path: &Path) -> bool {
+    path.exists()
+}
+
+/// Removes the file at `path` if there is one; returns whether there was.
+///
+/// # Errors
+///
+/// [`FileError`] if there is a file and it cannot be removed.
+pub fn remove_if_present(path: &Path) -> Result<bool, FileError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(FileError::new(path, error)),
+    }
+}
+
 /// Whether `path` names something that exists and is not a regular file (a
 /// directory, a device, a socket), which a result must not replace. A
 /// symbolic link is followed.

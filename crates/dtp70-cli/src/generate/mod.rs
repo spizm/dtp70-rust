@@ -467,7 +467,7 @@ pub fn chart<K: Console>(
         }
         // A chart made again has another order (or another layout): sheets printed
         // from the one replaced would be read as the wrong patches.
-        if !args.force && output.exists() {
+        if !args.force && files::exists(output) {
             return Err(InputError::OutputExists { path: output.clone() }.into());
         }
     }

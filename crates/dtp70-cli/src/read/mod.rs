@@ -64,7 +64,7 @@ pub struct ReadPlan {
     /// to start.
     pub discard_partial: bool,
     /// Where the readings go when neither `OUTPUT` nor `OUTPUT.partial` can
-    /// be written: the current directory unless a test says otherwise.
+    /// be written.
     pub rescue_dir: PathBuf,
     /// The driver's options.
     pub options: Options,
@@ -73,8 +73,8 @@ pub struct ReadPlan {
 }
 
 impl ReadPlan {
-    /// The plan for the arguments of `dtp70 read` and the value of
-    /// `ARGYLL_XCALSTD`, if set.
+    /// The plan for the arguments of `dtp70 read`, the value of
+    /// `ARGYLL_XCALSTD`, if set, and the directory for rescued readings.
     ///
     /// The calibration standard is `--calstd`, else the variable if it is
     /// exactly `XRDI`, `XRGA` or `GMDI` (anything else is ignored with a
@@ -84,7 +84,11 @@ impl ReadPlan {
     ///
     /// [`CliError::Usage`] for a value the driver refuses or an output that
     /// is the chart.
-    pub fn new(args: &ReadArgs, environment_standard: Option<&str>) -> Result<Self, CliError> {
+    pub fn new(
+        args: &ReadArgs,
+        environment_standard: Option<&str>,
+        rescue_dir: PathBuf,
+    ) -> Result<Self, CliError> {
         let options = args.driver.options(TriggerMode::OperatorOrButton)?;
         let standard = match (args.calstd, environment_standard) {
             (Some(standard), _) => standard.into(),
@@ -105,10 +109,11 @@ impl ReadPlan {
             output: args.output.clone(),
             format: output_format(args.format, &args.output),
             standard,
-            first_sheet: args.sheet.map(|sheet| sheet as usize),
+            // A number beyond `usize` is beyond the sheets of any chart as well.
+            first_sheet: args.sheet.map(|sheet| usize::try_from(sheet).unwrap_or(usize::MAX)),
             resume: args.resume,
             discard_partial: args.discard_partial,
-            rescue_dir: PathBuf::from("."),
+            rescue_dir,
             options,
             selector: args.device.selector(),
         })
@@ -199,7 +204,7 @@ fn write_result(
 /// file without `--resume`, and an output that cannot be written.
 fn check_files(plan: &ReadPlan) -> Result<(), InputError> {
     let partial_path = plan.partial_path();
-    if !plan.resume && !plan.discard_partial && partial_path.exists() {
+    if !plan.resume && !plan.discard_partial && files::exists(&partial_path) {
         return Err(InputError::PartialExists { path: partial_path });
     }
     if files::is_other_than_file(&plan.output) {
@@ -212,16 +217,10 @@ fn check_files(plan: &ReadPlan) -> Result<(), InputError> {
 /// Deletes the partial file `--discard-partial` names, if there is one.
 fn discard_partial<K: Console>(plan: &ReadPlan, console: &mut K) -> Result<(), InputError> {
     let partial_path = plan.partial_path();
-    match std::fs::remove_file(&partial_path) {
-        Ok(()) => {
-            console.say(&format!("Deleted {} (--discard-partial).\n", partial_path.display()));
-            Ok(())
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            Err(InputError::PartialFile(files::FileError { path: partial_path, source: error }))
-        }
+    if files::remove_if_present(&partial_path).map_err(InputError::PartialFile)? {
+        console.say(&format!("Deleted {} (--discard-partial).\n", partial_path.display()));
     }
+    Ok(())
 }
 
 /// Reads the chart of `plan` on the instrument `connect` gives.
@@ -249,7 +248,7 @@ pub fn read<C: Connect, K: Console>(
     plan: &ReadPlan,
     connect: &mut C,
     console: &mut K,
-    now: impl Fn() -> Timestamp,
+    now: fn() -> Timestamp,
 ) -> Result<(), CliError> {
     let chart = load_chart(&plan.chart)?;
     describe(&chart);
@@ -271,7 +270,7 @@ pub fn read<C: Connect, K: Console>(
     let to_read = sheets_to_read(plan, &chart, &measurement)?;
     if !to_read.contains(&true) {
         console.say(&format!("Every sheet is in {}: nothing to read.\n", partial_path.display()));
-        return finish(plan, &chart, &measurement, 0, LoopEnd::Done, console, &now);
+        return finish(plan, &chart, &measurement, 0, LoopEnd::Done, console, now);
     }
     check_files(plan)?;
     check_grids(plan, &chart, &to_read, |grid| {
@@ -303,7 +302,7 @@ pub fn read<C: Connect, K: Console>(
         console.say("\nPlease remove the last sheet from the instrument\n");
     }
     warn_on_close_error(close_session(session));
-    finish(plan, &chart, &measurement, sheets_read, end, console, &now)
+    finish(plan, &chart, &measurement, sheets_read, end, console, now)
 }
 
 /// The driver's check of every sheet to read.
@@ -379,7 +378,7 @@ fn finish<K: Console>(
     sheets_read: usize,
     end: LoopEnd,
     console: &mut K,
-    now: &impl Fn() -> Timestamp,
+    now: fn() -> Timestamp,
 ) -> Result<(), CliError> {
     let provenance = Provenance::new(now());
     let missing: Vec<usize> = (0..chart.sheets().len())
@@ -403,7 +402,7 @@ fn finish<K: Console>(
             return Err(CliError::Output { path: plan.output.clone(), error, saved });
         }
         // A stale partial file is of no use now; it may not exist.
-        let _ = std::fs::remove_file(plan.partial_path());
+        let _ = files::remove_if_present(&plan.partial_path());
         console.say(&format!(
             "Wrote {} ({} patches)\n",
             plan.output.display(),
