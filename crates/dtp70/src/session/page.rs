@@ -317,10 +317,10 @@ mod tests {
     use crate::protocol::command::Mnemonic;
     use crate::protocol::event::Event;
     use crate::protocol::status::InstrumentStatus;
-    use crate::session::testing::{
-        ScriptedOperator, TestInstrument, hold_reply, light_lamp, ok_after_event, start, statuses,
+    use crate::test_support::{
+        Script, ScriptedOperator, TestInstrument, event, hold_reply, light_lamp, ok_after_event,
+        reply, start, statuses,
     };
-    use crate::test_support::{Script, event, reply};
     use crate::transport::TransportError;
 
     /// Queues an `MT` reply of `sixteenths` sixteenths of a degree Celsius.
@@ -444,8 +444,9 @@ mod tests {
         set_led(&mut instrument, &options, LedState::Ready).unwrap();
         cool(&script);
         script.ok(&[]);
+        let before = script.sent().len();
         start_page(&mut instrument, &options, &mut operator, TriggerMode::Program).unwrap();
-        assert_eq!(script.sent(), ["IS 01", "MT", "GP"]);
+        assert_eq!(script.sent()[before..], ["MT", "GP"]);
     }
 
     #[test]

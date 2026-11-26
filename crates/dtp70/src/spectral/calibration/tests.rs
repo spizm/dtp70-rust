@@ -10,14 +10,15 @@
 
 use super::*;
 use crate::spectral::constants::{ChannelWavelengths, CrossTalk, PlaqueReflectance};
-use crate::spectral::test_data::{flat_average, flat_constants, flat_sample};
+use crate::spectral::test_data::{flat_average, flat_sample};
+use crate::test_support::flat_spectral_constants;
 
 fn band(index: usize) -> Band {
     Band::from_index(index).unwrap()
 }
 
 fn reflectance_in(calibration: &ScanCalibration, sample: &Sample, index: usize) -> f64 {
-    calibration.reflectance(&flat_constants(), sample).get(band(index))
+    calibration.reflectance(&flat_spectral_constants(), sample).get(band(index))
 }
 
 /// A full calibration with two whites, dark subtracted 10000 and 9900 counts with the dark
@@ -288,15 +289,17 @@ fn a_flat_plaque_reading_returns_the_plaque() {
         &flat_average(10_050.0, 53_400.0, 0.0),
     );
     assert_eq!(calibration.lamp_model().compensation().into_array(), [0.0; 16]);
-    let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(10_050, 53_400, 0.0));
+    let spectrum =
+        calibration.reflectance(&flat_spectral_constants(), &flat_sample(10_050, 53_400, 0.0));
     for (_, value) in spectrum.iter() {
         assert!((value - 0.9).abs() < 1e-12);
     }
     // Half the white counts above the dark offset: half the reflectance.
-    let half = calibration.reflectance(&flat_constants(), &flat_sample(5_050, 53_400, 0.0));
+    let half =
+        calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 53_400, 0.0));
     assert!((half.get(band(8)) - 0.45).abs() < 1e-12);
     // A sample below the dark offset is negative before resampling, which clamps at zero.
-    let below = calibration.reflectance(&flat_constants(), &flat_sample(0, 53_400, 0.0));
+    let below = calibration.reflectance(&flat_spectral_constants(), &flat_sample(0, 53_400, 0.0));
     assert_eq!(below.get(band(8)), 0.0);
 }
 
@@ -305,7 +308,8 @@ fn a_white_channel_reading_zero_gives_zero() {
     // r is 0 if the white's count is 0.
     let mut calibration = two_white_calibration();
     calibration.whites.oldest.counts = PerBand::new([0.0; 16]);
-    let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(9_950, 53_300, 0.0));
+    let spectrum =
+        calibration.reflectance(&flat_spectral_constants(), &flat_sample(9_950, 53_300, 0.0));
     assert_eq!(spectrum.into_array(), [0.0; 16]);
 }
 
@@ -315,7 +319,7 @@ fn a_lamp_divisor_near_zero_leaves_the_counts_alone() {
     // so the counts are not divided.
     let mut calibration = two_white_calibration();
     calibration.lamp.compensation = PerBand::new([1.0; 16]);
-    let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(5_050, 0, 0.0));
+    let spectrum = calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 0, 0.0));
     // d = 5000, r = 5000 * 0.9 / 10000 = 0.45
     assert!((spectrum.get(band(2)) - 0.45).abs() < 1e-12);
 }
@@ -326,7 +330,8 @@ fn a_zero_reference_indicator_gives_no_lamp_correction() {
     let mut calibration = two_white_calibration();
     calibration.whites.oldest.side_sensor = 0.0;
     calibration.lamp.compensation = PerBand::new([3.0; 16]);
-    let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(5_050, 53_300, 0.0));
+    let spectrum =
+        calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 53_300, 0.0));
     assert!((spectrum.get(band(2)) - 0.45).abs() < 1e-12);
 }
 

@@ -32,9 +32,6 @@
 mod page;
 mod panel;
 mod start;
-#[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
-mod testing;
 
 pub(crate) use page::{
     abandon_page, check_abort, eject_again_after_failed_eject, finish_page, start_page,

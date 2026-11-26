@@ -257,6 +257,7 @@ pub(crate) fn nominal_wavelengths() -> Row {
 )]
 mod tests {
     use super::*;
+    use crate::test_support::{identity_cross_talk_raw, nominal_wavelengths_raw};
 
     /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm
     /// steps (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
@@ -278,7 +279,7 @@ mod tests {
 
     #[test]
     fn wavelengths_far_from_nominal_or_not_ascending_are_refused() {
-        let nominal: [u32; 16] = std::array::from_fn(|i| 40_000 + 2_000 * i as u32);
+        let nominal = nominal_wavelengths_raw();
         // Hand-made: exactly 10 nm off is accepted, more is not.
         let mut raw = nominal;
         raw[4] += 1_000;
@@ -330,10 +331,7 @@ mod tests {
     #[test]
     fn cross_talk_diagonal_is_checked() {
         // Hand-made: identity is 10,000,000 raw; diagonal limits 0.5 to 1.5 inclusive.
-        let mut raw = [[0_i32; 16]; 16];
-        for (i, row) in raw.iter_mut().enumerate() {
-            row[i] = 10_000_000;
-        }
+        let mut raw = identity_cross_talk_raw();
         let matrix = CrossTalk::from_raw(raw).unwrap();
         assert_eq!(matrix.coefficient(Band::ALL[3], Band::ALL[3]), 1.0);
         assert_eq!(matrix.coefficient(Band::ALL[3], Band::ALL[4]), 0.0);
@@ -351,10 +349,7 @@ mod tests {
     #[test]
     fn cross_talk_off_diagonal_entries_are_row_major() {
         // Entry k is M[k div 16][k mod 16] / 1e7.
-        let mut raw = [[0_i32; 16]; 16];
-        for (i, row) in raw.iter_mut().enumerate() {
-            row[i] = 10_000_000;
-        }
+        let mut raw = identity_cross_talk_raw();
         raw[4][5] = 123_456;
         let matrix = CrossTalk::from_raw(raw).unwrap();
         assert_eq!(matrix.coefficient(Band::ALL[4], Band::ALL[5]), 0.012_345_6);
@@ -373,16 +368,11 @@ mod tests {
     fn identity_cross_talk_and_nominal_wavelengths_give_the_plaque_itself() {
         // Hand-made: with CT the identity, lwch = LW, and FS at nominal the resampling
         // returns the nodes, so acw = LW.
-        let wavelengths =
-            ChannelWavelengths::from_raw(std::array::from_fn(|i| 40_000 + 2_000 * i as u32))
-                .unwrap();
+        let wavelengths = ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap();
         let plaque =
             PlaqueReflectance::from_raw(std::array::from_fn(|i| 78_000_000 + 700_000 * i as i32))
                 .unwrap();
-        let mut raw = [[0_i32; 16]; 16];
-        for (i, row) in raw.iter_mut().enumerate() {
-            row[i] = 10_000_000;
-        }
+        let raw = identity_cross_talk_raw();
         let constants =
             SpectralConstants::new(wavelengths, plaque, CrossTalk::from_raw(raw).unwrap()).unwrap();
         for band in Band::ALL {
@@ -394,17 +384,12 @@ mod tests {
     #[test]
     fn a_singular_cross_talk_matrix_is_refused() {
         // Hand-made: two equal rows, with both diagonals plausible.
-        let mut raw = [[0_i32; 16]; 16];
-        for (i, row) in raw.iter_mut().enumerate() {
-            row[i] = 10_000_000;
-        }
+        let mut raw = identity_cross_talk_raw();
         raw[1] = raw[0];
         raw[1][1] = 10_000_000;
         raw[0][1] = 10_000_000;
         raw[1][0] = 10_000_000;
-        let wavelengths =
-            ChannelWavelengths::from_raw(std::array::from_fn(|i| 40_000 + 2_000 * i as u32))
-                .unwrap();
+        let wavelengths = ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap();
         let plaque = PlaqueReflectance::from_raw([80_000_000; 16]).unwrap();
         assert_eq!(
             SpectralConstants::new(wavelengths, plaque, CrossTalk::from_raw(raw).unwrap()),

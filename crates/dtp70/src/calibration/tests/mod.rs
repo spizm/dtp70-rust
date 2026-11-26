@@ -1,5 +1,5 @@
 //! Tests of the calibration layer: the command sequences against the scripted transport
-//! and virtual clock, and the replay of streams saved from the unit.
+//! and virtual clock, and the streams saved from the unit against the golden numerics.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,50 +16,27 @@
 mod constants;
 mod full;
 mod golden;
-mod replay;
 mod stream;
 mod update;
 
 use std::time::Duration;
 
 use super::{CalibrationConstants, PageCalibration};
-use crate::instrument::Instrument;
-use crate::mechanism::SheetAtStart;
-use crate::operator::{Measuring, Operator};
 use crate::options::Options;
 use crate::protocol::command::MeasurementRecord;
-use crate::spectral::{ChannelWavelengths, CrossTalk, PlaqueReflectance, SpectralConstants};
-use crate::test_support::{Script, ScriptedClock, ScriptedTransport, event, frame};
-use crate::units::{Band, HeadSpeed, ScaleFactors};
-
-type TestInstrument = Instrument<ScriptedTransport, ScriptedClock>;
-
-/// The unit's `SF` reply (`frame-05.log`): 8198 and 3459.
-const UNIT_SF: (u16, u16) = (0x2006, 0x0D83);
+use crate::test_support::{
+    Script, TestInstrument, event, flat_spectral_constants, frame, position, unit_scale,
+};
+use crate::units::{Band, HeadSpeed};
 
 /// The row head speed of the Letter sheet read in `letter-sequence.txt`.
 fn row_speed() -> HeadSpeed {
     HeadSpeed::new(599).unwrap()
 }
 
-fn start() -> (Script, TestInstrument) {
-    let script = Script::new();
-    let instrument = script.instrument(SheetAtStart::NotGripped);
-    (script, instrument)
-}
-
-/// Hand-made constants: nominal wavelengths, a flat plaque of 0.9, no cross-talk.
+/// Hand-made constants: the unit's scale and [`flat_spectral_constants`].
 fn flat_constants() -> CalibrationConstants {
-    let wavelengths =
-        ChannelWavelengths::from_raw(std::array::from_fn(|i| 40_000 + 2_000 * i as u32)).unwrap();
-    let plaque = PlaqueReflectance::from_raw([90_000_000; 16]).unwrap();
-    let mut raw = [[0_i32; 16]; 16];
-    for (i, row) in raw.iter_mut().enumerate() {
-        row[i] = 10_000_000;
-    }
-    let spectral =
-        SpectralConstants::new(wavelengths, plaque, CrossTalk::from_raw(raw).unwrap()).unwrap();
-    CalibrationConstants::new(ScaleFactors::from_raw(UNIT_SF.0, UNIT_SF.1).unwrap(), spectral)
+    CalibrationConstants::new(unit_scale(), flat_spectral_constants())
 }
 
 fn page(instrument: &mut TestInstrument, options: &Options) -> PageCalibration {
@@ -101,7 +78,7 @@ fn queue_stream(script: &Script, records: &[MeasurementRecord]) {
 
 /// Queues an `XY` reply.
 fn queue_position(script: &Script, x: i16, y: i16) {
-    script.ok(&[x.to_be_bytes(), y.to_be_bytes()].concat());
+    script.ok(&position(x, y));
 }
 
 /// A command as `letter-sequence.txt` writes it ("MH 50 0", "FS 400", "GC 0 1280") in the
@@ -132,21 +109,6 @@ fn wire(line: &str) -> String {
 
 fn wire_all(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|line| wire(line)).collect()
-}
-
-/// An operator that aborts at its `abort_at`-th `measuring` call (1-based), and counts
-/// the calls.
-#[derive(Debug, Default)]
-struct AbortAt {
-    abort_at: Option<usize>,
-    calls: usize,
-}
-
-impl Operator for AbortAt {
-    fn measuring(&mut self) -> Measuring {
-        self.calls += 1;
-        if self.abort_at == Some(self.calls) { Measuring::Abort } else { Measuring::Continue }
-    }
 }
 
 /// What the scripted unit reads in a full calibration or an update: flat counts per
@@ -330,6 +292,50 @@ enum Step {
     Backer,
     /// Up to the row speed's `HS`.
     RowSpeed,
+}
+
+/// Queues the replies of a full calibration whose streams are the unit's saved reads: the
+/// lamp-off dark `f`, the lamp-on dark `br`, and the whites `w0` and `w1`.
+fn queue_saved_full_calibration(
+    script: &Script,
+    f: &[MeasurementRecord],
+    br: &[MeasurementRecord],
+    w0: &[MeasurementRecord],
+    w1: &[MeasurementRecord],
+) {
+    let replies = constants::unit_replies();
+    script.ok(&[]); // MR
+    script.ok(&[]); // SR 100
+    queue_stream(script, &[f[0], f[1]]); // CS 1 (t1, the lamp off)
+    script.ok(&[]); // HS 1000
+    queue_position(script, 0, 274);
+    script.ok(&[]); // MH 50 0
+    script.ok(&[]); // ML 2
+    script.ok(&[]); // LM 0
+    queue_stream(script, f);
+    script.ok(&[]); // LM 1
+    queue_stream(script, br);
+    queue_position(script, -2, 274);
+    script.ok(&[]); // MH 52 0
+    script.ok(&[]); // ML 1
+    queue_stream(script, &[w0[0], w0[1]]); // CS 1 (t2)
+    queue_stream(script, w0);
+    queue_stream(script, w1);
+    script.ok(&15_961_u16.to_be_bytes()); // SS (the unit's reply, letter-sequence.txt)
+    script.ok(&replies["GG 0"]);
+    script.ok(&replies["UR 0"]);
+    script.ok(&replies["UR 1"]);
+    let last_white = *w1.last().unwrap();
+    queue_stream(script, &[w1[0], last_white]); // CS 1 at the plaque
+    queue_position(script, 32, 274);
+    script.ok(&[]); // MH 18 0
+    script.ok(&[]); // ML 3
+    // The backer: no reading was saved; the dark reference's counts with the white's
+    // other words stand in for a black backer.
+    let mut backer = last_white;
+    backer[..32].copy_from_slice(&br[1][..32]);
+    queue_stream(script, &[w1[0], backer]);
+    script.ok(&[]); // HS 659
 }
 
 /// The full calibration of `letter-sequence.txt` (lines 87 to 113, after `ML 0`): the

@@ -2,13 +2,15 @@
 //! that can fail it, and an abort between its steps.
 
 use super::{
-    AbortAt, FULL_CALIBRATION_SEQUENCE, FULL_CALIBRATION_WAITS, FakeUnit, Step, page, row_speed,
-    start, wire, wire_all,
+    FULL_CALIBRATION_SEQUENCE, FULL_CALIBRATION_WAITS, FakeUnit, Step, page, row_speed, wire,
+    wire_all,
 };
 use crate::error::{AbortSource, CalibrationError, Error};
+use crate::mechanism::SheetAtStart;
 use crate::options::{Backer, Options, RequiredDetection, UvIndex};
 use crate::protocol::command::Location;
 use crate::spectral::{HealthWarning, LampIndicator};
+use crate::test_support::{ScriptedOperator, start};
 use crate::units::Band;
 
 #[test]
@@ -16,11 +18,12 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     // letter-sequence.txt lines 87 to 113: MR; SR 100; CS 1; the darks at ML 02; the
     // whites at ML 01; SS, GG 00; UR 00, UR 01; the backer with no move to the plaque;
     // HS 599.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     FakeUnit::default().queue_full_calibration(&script);
-    let calibration =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    let calibration = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap();
     assert_eq!(script.sent(), wire_all(FULL_CALIBRATION_SEQUENCE));
     assert_eq!(script.now(), FULL_CALIBRATION_WAITS);
     assert_eq!(script.unread(), 0);
@@ -68,11 +71,11 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
 fn a_lamp_lit_just_now_gets_a_warm_up() {
     // nw = (5000 - 5 t2 - max(0, 5 t1 - 1000)) / 10; t1 0 and t2 100 give 450 readings,
     // sent as CS 450 after the CS 1 at the plaque.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let unit = FakeUnit { timer_start: 0, timer_plaque: 100, ..FakeUnit::default() };
     unit.queue_full_calibration(&script);
-    page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    page.calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed()).unwrap();
     let mut expected = wire_all(FULL_CALIBRATION_SEQUENCE);
     expected.insert(15, wire("CS 450"));
     assert_eq!(script.sent(), expected);
@@ -86,7 +89,7 @@ fn a_lamp_lit_just_now_gets_a_warm_up() {
 fn settings_known_to_be_in_force_are_not_sent_again_but_mr_forgets_them() {
     // MR makes HS, LM and SR unknown, so SR 100, the first HS 1000, LM 0 and LM 1 are
     // always sent, whatever was set before.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     script.ok(&[]);
     script.ok(&[]);
     script.ok(&[]);
@@ -95,19 +98,20 @@ fn settings_known_to_be_in_force_are_not_sent_again_but_mr_forgets_them() {
     instrument.set_sample_rate(crate::protocol::command::SampleRate::PerSecond100).unwrap();
     let mut page = page(&mut instrument, &Options::default());
     FakeUnit::default().queue_full_calibration(&script);
-    page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    page.calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed()).unwrap();
     assert_eq!(script.sent()[3..], wire_all(FULL_CALIBRATION_SEQUENCE));
 }
 
 #[test]
 fn a_dim_lamp_fails_after_the_health_queries() {
     // SS 25000, so high that the 560 nm white is under 0.65 SS.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let unit = FakeUnit { factory_white_560: 25_000, ..FakeUnit::default() };
     unit.queue_full_calibration_until(&script, Step::Health);
-    let error =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+    let error = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::LampDim));
     assert_eq!(script.sent(), wire_all(&FULL_CALIBRATION_SEQUENCE[..19]));
     let info = page.info();
@@ -122,24 +126,26 @@ fn a_dim_lamp_fails_after_the_health_queries() {
 #[test]
 fn a_low_channel_fails_the_health_check() {
     // Any white channel below 500 counts fails with SensorChannelLow.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let mut unit = FakeUnit::default();
     unit.white_overrides.push((3, 10 + 450));
     unit.queue_full_calibration_until(&script, Step::Health);
-    let error =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+    let error = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::SensorChannelLow));
     assert_eq!(script.sent().len(), 19);
     assert_eq!((page.info().warnings, page.info().last_warning), (0, None));
     // With the lamp past its rated life as well, the life warning is recorded.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut worn = super::page(&mut instrument, &Options::default());
     let mut unit = FakeUnit { lamp_usage: 360 * 3_600 + 1, ..FakeUnit::default() };
     unit.white_overrides.push((3, 10 + 450));
     unit.queue_full_calibration_until(&script, Step::Health);
-    let error =
-        worn.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+    let error = worn
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::SensorChannelLow));
     assert_eq!(
         (worn.info().warnings, worn.info().last_warning),
@@ -151,12 +157,12 @@ fn a_low_channel_fails_the_health_check() {
 fn a_health_warning_is_recorded_and_does_not_fail() {
     // SS 20000 and GG over 360 h: with 0.65 SS <= white < 0.70 SS the lamp dim warning
     // is recorded and the read goes on.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let unit =
         FakeUnit { factory_white_560: 20_000, lamp_usage: 360 * 3_600 + 1, ..FakeUnit::default() };
     unit.queue_full_calibration(&script);
-    page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    page.calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed()).unwrap();
     let info = page.info();
     assert_eq!((info.warnings, info.last_warning), (1, Some(HealthWarning::LampDim)));
     assert_eq!(info.health.clone().unwrap().verdict, Ok(Some(HealthWarning::LampDim)));
@@ -167,12 +173,13 @@ fn a_health_warning_is_recorded_and_does_not_fail() {
 fn a_dark_reference_at_three_percent_fails_after_the_backer() {
     // A dark reference reading 3 %: the check is the last step, so everything up to the
     // backer's CS 1 is sent, and no HS for the row.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let unit = FakeUnit { dark_reference_percent: 100.0 / 30.0, ..FakeUnit::default() };
     unit.queue_full_calibration_until(&script, Step::Backer);
-    let error =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+    let error = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::DarkReferenceHigh));
     assert_eq!(script.sent(), wire_all(&FULL_CALIBRATION_SEQUENCE[..26]));
     // 0.9 x 450 / 13500 = 3 % in the flat bands; 59 / 1755 counts read 3.03 % at 400 nm.
@@ -196,34 +203,37 @@ fn a_required_uv_filter_or_backer_not_detected_fails_after_the_row_speed() {
             CalibrationError::BackerMismatch,
         ),
     ] {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let options = Options { required, ..Options::default() };
         let mut page = page(&mut instrument, &options);
         FakeUnit::default().queue_full_calibration(&script);
-        let error =
-            page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap_err();
+        let error = page
+            .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+            .unwrap_err();
         assert_eq!(error, Error::Calibration(expected));
         assert_eq!(script.sent(), wire_all(FULL_CALIBRATION_SEQUENCE));
         assert_eq!(page.info().full_calibrations, 1);
     }
     // What is detected passes.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let required = RequiredDetection { uv_index: Some(UvIndex::One), backer: Some(Backer::White) };
     let mut page = page(&mut instrument, &Options { required, ..Options::default() });
     FakeUnit::default().queue_full_calibration(&script);
-    assert!(page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).is_ok());
+    assert!(
+        page.calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed()).is_ok()
+    );
 }
 
 #[test]
 fn an_operator_abort_between_the_darks_and_the_whites_stops_the_calibration() {
     // The abort check follows the lamp-on dark. Nothing is sent after the second CS 25.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     FakeUnit::default().queue_full_calibration_until(&script, Step::DarkReads);
-    let mut operator = AbortAt { abort_at: Some(1), calls: 0 };
+    let mut operator = ScriptedOperator::aborting_at(1);
     let error = page.calibrate_full(&mut instrument, &mut operator, row_speed()).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::Operator));
-    assert_eq!(operator.calls, 1);
+    assert_eq!(operator.measuring_calls, 1);
     assert_eq!(script.sent(), wire_all(&FULL_CALIBRATION_SEQUENCE[..11]));
 }
 
@@ -231,13 +241,13 @@ fn an_operator_abort_between_the_darks_and_the_whites_stops_the_calibration() {
 fn a_button_press_during_the_darks_aborts_at_the_check() {
     // A press (event 3) that came with the LM 1 reply aborts at the abort check, before
     // the operator is asked; nothing is sent after the lamp-on dark.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let unit = FakeUnit { event_before_lamp_on: Some(3), ..FakeUnit::default() };
     unit.queue_full_calibration_until(&script, Step::DarkReads);
-    let mut operator = AbortAt::default();
+    let mut operator = ScriptedOperator::default();
     let error = page.calibrate_full(&mut instrument, &mut operator, row_speed()).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::ButtonPress));
-    assert_eq!(operator.calls, 0);
+    assert_eq!(operator.measuring_calls, 0);
     assert_eq!(script.sent(), wire_all(&FULL_CALIBRATION_SEQUENCE[..11]));
 }

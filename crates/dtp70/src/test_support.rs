@@ -1,16 +1,24 @@
-//! A scripted transport and clock for the unit tests: packets to deliver in order,
-//! writes recorded, virtual time. Not the simulated instrument: it answers nothing by
-//! itself.
+//! What the unit tests share: a scripted transport and clock (packets to deliver in
+//! order, writes recorded, virtual time; not the simulated instrument, it answers nothing
+//! by itself), the replies the unit sends around a button hold, a scripted operator, and
+//! the unit's scale, the Letter calibration sheet's grid and hand-made spectral constants.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
+pub(crate) use crate::sim::{event, frame};
+
+use crate::chart::{ChartGrid, ChartPoint};
 use crate::instrument::Instrument;
 use crate::link::Link;
 use crate::mechanism::SheetAtStart;
+use crate::operator::{Armed, Measuring, Operator};
+use crate::protocol::command::ReadingCount;
+use crate::spectral::{ChannelWavelengths, CrossTalk, PlaqueReflectance, SpectralConstants};
 use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
+use crate::units::ScaleFactors;
 
 pub(crate) mod golden;
 
@@ -35,23 +43,24 @@ pub(crate) struct ScriptedTransport(Script);
 #[derive(Debug)]
 pub(crate) struct ScriptedClock(Script);
 
-/// A received frame's bytes: id, size, status, payload.
-pub(crate) fn frame(reply_id: u8, status: u8, payload: &[u8]) -> Vec<u8> {
-    let mut bytes = vec![reply_id];
-    bytes.extend_from_slice(&u32::try_from(payload.len()).unwrap_or(u32::MAX).to_be_bytes());
-    bytes.push(status);
-    bytes.extend_from_slice(payload);
-    bytes
-}
+/// The instrument over the scripted transport and clock.
+pub(crate) type TestInstrument = Instrument<ScriptedTransport, ScriptedClock>;
 
 /// A reply frame on the command id.
 pub(crate) fn reply(status: u8, payload: &[u8]) -> Vec<u8> {
     frame(0x02, status, payload)
 }
 
-/// An event frame.
-pub(crate) fn event(reply_id: u8, token: u8) -> Vec<u8> {
-    frame(reply_id, 0x7F, &[token])
+/// A new script and an instrument on it.
+pub(crate) fn start(sheet: SheetAtStart) -> (Script, TestInstrument) {
+    let script = Script::new();
+    let instrument = script.instrument(sheet);
+    (script, instrument)
+}
+
+/// An `XY` reply payload.
+pub(crate) fn position(x: i16, y: i16) -> Vec<u8> {
+    [x.to_be_bytes(), y.to_be_bytes()].concat()
 }
 
 impl Script {
@@ -63,10 +72,7 @@ impl Script {
         Link::new(ScriptedTransport(self.clone()), ScriptedClock(self.clone()))
     }
 
-    pub(crate) fn instrument(
-        &self,
-        sheet: SheetAtStart,
-    ) -> Instrument<ScriptedTransport, ScriptedClock> {
+    pub(crate) fn instrument(&self, sheet: SheetAtStart) -> TestInstrument {
         Instrument::new(ScriptedTransport(self.clone()), ScriptedClock(self.clone()), sheet)
     }
 
@@ -209,4 +215,126 @@ impl Clock for ScriptedClock {
     fn sleep(&mut self, duration: Duration) {
         self.0.0.borrow_mut().now += duration;
     }
+}
+
+/// A reply as the unit sends it to the command pending during a button hold: event 4,
+/// the reply with status 0x14, event 6, then the lamp-off event 5.
+pub(crate) fn hold_reply(script: &Script) {
+    script.bytes(&[event(0xFF, 4), reply(0x14, &[]), event(0xFF, 6), event(0xFF, 5)].concat());
+}
+
+/// A reply with status 00 and `payload`, with an event in front of it (as an `XY` poll's
+/// reply brings a press or a hold).
+pub(crate) fn ok_after_event(script: &Script, token: u8, payload: &[u8]) {
+    script.bytes(&[event(0xFF, token), reply(0, payload), event(0xFF, 6)].concat());
+}
+
+/// Queues `count` replies with status `status`.
+pub(crate) fn statuses(script: &Script, status: u8, count: usize) {
+    for _ in 0..count {
+        script.status(status);
+    }
+}
+
+/// Runs a one-reading `CS`, so that the lamp may be on (the lamp mode is not known).
+#[allow(clippy::unwrap_used, reason = "test helper")]
+pub(crate) fn light_lamp(script: &Script, instrument: &mut TestInstrument) {
+    script.bytes(
+        &[event(0x06, 1), frame(0x06, 0, &[0; 40]), event(0x06, 2), event(0xFF, 6)].concat(),
+    );
+    instrument.scan_stationary(ReadingCount::new(1).unwrap()).ok();
+}
+
+/// An operator whose answers are scripted; the default once the script runs out. Counts
+/// the calls.
+#[derive(Debug, Default)]
+pub(crate) struct ScriptedOperator {
+    pub(crate) armed_answers: VecDeque<Armed>,
+    pub(crate) measuring_answers: VecDeque<Measuring>,
+    pub(crate) armed_calls: usize,
+    pub(crate) triggered_calls: usize,
+    pub(crate) measuring_calls: usize,
+}
+
+impl ScriptedOperator {
+    /// Answers [`Armed::Wait`] `waits` times, then `then`.
+    pub(crate) fn armed_after(waits: usize, then: Armed) -> Self {
+        let mut armed_answers: VecDeque<Armed> = std::iter::repeat_n(Armed::Wait, waits).collect();
+        armed_answers.push_back(then);
+        Self { armed_answers, ..Self::default() }
+    }
+
+    /// Answers `measuring` once.
+    pub(crate) fn measuring(answer: Measuring) -> Self {
+        Self { measuring_answers: VecDeque::from([answer]), ..Self::default() }
+    }
+
+    /// Answers [`Measuring::Abort`] at the `call`-th `measuring` call (1-based), and
+    /// [`Measuring::Continue`] before it.
+    pub(crate) fn aborting_at(call: usize) -> Self {
+        let mut measuring_answers: VecDeque<Measuring> =
+            std::iter::repeat_n(Measuring::Continue, call.saturating_sub(1)).collect();
+        measuring_answers.push_back(Measuring::Abort);
+        Self { measuring_answers, ..Self::default() }
+    }
+}
+
+impl Operator for ScriptedOperator {
+    fn armed(&mut self) -> Armed {
+        self.armed_calls += 1;
+        self.armed_answers.pop_front().unwrap_or_default()
+    }
+
+    fn triggered(&mut self) {
+        self.triggered_calls += 1;
+    }
+
+    fn measuring(&mut self) -> Measuring {
+        self.measuring_calls += 1;
+        self.measuring_answers.pop_front().unwrap_or_default()
+    }
+}
+
+/// The scale of the unit: its `SF` reply in `frame-05.log`, 8198 and 3459 (0x2006 and
+/// 0x0D83) over 32768 mm per tick. The simulated instrument answers the same.
+#[allow(clippy::unwrap_used, reason = "test helper")]
+pub(crate) fn unit_scale() -> ScaleFactors {
+    ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
+}
+
+/// The Letter calibration sheet's grid: 14 x 6 patches of 10 mm, `XY_ORIGIN "-65 165"`,
+/// as chartread passes it.
+pub(crate) fn letter_grid() -> ChartGrid {
+    ChartGrid {
+        passes: 14,
+        steps: 6,
+        patch_count: 84,
+        origin: ChartPoint::new(-65.0, 165.0),
+        pass_increment: ChartPoint::new(10.0, 0.0),
+        pass_offset: ChartPoint::new(0.0, 0.0),
+        step_increment: ChartPoint::new(0.0, 10.0),
+    }
+}
+
+/// Raw `FS` replies at the nominal wavelengths (400.00 to 700.00 nm).
+pub(crate) fn nominal_wavelengths_raw() -> [u32; 16] {
+    std::array::from_fn(|i| 40_000 + 2_000 * u32::try_from(i).unwrap_or(0))
+}
+
+/// The identity matrix as raw cross-talk entries (1.0 is 10,000,000 raw).
+pub(crate) fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
+    std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 10_000_000 } else { 0 }))
+}
+
+/// Hand-made spectral constants: FS at the nominal wavelengths, LW 0.9 in every channel
+/// and the identity as cross-talk matrix, so that the plaque reference is 0.9 in every
+/// channel.
+#[allow(clippy::unwrap_used, reason = "test helper")]
+pub(crate) fn flat_spectral_constants() -> SpectralConstants {
+    SpectralConstants::new(
+        ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap(),
+        PlaqueReflectance::from_raw([90_000_000; 16]).unwrap(),
+        CrossTalk::from_raw(identity_cross_talk_raw()).unwrap(),
+    )
+    .unwrap()
 }

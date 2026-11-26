@@ -279,10 +279,7 @@ impl ChartMapping {
 #[allow(clippy::unwrap_used, clippy::float_cmp, reason = "tests")]
 mod tests {
     use super::*;
-
-    fn unit_scale() -> ScaleFactors {
-        ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
-    }
+    use crate::test_support::unit_scale;
 
     #[test]
     fn a_position_that_is_not_a_finite_number_is_refused() {

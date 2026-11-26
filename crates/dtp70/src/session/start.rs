@@ -406,8 +406,9 @@ mod tests {
     use crate::protocol::status::InstrumentStatus;
     use crate::session::page::start_page;
     use crate::session::panel::HOLD_MAX_WAIT;
-    use crate::session::testing::{ScriptedOperator, TestInstrument, light_lamp, start, statuses};
-    use crate::test_support::{Script, event, reply};
+    use crate::test_support::{
+        Script, ScriptedOperator, TestInstrument, event, light_lamp, reply, start, statuses,
+    };
 
     const FIRMWARE: &[u8] = b"X-Rite DTP70 Firmware Version: G718";
     const BOOT: &[u8] = b"X-Rite DTP70 Boot Version: B101\0";
@@ -509,8 +510,7 @@ mod tests {
         let before = script.now();
         assert_eq!(start_session(&mut instrument).unwrap_err(), AbortSource::ButtonStuck.into());
         let sent = script.sent().len();
-        assert!((30..=42).contains(&sent), "{sent} MN");
-        assert_eq!(sent, 41);
+        assert_eq!(sent, 41, "MN sent");
         // The clean timeout of the read for a further reply, then 20 s of polls.
         assert_eq!(script.now().saturating_sub(before), QUERY_TIMEOUT + HOLD_MAX_WAIT);
         assert_eq!(script.read_timeouts(), 1);
