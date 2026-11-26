@@ -5,7 +5,7 @@
 
 mod golden;
 
-use golden::{generated_positions, geometries, golden_window};
+use golden::{GEOMETRIES, generated_positions, golden_window};
 
 use super::cut::{
     CutPatch, RowSample, RowWindows, SAMPLE_RATIO_MAX, cut_row, find_runs, samples_differ,
@@ -20,7 +20,8 @@ use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::options::{Tolerance, Tolerances};
 use crate::protocol::command::FormError;
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
-use crate::units::{Band, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::test_support::unit_scale;
+use crate::units::{Band, HeadSpeed, Millimetres, XTicks, YTicks};
 
 /// A small deterministic generator (xorshift64*), so that the properties are checked over
 /// many rows without a dependency.
@@ -49,11 +50,6 @@ fn flat(value: f64) -> Spectrum {
     Spectrum::new([value; Band::COUNT])
 }
 
-/// The unit's scale factors (`SF` 0x2006, 0x0D83).
-fn scale() -> ScaleFactors {
-    ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
-}
-
 /// A generated row: columns of uniform patches, each `ratio` brighter than the one
 /// before (so that neighbours differ), read at a regular step from a random phase. Its
 /// geometry is one of the golden row geometries, whose windows are golden
@@ -66,7 +62,7 @@ struct GeneratedRow {
 }
 
 fn generated_row(rng: &mut Rng, geometry: usize, left_to_right: bool) -> GeneratedRow {
-    let windows = geometries()[geometry].windows;
+    let windows = GEOMETRIES[geometry].windows;
     let levels: Vec<f64> =
         (0..windows.columns).map(|column| 0.05 * 1.3_f64.powi(column as i32)).collect();
     // The row runs from the left bar's centre to the right bar's.
@@ -96,7 +92,7 @@ fn uniform_patches_are_read_back_exactly_from_their_windows() {
     // trimmed, and their mean is the patch's level, whatever the geometry, the phase and
     // the direction.
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-    let geometries = geometries().len();
+    let geometries = GEOMETRIES.len();
     for case in 0..2000 {
         let left_to_right = case % 2 == 0;
         let row = generated_row(&mut rng, (case / 2) % geometries, left_to_right);
@@ -128,7 +124,7 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
     // window's samples (the weights are positive inside the window), and used + trimmed is
     // the number of samples in the window; a column whose window is empty keeps its place.
     let mut rng = Rng(42);
-    let geometries = geometries().len();
+    let geometries = GEOMETRIES.len();
     for case in 0..2000 {
         let left_to_right = rng.below(2) == 0;
         let mut row = generated_row(&mut rng, case % geometries, left_to_right);
@@ -175,7 +171,7 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
 fn the_direction_does_not_matter_without_a_forward_offset() {
     // The same samples in the other order cut into the same patches.
     let mut rng = Rng(7);
-    let geometries = geometries().len();
+    let geometries = GEOMETRIES.len();
     for case in 0..500 {
         let mut row = generated_row(&mut rng, case % geometries, true);
         row.windows.forward_offset_mm = 0.0;
@@ -296,7 +292,7 @@ fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result
         tolerances,
         expected,
         100,
-        &scale(),
+        &unit_scale(),
         HeadSpeed::new(cap).unwrap(),
     )
 }
@@ -345,7 +341,7 @@ fn the_head_speed_rule() {
         &Tolerances::default(),
         3.0,
         0,
-        &scale(),
+        &unit_scale(),
         HeadSpeed::DEFAULT_ROW_MAX,
     );
     assert!(matches!(no_rate, Err(ChartError::NoPatchWindow { .. })));
@@ -357,10 +353,10 @@ fn the_head_speed_rule() {
 #[test]
 fn the_run_up_fits_or_is_shortened() {
     // The Letter page, nominal: the run-up fits.
-    let mapping = ChartMapping::nominal(XTicks::new(32), scale());
+    let mapping = ChartMapping::nominal(XTicks::new(32), unit_scale());
     let letter = RowLine { start_x_mm: -75.0, centre_y_mm: 165.0, length_mm: 150.0 };
     let fit = fit_row_runup(&mapping, letter).unwrap().unwrap();
-    let runup_mm = f64::from(RUNUP_TICKS) * scale().x_mm_per_tick();
+    let runup_mm = f64::from(RUNUP_TICKS) * unit_scale().x_mm_per_tick();
     assert_eq!((fit.runin_mm, fit.runout_mm, fit.shortened), (runup_mm, runup_mm, false));
     // 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let wide = RowLine { start_x_mm: -95.0, centre_y_mm: 165.0, length_mm: 190.0 };

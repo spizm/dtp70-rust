@@ -7,16 +7,17 @@
 //! and last samples of the others, and the drift scans' means.
 
 use super::constants::unit_loaded;
-use super::replay::queue_saved_full_calibration;
-use super::{AbortAt, queue_stream, start};
+use super::{queue_saved_full_calibration, queue_stream};
 use crate::calibration::PageCalibration;
-use crate::options::{Options, UvIndex};
+use crate::mechanism::SheetAtStart;
+use crate::options::{Backer, Options, UvIndex};
 use crate::protocol::command::ReadingCount;
 use crate::spectral::{
     DarkReference, LampIndicator, LampTimer, Sample, ScanAverage, ScanCalibration,
     SpectralConstants, Spectrum, UvDetection, UvReferences,
 };
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, load, records, saved_letter};
+use crate::test_support::{ScriptedOperator, start};
 use crate::units::{Band, HeadSpeed};
 
 fn check(name: &str, actual: &[f64]) {
@@ -135,13 +136,17 @@ fn the_letter_calibration_is_golden() {
     check("letter.F.counts", read.lamp_off_dark().counts.as_array());
     check_average("letter.BR", &ScanAverage::of_samples(&read.dark.1).unwrap());
     check_average("letter.W2", &ScanAverage::of_samples(&read.white).unwrap());
-    check_average("letter.W3", &ScanAverage::of_samples(&read.later_white).unwrap());
+    let later_white = ScanAverage::of_samples(&read.later_white).unwrap();
+    check_average("letter.W3", &later_white);
+    // The golden calibration takes the cal3 white as a full calibration's second white,
+    // which always puts the lamp model on the side sensor; an update does so only if
+    // 5 ms x W3.t < 40 s. W3 was read 38.6 s into the lamp epoch, so the two agree here.
+    assert!(5.0 * later_white.lamp_time.units() < 40_000.0);
     let state = read.calibration();
     check_state("letter", &state, &spectral);
-    check_dark_reference(
-        "letter",
-        DarkReference::measure(&state, &spectral, &read.dark.1).unwrap(),
-    );
+    let dark = DarkReference::measure(&state, &spectral, &read.dark.1).unwrap();
+    check_dark_reference("letter", dark);
+    assert_eq!(dark.check(), Ok(dark), "the dark reference passes");
     check_uv("letter", UvDetection::of_white(&state.oldest_white().counts, &uv_references()));
 }
 
@@ -219,16 +224,16 @@ fn the_drift_calibration_is_golden() {
 
 #[test]
 fn the_drift_calibration_through_the_driver_is_golden() {
-    // The same reads through the driver's own full calibration (the scripted replies of
-    // replay.rs), and the scans through the page's lamp clock.
+    // The same reads through the driver's own full calibration
+    // ([`queue_saved_full_calibration`]), and the scans through the page's lamp clock.
     let f = records(include_bytes!("../../../tests/fixtures/drift-cold-F.bin"));
     let br = records(include_bytes!("../../../tests/fixtures/drift-cold-BR.bin"));
     let w0 = records(include_bytes!("../../../tests/fixtures/drift-cold-W0.bin"));
     let w1 = records(include_bytes!("../../../tests/fixtures/drift-cold-W1.bin"));
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let constants = unit_loaded().usable().unwrap();
     let mut page = PageCalibration::start(&mut instrument, &constants, &Options::default());
-    let mut operator = AbortAt::default();
+    let mut operator = ScriptedOperator::default();
     queue_saved_full_calibration(&script, &f, &br, &w0, &w1);
     let calibration =
         page.calibrate_full(&mut instrument, &mut operator, HeadSpeed::DEFAULT_ROW_MAX).unwrap();
@@ -237,6 +242,9 @@ fn the_drift_calibration_through_the_driver_is_golden() {
     let info = page.info();
     check_dark_reference("drift", info.dark_reference.unwrap());
     check_uv("drift", info.uv_filter.unwrap().detection);
+    assert_eq!(info.warmup_readings, None);
+    assert_eq!(info.backer.unwrap().backer, Backer::Black);
+    assert!(info.health.clone().unwrap().verdict.is_ok());
 
     for (scan, bytes) in DRIFT_SCANS {
         let scan_records = records(bytes);
@@ -252,4 +260,8 @@ fn the_drift_calibration_through_the_driver_is_golden() {
         );
         check_samples(&format!("drift.scan{scan:02}.sample"), &stream.samples, reflectance);
     }
+    assert_eq!(page.unexpected_restarts(), 0);
+    // The header of every saved stream is the instrument's; a hot one would have parked
+    // the head.
+    assert_eq!(page.info().cooldown_waits, 0);
 }
