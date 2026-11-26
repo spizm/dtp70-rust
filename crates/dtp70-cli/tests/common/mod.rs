@@ -1,7 +1,11 @@
 //! Helpers shared by the integration tests. Not a test file itself.
 
 #![allow(dead_code, reason = "each test file uses some of the helpers")]
-#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test helpers: a failure stops the test where it happens"
+)]
 
 use std::path::PathBuf;
 

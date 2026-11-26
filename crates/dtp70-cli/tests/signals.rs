@@ -9,13 +9,6 @@
 //! killed if the test fails.
 
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    reason = "tests"
-)]
 
 mod common;
 
@@ -27,12 +20,14 @@ use common::process::Running;
 const SECOND_PROMPT: &str = "Please insert sheet 2 of 3";
 
 /// Sends a signal by name (`INT`, `QUIT`, ...) with the system's `kill`.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn signal(run: &Running, name: &str) {
     let status = Command::new("kill").arg(format!("-{name}")).arg(run.id().to_string()).status();
     assert!(status.unwrap().success(), "kill -{name}");
 }
 
 /// The process state `ps` shows: it starts with `T` for a stopped process.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn state(run: &Running) -> String {
     let output =
         Command::new("ps").args(["-o", "stat=", "-p", &run.id().to_string()]).output().unwrap();
@@ -41,6 +36,7 @@ fn state(run: &Running) -> String {
 
 /// Reads sheet 1 of a three-sheet chart, waits at the prompt for sheet 2 and
 /// sends `signals` there; checks what is left.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn interrupt_at_the_second_sheet(signals: &[&str]) {
     let dir = tempfile::tempdir().unwrap();
     let chart = common::flow::chart_text(&[5, 5, 2], 6, 70);
@@ -59,7 +55,10 @@ fn interrupt_at_the_second_sheet(signals: &[&str]) {
     assert!(dir.path().join("chart.ti3.partial").exists());
     assert!(!dir.path().join("chart.ti3").exists());
     // The session was closed: the close's log line, at -v.
-    assert!(stderr.contains("dtp70: close: LED idle"), "{signals:?}: {stderr}");
+    assert!(
+        stderr.lines().any(|line| line.starts_with("close: LED idle")),
+        "{signals:?}: {stderr}"
+    );
 }
 
 #[test]

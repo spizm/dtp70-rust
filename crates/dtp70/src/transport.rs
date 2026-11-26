@@ -44,18 +44,6 @@ pub enum TransportError {
 #[derive(Clone)]
 pub struct IoError(Arc<dyn std::error::Error + Send + Sync>);
 
-/// A transport's own description of a failure, as an error.
-#[derive(Debug)]
-struct Described(String);
-
-impl fmt::Display for Described {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Described {}
-
 impl IoError {
     /// The host's error `error`, kept.
     pub fn new(error: impl std::error::Error + Send + Sync + 'static) -> Self {
@@ -64,7 +52,8 @@ impl IoError {
 
     /// A failure the transport describes itself.
     pub fn described(description: impl Into<String>) -> Self {
-        Self(Arc::new(Described(description.into())))
+        let error: Box<dyn std::error::Error + Send + Sync> = description.into().into();
+        Self(Arc::from(error))
     }
 
     /// The error kept: the host's, or the description's.

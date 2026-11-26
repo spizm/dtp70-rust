@@ -2,7 +2,12 @@
 //! instrument as raw frames through its `Transport`. Each behaviour is the unit's, unless a
 //! test says otherwise.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 use std::time::Duration;
 

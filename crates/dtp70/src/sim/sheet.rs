@@ -407,17 +407,17 @@ impl SheetView<'_> {
     }
 
     /// The reflectance of a surface in a band. `beyond` is what is seen off the sheet.
-    pub(crate) fn reflectance(&self, surface: Surface, band: usize, beyond: f64) -> f64 {
+    pub(crate) fn reflectance(&self, surface: Surface, band: Band, beyond: f64) -> f64 {
         match surface {
             Surface::Beyond => beyond,
             Surface::Bar => BAR_REFLECTANCE,
-            Surface::Paper => self.sheet.paper.get(band).copied().unwrap_or(0.0),
+            Surface::Paper => self.sheet.paper.get(band.index()).copied().unwrap_or(0.0),
             Surface::Patch(index) => self
                 .sheet
                 .chart
                 .as_ref()
                 .and_then(|chart| chart.patches.get(index))
-                .and_then(|patch| patch.get(band))
+                .and_then(|patch| patch.get(band.index()))
                 .copied()
                 .unwrap_or(0.0),
         }
@@ -438,7 +438,6 @@ fn cell_index(pitches: f64) -> usize {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::float_cmp, reason = "tests")]
 mod tests {
     use super::*;
 

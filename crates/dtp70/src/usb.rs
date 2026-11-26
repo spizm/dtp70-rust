@@ -413,11 +413,11 @@ impl UsbTransport {
     /// the DTP70's descriptors (checked after opening, from nusb's cached copy; the
     /// interface is not claimed then); [`UsbError::Failed`] otherwise.
     pub fn open(selector: &DeviceSelector) -> Result<Self, UsbError> {
-        let mut found = find_all()?;
-        let infos: Vec<DeviceInfo> = found.iter().map(|(info, _)| info.clone()).collect();
+        let (mut infos, mut raws): (Vec<DeviceInfo>, Vec<nusb::DeviceInfo>) =
+            find_all()?.into_iter().unzip();
         let index = select(&infos, selector)?;
-        let (info, raw) = found.swap_remove(index);
-        debug!("dtp70: opening the DTP70 at {info}");
+        let (info, raw) = (infos.swap_remove(index), raws.swap_remove(index));
+        debug!("opening the DTP70 at {info}");
 
         let device = raw.open().wait().map_err(|e| open_failure(OpenStep::Open, &e))?;
         check_layout(&device)?;
@@ -426,11 +426,11 @@ impl UsbTransport {
         // so only a different one is set; where the system cannot set one, that is fine.
         let active = device.active_configuration().ok().map(|c| c.configuration_value());
         if active != Some(CONFIGURATION) {
-            debug!("dtp70: active configuration is {active:?}; selecting {CONFIGURATION}");
+            debug!("active configuration is {active:?}; selecting {CONFIGURATION}");
             match device.set_configuration(CONFIGURATION).wait() {
                 Ok(()) => {}
                 Err(e) if e.kind() == ErrorKind::Unsupported => {
-                    trace!("dtp70: the system cannot select a configuration: {e}");
+                    trace!("the system cannot select a configuration: {e}");
                 }
                 Err(e) => return Err(open_failure(OpenStep::SetConfiguration, &e)),
             }
@@ -460,11 +460,9 @@ impl UsbTransport {
         self.out.cancel_all();
         let reaped = self.reap_write();
         if reaped.is_none() {
-            warn!("dtp70: a cancelled USB write has not come back");
+            warn!("a cancelled USB write has not come back");
         }
-        let status = reaped.as_ref().map(|done| done.status);
-        reaped_write(status)?;
-        reaped.ok_or(TransportError::Timeout)
+        finished_meanwhile(reaped).ok_or(TransportError::Timeout)
     }
 
     /// Waits a bounded time for a cancelled write to come back.
@@ -517,15 +515,12 @@ fn finish_write(
     Ok(())
 }
 
-/// The result of a write taken back after its timeout and a cancel: done if it finished
-/// in the meantime; a timeout if it came back cancelled (or never came back); else the
-/// failure it completed with, kept.
-fn reaped_write(status: Option<Result<(), TransferError>>) -> Result<(), TransportError> {
-    match status {
-        Some(Ok(())) => Ok(()),
-        Some(Err(TransferError::Cancelled)) | None => Err(TransportError::Timeout),
-        Some(Err(other)) => Err(map_transfer_error(other)),
-    }
+/// A write taken back after its timeout and a cancel: the write, if it finished in the
+/// meantime (its status, a success or another failure, is then judged as any finished
+/// write's by [`finish_write`]); `None`, a timeout, if it came back cancelled or never came
+/// back.
+fn finished_meanwhile(reaped: Option<Completion>) -> Option<Completion> {
+    reaped.filter(|done| !matches!(done.status, Err(TransferError::Cancelled)))
 }
 
 /// Copies a received packet into `packet` and returns its length.
@@ -694,6 +689,12 @@ mod tests {
     fn a_write_taken_back_after_its_timeout() {
         // Finished meanwhile: done. Cancelled, or not back: the timeout. Completed with
         // another failure: that failure, not a timeout.
+        let reaped_write = |status: Option<Result<(), TransferError>>| {
+            let reaped =
+                status.map(|status| Completion { buffer: Buffer::new(0), actual_len: 10, status });
+            let done = finished_meanwhile(reaped).ok_or(TransportError::Timeout)?;
+            finish_write(done.status, done.actual_len, 10)
+        };
         assert_eq!(reaped_write(Some(Ok(()))), Ok(()));
         assert_eq!(reaped_write(Some(Err(TransferError::Cancelled))), Err(TransportError::Timeout));
         assert_eq!(reaped_write(None), Err(TransportError::Timeout));

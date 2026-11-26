@@ -10,7 +10,7 @@ use crate::mechanism::{MOVE_UNCERTAINTY_TICKS, X_MAX, X_MIN, x_outside_travel_af
 use crate::options::Tolerances;
 use crate::protocol::command::FormError;
 use crate::spectral::Sample;
-use crate::units::{HeadSpeed, Millimetres, OutOfRange, ScaleFactors, XTicks, YTicks};
+use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
 
 /// Extra reading steps across the patch window, beyond `ExpectedReads + 1`. The patch
 /// cutting window is the speed rule's window less one reading step, so without the margin
@@ -56,30 +56,26 @@ pub(crate) fn row_head_speed(
     let window = patch_window(patch_width, tolerances);
     if window.get() <= 0.0 || sample_rate == 0 {
         debug!(
-            "dtp70: patch {:.1} mm leaves no window ({:.2} mm) at SR {sample_rate}",
+            "patch {:.1} mm leaves no window ({:.2} mm) at SR {sample_rate}",
             patch_width.get(),
             window.get()
         );
         return Err(ChartError::NoPatchWindow { patch_width, window });
     }
-    let mut speed = window.get() / (expected_reads + 1.0 + READ_MARGIN_STEPS)
-        * f64::from(sample_rate)
+    let speed = window.get() / (expected_reads + 1.0 + READ_MARGIN_STEPS) * f64::from(sample_rate)
         / scale.x_mm_per_tick();
     debug!(
-        "dtp70: head speed for {:.1} mm patches, {expected_reads} readings: {speed:.1} ticks/s \
+        "head speed for {:.1} mm patches, {expected_reads} readings: {speed:.1} ticks/s \
          (cap {max_head_speed})",
         patch_width.get()
     );
     let cap = f64::from(max_head_speed.ticks_per_second());
-    if speed > cap {
-        speed = cap;
-    }
     let floor = f64::from(HeadSpeed::MIN.ticks_per_second());
     if speed < floor {
-        debug!("dtp70: head speed {speed:.1} raised to {floor} ticks/s");
-        speed = floor;
+        debug!("head speed {speed:.1} raised to {floor} ticks/s");
     }
-    Ok(speed)
+    // The floor is never above the cap: a HeadSpeed is at least HeadSpeed::MIN.
+    Ok(speed.clamp(floor, cap))
 }
 
 /// A rule speed truncated toward zero to whole ticks/s, as it is sent (saturating; NaN
@@ -98,11 +94,8 @@ pub(crate) const fn truncated_speed(speed: f64) -> i64 {
 /// `HS`, and nothing is sent. The rule keeps its speeds within the range, so this is
 /// never expected.
 pub(crate) fn settable_head_speed(ticks_per_second: i64) -> Result<HeadSpeed, FormError> {
-    let speed = u16::try_from(ticks_per_second).map_err(|_| OutOfRange {
-        quantity: "head speed",
-        value: ticks_per_second,
-        range: "50..=1000 ticks/s",
-    });
+    let speed =
+        u16::try_from(ticks_per_second).map_err(|_| HeadSpeed::out_of_range(ticks_per_second));
     speed.and_then(HeadSpeed::new).map_err(FormError::OutOfRange)
 }
 
@@ -167,8 +160,8 @@ pub(crate) fn fit_row_runup(
         let start = mapping
             .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm))?;
         let (row_dx, _) = mapping.chart_offset_to_instrument(
-            Millimetres(row.length_mm + runin_mm + runout_mm),
-            Millimetres(0.0),
+            Millimetres::new(row.length_mm + runin_mm + runout_mm),
+            Millimetres::new(0.0),
         )?;
         let start_x = start.x.get();
         let end_x = start_x.saturating_add(row_dx.get());
@@ -237,20 +230,17 @@ pub(crate) fn check_row_samples(
     for (index, sample) in samples.iter().enumerate() {
         let reading = &sample.reading;
         if reading.side_sensor < LAMP_ON_MIN_SIDE_SENSOR {
-            debug!("dtp70: lamp off in row sample {} (side {})", index + 1, reading.side_sensor);
+            debug!("lamp off in row sample {} (side {})", index + 1, reading.side_sensor);
             return Err(CalibrationError::LampReset.into());
         }
         let (x, y) = (f64::from(reading.head_x.get()), f64::from(reading.head_y.get()));
         if x < lo_x || x > hi_x || y < lo_y || y > hi_y {
-            debug!(
-                "dtp70: row sample {} at {x} {y}, outside {lo_x}..{hi_x} {lo_y}..{hi_y}",
-                index + 1
-            );
+            debug!("row sample {} at {x} {y}, outside {lo_x}..{hi_x} {lo_y}..{hi_y}", index + 1);
             return Err(AlignmentError::PositionMismatch.into());
         }
     }
     if unexpected_restarts > 0 {
-        debug!("dtp70: lamp timer restarted unexpectedly");
+        debug!("lamp timer restarted unexpectedly");
         return Err(CalibrationError::LampReset.into());
     }
     Ok(())
@@ -290,8 +280,7 @@ pub(crate) fn find_row_gaps(samples: &[Sample], head_speed: u16, sample_rate: u1
     let gap_limit_ticks = (GAP_STEP_FACTOR * step_ticks).max(step_ticks + GAP_MIN_EXTRA_TICKS);
     let mut gaps = Vec::new();
     let mut largest_step_ticks = 0;
-    for (index, pair) in samples.windows(2).enumerate() {
-        let [before, after] = pair else { continue };
+    for (index, [before, after]) in samples.array_windows().enumerate() {
         let step = before.reading.head_x.get().abs_diff(after.reading.head_x.get());
         largest_step_ticks = largest_step_ticks.max(step);
         if step_ticks > 0.0 && f64::from(step) > gap_limit_ticks {

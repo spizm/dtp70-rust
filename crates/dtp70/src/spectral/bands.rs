@@ -117,15 +117,6 @@ impl From<[f64; Band::COUNT]> for Spectrum {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::manual_midpoint,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
 

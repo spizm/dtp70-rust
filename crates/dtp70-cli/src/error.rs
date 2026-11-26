@@ -23,40 +23,41 @@ use crate::output::partial::PartialError;
 /// How the program ends. The numbers are part of the interface and are listed
 /// in `dtp70 --help` and `docs/reference.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum ExitStatus {
     /// The work was done: the result is written, or the instrument was
     /// listed, described or ejected, or the head moved.
-    Success,
+    Success = 0,
     /// The program found a fault in itself ([`CliError::Internal`]).
-    Failure,
+    Failure = 1,
     /// The command line is wrong, or names a value the driver refuses.
-    Usage,
+    Usage = 2,
     /// The chart, the partial file or the output path cannot be used;
     /// nothing was read. Found before the instrument is opened, except a
     /// sheet too wide for the head's travel.
-    Input,
+    Input = 3,
     /// No instrument could be opened (none attached, no permission, another
     /// program has it), or it did not answer as a DTP70 or could not be
     /// initialised.
-    NoInstrument,
+    NoInstrument = 4,
     /// An instrument or measurement error ended the read and the user gave
     /// up after it, or the session of `info` or `eject` could not be closed,
     /// or `head` could not move the head.
-    InstrumentError,
+    InstrumentError = 5,
     /// The communication with the instrument failed: the session is dead and
     /// the instrument must be switched off and on again.
-    SessionDead,
+    SessionDead = 6,
     /// The user gave up: at a prompt, with Esc or `q`, or by pressing or
     /// holding the instrument's button; or the program was interrupted
     /// (Ctrl-C, Ctrl-\\, a termination signal) and released the instrument
     /// first.
-    UserAbort,
+    UserAbort = 7,
     /// The read ended without giving up but the chart is not complete: a
     /// sheet was skipped, or `--sheet` left sheets out.
-    Incomplete,
+    Incomplete = 8,
     /// Sheets were read but the result or the partial file could not be
     /// written.
-    OutputNotWritten,
+    OutputNotWritten = 9,
 }
 
 impl ExitStatus {
@@ -77,18 +78,7 @@ impl ExitStatus {
     /// The process exit code.
     #[must_use]
     pub const fn code(self) -> u8 {
-        match self {
-            Self::Success => 0,
-            Self::Failure => 1,
-            Self::Usage => 2,
-            Self::Input => 3,
-            Self::NoInstrument => 4,
-            Self::InstrumentError => 5,
-            Self::SessionDead => 6,
-            Self::UserAbort => 7,
-            Self::Incomplete => 8,
-            Self::OutputNotWritten => 9,
-        }
+        self as u8
     }
 
     /// What the status means, for the documentation.

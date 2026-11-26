@@ -10,10 +10,12 @@
 //! `SPEC_700`. The rows are the patches that were read, in the chart's
 //! order, with Argyll's 6 significant digit number format.
 
-use super::{Measurement, OutputError, Provenance, spectral_field_names};
+use dtp70::Band;
+
+use super::{Measurement, OutputError, Provenance, result_fields};
 use crate::cgats::{Cell, Document, Keyword, Table};
 use crate::chart::Chart;
-use crate::colorimetry::{BAND_COUNT, FIRST_BAND_NM, LAST_BAND_NM, SpectrumExt};
+use crate::colorimetry::{FIRST_BAND_NM, LAST_BAND_NM, SpectrumExt};
 
 /// The identifier line of a `.ti3`.
 pub const IDENTIFIER: &str = "CTI3";
@@ -46,18 +48,11 @@ pub fn to_document(
     keywords.push(Keyword::new("COLOR_REP", format!("{}_XYZ", chart.color_rep())));
     keywords.push(Keyword::new("TARGET_INSTRUMENT", provenance.instrument.as_str()));
     keywords.push(Keyword::new("DEVCALSTD", measurement.standard().as_str()));
-    keywords.push(Keyword::new("SPECTRAL_BANDS", BAND_COUNT.to_string()));
+    keywords.push(Keyword::new("SPECTRAL_BANDS", Band::COUNT.to_string()));
     keywords.push(Keyword::new("SPECTRAL_START_NM", format!("{FIRST_BAND_NM:.6}")));
     keywords.push(Keyword::new("SPECTRAL_END_NM", format!("{LAST_BAND_NM:.6}")));
 
-    let fields: Vec<String> = ["SAMPLE_ID", "SAMPLE_LOC"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(chart.device_fields().iter().cloned())
-        .chain(["XYZ_X", "XYZ_Y", "XYZ_Z"].into_iter().map(str::to_owned))
-        .chain(spectral_field_names())
-        .collect();
-    let mut table = Table::new(keywords, fields)?;
+    let mut table = Table::new(keywords, result_fields(chart))?;
     for (patch, reading) in measurement.written_patches(chart) {
         let row = [Cell::Text(patch.id.clone()), Cell::Quoted(patch.location.clone())]
             .into_iter()

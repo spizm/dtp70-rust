@@ -1,16 +1,10 @@
 //! Tests of the calibration layer: the command sequences against the scripted transport
 //! and virtual clock, and the streams saved from the unit against the golden numerics.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
+#![expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::too_many_lines,
-    reason = "tests"
+    reason = "test data and expectations built with casts of small, known values"
 )]
 
 mod constants;

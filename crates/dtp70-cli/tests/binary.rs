@@ -5,20 +5,12 @@
 //! with the simulated instrument (the `simulate` feature, which the test
 //! build turns on).
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::assert_is_empty,
-    reason = "tests"
-)]
-
 mod common;
 
 use common::process::dtp70;
 
 /// A working directory for a run that writes no file: an empty one of its own.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn here() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
@@ -152,7 +144,7 @@ fn errors_are_printed_with_the_program_name_and_their_status() {
     let missing = dtp70(&["--simulate", "read", "missing.ti2", "out.ti3"], "\n", dir.path());
     assert_eq!(missing.code, 3);
     assert!(missing.stderr.starts_with("dtp70: missing.ti2: "), "{}", missing.stderr);
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout, "");
     let no_instrument = dtp70(&["--simulate", "info", "--serial", "NOPE"], "", dir.path());
     assert_eq!(no_instrument.code, 4);
     assert!(no_instrument.stderr.starts_with("dtp70: "), "{}", no_instrument.stderr);

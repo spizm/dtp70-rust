@@ -1,15 +1,6 @@
 //! `dtp70 read` end to end against the simulated instrument and a scripted
 //! console: the prompts, the keys, the results.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::assert_is_empty,
-    reason = "tests"
-)]
-
 mod common;
 
 use common::flow::{
@@ -40,6 +31,7 @@ const XYZ_LIMIT: f64 = 0.6;
 /// `truth(sheet, cell)` is the reflectance printed in the `cell`th patch of
 /// the sheet (cell order: pass major). The file is read back as a resume
 /// reads it, so its 6 significant digits are all there is to compare.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn assert_matches_truth(
     chart: &Chart,
     text: &str,
@@ -79,6 +71,11 @@ fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
 /// It takes the patches' order from the crate's own `sheet_patch_indexes`, as the simulated
 /// pages do, so it checks the flows, not the reading order: `tests/reading_order.rs` checks
 /// that against a truth derived from the locations alone.
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a test helper: a failure stops the test where it happens"
+)]
 fn printed_truth(chart: &Chart) -> impl Fn(usize, usize) -> [f64; 16] + '_ {
     move |sheet, cell| {
         let patch = chart.sheet_patch_indexes(sheet)[cell];
@@ -346,6 +343,7 @@ fn a_resume_with_every_sheet_in_hand_opens_nothing() {
 
 /// The sheets of the Letter chart that sheet 1 of a three-sheet chart should show: page 2's
 /// content fed as sheet 1.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn wrong_sheet_session(keys: ScriptedConsole, feed: &[usize]) -> (Work, Chart, common::flow::Run) {
     let work = Work::new();
     let text = chart_text(&[5, 5, 2], 6, 70);
@@ -682,7 +680,7 @@ fn a_bad_chart_is_refused_before_the_instrument_is_touched() {
             run_command(&["read", &chart_path, &output], SimConnect::new(), ScriptedConsole::new());
         assert_eq!(run.error().status(), ExitStatus::Input, "{}", run.error());
         assert_eq!(run.connect.starts(), 0);
-        assert!(run.commands().is_empty());
+        assert_eq!(run.commands(), Vec::<String>::new());
         assert!(!work.exists("out.ti3") && !work.has_temporary());
         run.error().to_string()
     };
@@ -877,7 +875,7 @@ fn an_interrupt_outside_the_dialogue_ends_the_read_with_status_7() {
     );
     assert!(matches!(run.error(), CliError::Interrupted { instrument_opened: false }));
     assert_eq!(run.error().status(), ExitStatus::UserAbort);
-    assert!(run.commands().is_empty());
+    assert_eq!(run.commands(), Vec::<String>::new());
     // While the session starts: it is closed again and no sheet is asked for.
     let run = run_command(
         &["read", &chart_path, &output],

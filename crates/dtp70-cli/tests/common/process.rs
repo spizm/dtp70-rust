@@ -1,8 +1,12 @@
 //! The built `dtp70` binary run as a process: its output collected while it
 //! runs, every wait bounded, and the process killed if a test gives up on it.
 
-#![allow(dead_code, reason = "each test file uses some of the helpers")]
-#![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failure stops the test where it happens"
+)]
 
 use std::io::{Read, Write};
 use std::path::Path;

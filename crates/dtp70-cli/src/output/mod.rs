@@ -28,14 +28,13 @@ mod timestamp;
 use std::fmt;
 use std::str::FromStr;
 
+use dtp70::Band;
 use thiserror::Error;
 
 pub use self::timestamp::{InvalidTimestamp, Timestamp};
 use crate::cgats::NotFinite;
 use crate::chart::{Chart, Patch, TARGET_INSTRUMENT};
-use crate::colorimetry::{
-    BAND_COUNT, BAND_SPACING_NM, CalibrationStandard, FIRST_BAND_NM, Spectrum, SpectrumExt, Xyz,
-};
+use crate::colorimetry::{CalibrationStandard, Spectrum, SpectrumExt, Xyz};
 
 /// The default `ORIGINATOR` of a result written by this program.
 pub const ORIGINATOR: &str = "dtp70";
@@ -351,16 +350,23 @@ impl FromStr for OutputFormat {
     }
 }
 
-/// The name of the spectral field of a band, `SPEC_400` and so on: the
-/// wavelength to the nearest nm, at least three digits.
-pub(crate) fn spectral_field_name(band: usize) -> String {
-    let wavelength_nm = (FIRST_BAND_NM + band as f64 * BAND_SPACING_NM).round();
-    format!("SPEC_{wavelength_nm:03}")
+/// The spectral field names, `SPEC_400` to `SPEC_700`: the wavelength of
+/// each band in nm, at least three digits, band 0 first.
+pub(crate) fn spectral_field_names() -> [String; Band::COUNT] {
+    Band::ALL.map(|band| format!("SPEC_{:03}", band.wavelength_nm()))
 }
 
-/// All spectral field names, band 0 first.
-pub(crate) fn spectral_field_names() -> [String; BAND_COUNT] {
-    std::array::from_fn(spectral_field_name)
+/// The fields of a result in order, which are the `.ti3`'s fields and the
+/// CSV's columns: `SAMPLE_ID`, `SAMPLE_LOC`, the chart's device fields,
+/// `XYZ_X`, `XYZ_Y`, `XYZ_Z` and the spectral fields.
+pub(crate) fn result_fields(chart: &Chart) -> Vec<String> {
+    ["SAMPLE_ID", "SAMPLE_LOC"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(chart.device_fields().iter().cloned())
+        .chain(["XYZ_X", "XYZ_Y", "XYZ_Z"].into_iter().map(str::to_owned))
+        .chain(spectral_field_names())
+        .collect()
 }
 
 #[cfg(test)]

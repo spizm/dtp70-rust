@@ -1,0 +1,7 @@
+# Tests may unwrap, expect, panic and index: a failing test should stop at the
+# line that failed. Code outside `#[test]` functions and `#[cfg(test)]` modules
+# (integration-test helpers) still says so with `#[expect]`.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

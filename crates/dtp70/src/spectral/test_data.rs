@@ -17,7 +17,6 @@ pub(crate) const READING_RECORD: MeasurementRecord = hex_record(
 
 /// Twenty hex words, separated by spaces, as a record. Panics on a malformed literal
 /// (a test fixture only).
-#[allow(clippy::panic, clippy::indexing_slicing, reason = "fixtures are written by hand")]
 const fn hex_record(text: &str) -> MeasurementRecord {
     let bytes = text.as_bytes();
     let mut record = [0_u8; 40];

@@ -95,7 +95,7 @@ fn send_led<T: Transport, C: Clock>(
         Err(_) if instrument.is_session_dead() || is_user_abort_status(&result) => result,
         Err(error) => {
             debug!(
-                "dtp70: IS {state:?} failed ({error}): the LED is not used for the rest of the session"
+                "IS {state:?} failed ({error}): the LED is not used for the rest of the session"
             );
             instrument.mark_led_unsupported();
             Ok(())
@@ -118,7 +118,7 @@ pub(crate) fn set_led<T: Transport, C: Clock>(
     state: LedState,
 ) -> Result<(), Error> {
     if let Err(error) = send_led(instrument, options, state, LedSend::IfChanged) {
-        debug!("dtp70: IS {state:?} not acknowledged ({error})");
+        debug!("IS {state:?} not acknowledged ({error})");
     }
     death_error(instrument).map_or(Ok(()), Err)
 }
@@ -134,7 +134,7 @@ pub(crate) fn set_page_error_led<T: Transport, C: Clock>(
     if instrument.is_session_dead() || error.is_user_abort() {
         return;
     }
-    info!("dtp70: error in the page: LED red (IS 02) before the clean-up");
+    info!("error in the page: LED red (IS 02) before the clean-up");
     // A dead session is reported by the clean-up's own check.
     let _ = set_led(instrument, options, LedState::Error);
 }
@@ -211,11 +211,11 @@ pub(crate) fn wait_button_release<T: Transport, C: Clock>(
     let was_held = instrument.events().button_held();
     if was_held {
         instrument.events_mut().clear_button_hold();
-        debug!("dtp70: button held: the instrument has ejected the sheet itself");
+        debug!("button held: the instrument has ejected the sheet itself");
         instrument.record_hold_aftermath();
     }
     info!(
-        "dtp70: button held or status 0x14: polling every {} ms while 0x14 (at most {} s)",
+        "button held or status 0x14: polling every {} ms while 0x14 (at most {} s)",
         HOLD_POLL_INTERVAL.as_millis(),
         HOLD_MAX_WAIT.as_secs()
     );
@@ -225,17 +225,17 @@ pub(crate) fn wait_button_release<T: Transport, C: Clock>(
     instrument.events_mut().clear_user_abort_status();
     if let Err(stuck @ Error::Aborted(AbortSource::ButtonStuck)) = polled.result {
         debug!(
-            "dtp70: still status 0x14 after {} polls ({} s): cleaning up anyway",
+            "still status 0x14 after {} polls ({} s): cleaning up anyway",
             polled.polls,
             HOLD_MAX_WAIT.as_secs()
         );
         return Err(stuck);
     }
     if let Some(death) = death_error(instrument) {
-        debug!("dtp70: the session died while waiting for the button release");
+        debug!("the session died while waiting for the button release");
         return Err(death);
     }
-    debug!("dtp70: button released after {} polls", polled.polls);
+    debug!("button released after {} polls", polled.polls);
     if was_held { Err(AbortSource::ButtonHold.into()) } else { Ok(()) }
 }
 
@@ -277,12 +277,12 @@ pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
     let use_button = match mode {
         TriggerMode::Program => return Ok(()),
         TriggerMode::Operator => {
-            info!("dtp70: waiting for the operator");
+            info!("waiting for the operator");
             false
         }
         TriggerMode::OperatorOrButton => {
             info!(
-                "dtp70: waiting for the button or the operator: XY every {} ms",
+                "waiting for the button or the operator: XY every {} ms",
                 TRIGGER_POLL_INTERVAL.as_millis()
             );
             true
@@ -305,19 +305,19 @@ pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
                 return Err(error);
             }
             if instrument.events().button_held() {
-                debug!("dtp70: button held while waiting: cancelled");
+                debug!("button held while waiting: cancelled");
                 let released = wait_button_release(instrument, options);
                 forget_button(instrument);
                 return Err(released.err().unwrap_or_else(|| AbortSource::ButtonHold.into()));
             }
             if instrument.events().button_pressed() {
-                debug!("dtp70: button pressed: starting");
+                debug!("button pressed: starting");
                 break;
             }
         }
         match operator.armed() {
             Armed::Abort => {
-                debug!("dtp70: the operator aborted the wait");
+                debug!("the operator aborted the wait");
                 return Err(AbortSource::Operator.into());
             }
             Armed::Trigger => break,
@@ -331,7 +331,6 @@ pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
     use crate::mechanism::{Lamp, Sheet, SheetAtStart};

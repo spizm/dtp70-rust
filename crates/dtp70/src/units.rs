@@ -20,7 +20,7 @@ pub struct OutOfRange {
     /// The value given.
     pub value: i64,
     /// The values allowed, in words, for example "50..=1000 ticks/s".
-    pub range: &'static str,
+    pub range: String,
 }
 
 mod sealed {
@@ -114,6 +114,18 @@ impl<A: Axis> Ticks<A> {
         Self::new(self.count.saturating_add(other.count))
     }
 
+    /// The difference, clamped to the `i32` range.
+    #[must_use]
+    pub const fn saturating_sub(self, other: Self) -> Self {
+        Self::new(self.count.saturating_sub(other.count))
+    }
+
+    /// The distance between two counts, as an unsigned count (no overflow).
+    #[must_use]
+    pub const fn abs_diff(self, other: Self) -> u32 {
+        self.count.abs_diff(other.count)
+    }
+
     /// The magnitude, as an unsigned count (no overflow for `i32::MIN`).
     #[must_use]
     pub const fn unsigned_abs(self) -> u32 {
@@ -139,9 +151,10 @@ impl<A: Axis> Ticks<A> {
     }
 }
 
+/// The same text as [`Display`](fmt::Display): the axis marker has nothing to show.
 impl<A: Axis> fmt::Debug for Ticks<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {} ticks", self.count, A::NAME)
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -160,9 +173,15 @@ impl<A: Axis> From<i16> for Ticks<A> {
 /// A length in millimetres. Positions on the sheet and sizes of the chart are in mm;
 /// moves are in ticks, converted through [`ScaleFactors`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
-pub struct Millimetres(pub f64);
+pub struct Millimetres(f64);
 
 impl Millimetres {
+    /// A length of `mm` millimetres.
+    #[must_use]
+    pub const fn new(mm: f64) -> Self {
+        Self(mm)
+    }
+
     /// The length as a number of millimetres.
     #[must_use]
     pub const fn get(self) -> f64 {
@@ -280,7 +299,7 @@ impl ScaleFactors {
     /// A tick count on axis `A` in millimetres.
     #[must_use]
     pub fn to_mm<A: Axis>(&self, ticks: Ticks<A>) -> Millimetres {
-        Millimetres(f64::from(ticks.get()) * A::mm_per_tick(self))
+        Millimetres::new(f64::from(ticks.get()) * A::mm_per_tick(self))
     }
 }
 
@@ -321,11 +340,17 @@ impl HeadSpeed {
         if (Self::MIN.0..=Self::MAX.0).contains(&ticks_per_second) {
             Ok(Self(ticks_per_second))
         } else {
-            Err(OutOfRange {
-                quantity: "head speed",
-                value: i64::from(ticks_per_second),
-                range: "50..=1000 ticks/s",
-            })
+            Err(Self::out_of_range(i64::from(ticks_per_second)))
+        }
+    }
+
+    /// The error for a head speed of `ticks_per_second` outside [`Self::MIN`] to
+    /// [`Self::MAX`].
+    pub(crate) fn out_of_range(ticks_per_second: i64) -> OutOfRange {
+        OutOfRange {
+            quantity: "head speed",
+            value: ticks_per_second,
+            range: format!("{}..={} ticks/s", Self::MIN.0, Self::MAX.0),
         }
     }
 
@@ -344,9 +369,15 @@ impl fmt::Display for HeadSpeed {
 
 /// A temperature in degrees Celsius.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
-pub struct Celsius(pub f64);
+pub struct Celsius(f64);
 
 impl Celsius {
+    /// A temperature of `degrees` Celsius.
+    #[must_use]
+    pub const fn new(degrees: f64) -> Self {
+        Self(degrees)
+    }
+
     /// Degrees per count of the lamp temperature (`MT` reply, stream header word 17).
     pub const LAMP_DEGREES_PER_COUNT: f64 = 0.0625;
 
@@ -426,10 +457,18 @@ impl Band {
         offset
             .filter(|offset| offset % Self::STEP_NM == 0)
             .and_then(|offset| Self::from_index(usize::from(offset / Self::STEP_NM)))
-            .ok_or(OutOfRange {
-                quantity: "band wavelength",
-                value: i64::from(wavelength_nm),
-                range: "400..=700 nm in steps of 20",
+            .ok_or_else(|| {
+                let [first, .., last] = Self::ALL;
+                OutOfRange {
+                    quantity: "band wavelength",
+                    value: i64::from(wavelength_nm),
+                    range: format!(
+                        "{}..={} nm in steps of {}",
+                        first.wavelength_nm(),
+                        last.wavelength_nm(),
+                        Self::STEP_NM
+                    ),
+                }
             })
     }
 
@@ -453,7 +492,6 @@ impl fmt::Display for Band {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::float_cmp, reason = "tests")]
 mod tests {
     use super::*;
 

@@ -6,7 +6,7 @@
 //! 300 to 830 nm, rounded to two decimals and normalised to 100 at 560 nm:
 //! the table `ArgyllCMS` uses, so that XYZ values agree with Argyll's.
 
-#![allow(clippy::unreadable_literal, reason = "published CIE tables, reproduced as published")]
+#![expect(clippy::unreadable_literal, reason = "published CIE tables, reproduced as published")]
 
 /// The x-bar function, 360 to 830 nm in 1 nm steps.
 pub(super) const OBSERVER_X: [f64; 471] = [

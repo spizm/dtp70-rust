@@ -87,7 +87,7 @@ impl PageCalibration {
         self.collect_lamp_off_events(instrument);
         verify_required(&self.required, uv_index, backer).inspect_err(|error| {
             debug!(
-                "dtp70: {error}: detected UV {uv_index:?} and {backer:?} backer, required {:?}",
+                "{error}: detected UV {uv_index:?} and {backer:?} backer, required {:?}",
                 self.required
             );
         })?;
@@ -99,12 +99,12 @@ impl PageCalibration {
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
     ) -> Result<(ScanCalibration, UvIndex, Backer), Error> {
-        info!("dtp70: calibrating (full): MR; SR 100; CS 1 (t1)");
+        info!("calibrating (full): MR; SR 100; CS 1 (t1)");
         instrument.reset()?;
         instrument.set_sample_rate(SampleRate::PerSecond100)?;
         let timer_start = self.single_reading(instrument, operator)?.lamp_timer;
 
-        info!("dtp70: dark reference: ML 02; lamp-off and lamp-on CS 25");
+        info!("dark reference: ML 02; lamp-off and lamp-on CS 25");
         move_to_calibration_location(instrument, Location::DarkReference)?;
         instrument.set_lamp_mode(LampMode::Off)?;
         let lamp_off_dark = self.averaged_reading(instrument, operator)?.average;
@@ -113,13 +113,13 @@ impl PageCalibration {
 
         check_abort(instrument, operator)?;
 
-        info!("dtp70: white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25");
+        info!("white: ML 01; CS 1 (t2); warm-up CS n; CS 25; 1 s; CS 25");
         move_to_calibration_location(instrument, Location::Plaque)?;
         let timer_plaque = self.single_reading(instrument, operator)?.lamp_timer;
         let warmup = warmup_reading_count(timer_start, timer_plaque);
         self.info.warmup_readings = warmup;
         debug!(
-            "dtp70: lamp timer t1 {timer_start} t2 {timer_plaque} -> warm-up CS {}",
+            "lamp timer t1 {timer_start} t2 {timer_plaque} -> warm-up CS {}",
             warmup.map_or(0, ReadingCount::get)
         );
         if let Some(count) = warmup {
@@ -129,7 +129,7 @@ impl PageCalibration {
         instrument.sleep(WHITE_PAIR_GAP);
         let second_white = self.averaged_reading(instrument, operator)?.average;
 
-        info!("dtp70: health check: SS?, GG 00?");
+        info!("health check: SS?, GG 00?");
         self.check_health(instrument, &second_white.counts)?;
 
         let state = ScanCalibration::from_full_calibration(
@@ -140,10 +140,10 @@ impl PageCalibration {
         );
         log_lamp_model(&state);
 
-        info!("dtp70: UV filter check: UR 00?, UR 01?");
+        info!("UV filter check: UR 00?, UR 01?");
         let uv_index = self.detect_uv_filter(instrument, &state.oldest_white().counts)?;
 
-        info!("dtp70: backer check: ML 01 CS 1; ML 03 CS 1");
+        info!("backer check: ML 01 CS 1; ML 03 CS 1");
         let backer = self.detect_backer(instrument, operator)?;
 
         self.check_dark_reference(&state, &lamp_on_dark.samples)?;
@@ -188,13 +188,13 @@ impl PageCalibration {
         let white_560_counts = white_raw[Band::WHITE_BASELINE];
         let verdict = check_health(white_raw, factory_white_560, lamp_usage);
         debug!(
-            "dtp70: health check: 560 nm {white_560_counts:.0} counts, SS {factory_white_560}, \
+            "health check: 560 nm {white_560_counts:.0} counts, SS {factory_white_560}, \
              GG {lamp_usage} -> {verdict:?}"
         );
         if let Some(warning) = health_warning(white_raw, factory_white_560, lamp_usage) {
             self.info.warnings = self.info.warnings.saturating_add(1);
             self.info.last_warning = Some(warning);
-            info!("dtp70: calibration warning: {warning}");
+            info!("calibration warning: {warning}");
         }
         self.info.health = Some(HealthCheck {
             factory_white_560,
@@ -221,7 +221,7 @@ impl PageCalibration {
             UvIndex::One => "UR 01 (UV excluded)",
         };
         info!(
-            "dtp70: UV filter detection: white R400/R700 {:.4}, nearer {nearer} (UR 00 {:.4}, \
+            "UV filter detection: white R400/R700 {:.4}, nearer {nearer} (UR 00 {:.4}, \
              UR 01 {:.4})",
             detection.ratio, references.zero, references.one
         );
@@ -242,7 +242,7 @@ impl PageCalibration {
         let backer_540_counts = self.single_reading(instrument, operator)?.counts[Band::ALIGNMENT];
         let backer = detect_backer(plaque_540_counts, backer_540_counts);
         info!(
-            "dtp70: backer detection: 540 nm {plaque_540_counts} at the plaque, \
+            "backer detection: 540 nm {plaque_540_counts} at the plaque, \
              {backer_540_counts} at ML 03 -> {backer:?}"
         );
         self.info.backer = Some(BackerCheck { plaque_540_counts, backer_540_counts, backer });
@@ -260,7 +260,7 @@ impl PageCalibration {
         let level = DarkReference::measure(state, &self.spectral, kept)?;
         self.info.dark_reference = Some(level);
         debug!(
-            "dtp70: dark reference reads up to {:.2} % (band {} nm)",
+            "dark reference reads up to {:.2} % (band {} nm)",
             level.max_percent,
             level.band.wavelength_nm()
         );
@@ -273,7 +273,7 @@ impl PageCalibration {
 pub(super) fn log_lamp_model(state: &ScanCalibration) {
     let model = state.lamp_model();
     debug!(
-        "dtp70: lamp model on the {:?}, q {:.6}, LC[560 nm] {:.4} ({} whites)",
+        "lamp model on the {:?}, q {:.6}, LC[560 nm] {:.4} ({} whites)",
         model.indicator(),
         model.ratio(),
         model.compensation()[Band::WHITE_BASELINE],

@@ -18,11 +18,11 @@ use crate::units::{Celsius, XTicks, YTicks};
 
 /// A stream header reporting the lamp above this temperature starts the cool-down. Taken as
 /// given, not varied on the instrument.
-const LAMP_HOT: Celsius = Celsius(50.0);
+const LAMP_HOT: Celsius = Celsius::new(50.0);
 
 /// The cool-down ends when `MT` reads this temperature or less. Taken as given, not varied
 /// on the instrument.
-const LAMP_COOLED: Celsius = Celsius(48.0);
+const LAMP_COOLED: Celsius = Celsius::new(48.0);
 
 /// The longest wait for the lamp to cool, a safety limit of the driver: the lamp stays on
 /// through the wait and starts no new lamp timer epoch, so the wait must stay under the
@@ -119,7 +119,7 @@ impl PageCalibration {
             StreamRequest::Stationary(count) => {
                 let records = instrument.scan_stationary(count)?;
                 if records.len() != usize::from(count.get()) + 1 {
-                    debug!("dtp70: CS {} returned {} records", count.get(), records.len());
+                    debug!("CS {} returned {} records", count.get(), records.len());
                 }
                 records
             }
@@ -132,7 +132,7 @@ impl PageCalibration {
         let samples = self.timer.stamp_all(&stream.readings);
         let temperature = stream.header.lamp_temperature;
         if temperature.get() > LAMP_HOT.get() {
-            debug!("dtp70: lamp at {temperature} in a stream header");
+            debug!("lamp at {temperature} in a stream header");
             self.wait_for_lamp_to_cool(instrument, operator)?;
         }
         Ok(StampedStream { header: stream.header, samples })
@@ -148,7 +148,7 @@ impl PageCalibration {
         // The host clock in whole milliseconds, as the wait is timed.
         let start_ms = instrument.now().as_millis();
         self.info.cooldown_waits = self.info.cooldown_waits.saturating_add(1);
-        info!("dtp70: lamp too warm, waiting for it to cool down");
+        info!("lamp too warm, waiting for it to cool down");
         let saved = instrument.head_position()?;
         instrument.move_to_location(Location::Park)?;
         instrument.head_position()?;
@@ -156,14 +156,14 @@ impl PageCalibration {
         let mut waited_ms: u128 = 0;
         loop {
             let temperature = instrument.lamp_temperature()?;
-            debug!("dtp70: lamp {temperature} after {waited_ms} ms");
+            debug!("lamp {temperature} after {waited_ms} ms");
             if temperature.get() <= LAMP_COOLED.get() {
                 break;
             }
             if waited_ms.saturating_add(COOLDOWN_POLL_INTERVAL.as_millis())
                 > COOLDOWN_MAX_WAIT.as_millis()
             {
-                debug!("dtp70: lamp still {temperature}, giving up after {waited_ms} ms");
+                debug!("lamp still {temperature}, giving up after {waited_ms} ms");
                 return Err(CalibrationError::CooldownTimeout.into());
             }
             check_abort(instrument, operator)?;

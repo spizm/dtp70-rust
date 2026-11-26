@@ -126,13 +126,8 @@ impl EventLog {
     }
 
     /// Clears everything: a session start.
-    pub(crate) const fn clear(&mut self) {
-        *self = Self {
-            button_pressed: false,
-            button_held: false,
-            lamp_off: false,
-            user_abort_status: false,
-        };
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -260,18 +255,13 @@ impl<T, C> fmt::Debug for Link<T, C> {
 
 impl<T: Transport, C: Clock> Link<T, C> {
     /// A new session over `transport`, timed by `clock`. Sends nothing.
-    pub(crate) const fn new(transport: T, clock: C) -> Self {
+    pub(crate) fn new(transport: T, clock: C) -> Self {
         Self {
             transport,
             clock,
             reassembler: Reassembler::new(),
             death: None,
-            events: EventLog {
-                button_pressed: false,
-                button_held: false,
-                lamp_off: false,
-                user_abort_status: false,
-            },
+            events: EventLog::default(),
             frames_sent: 0,
         }
     }
@@ -374,7 +364,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
         loop {
             match self.receive(start, timeout, true)? {
                 Received::CleanTimeout => {
-                    debug!("dtp70: no reply behind the last one (clean timeout, session alive)");
+                    debug!("no reply behind the last one (clean timeout, session alive)");
                     return Ok(MaybeReply::Nothing { events });
                 }
                 Received::Frame(frame) => {
@@ -389,7 +379,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     fn check_alive(&self) -> Result<(), Error> {
         match &self.death {
             Some(cause) => {
-                debug!("dtp70: refused, the session is dead ({cause}): power-cycle the DTP70");
+                debug!("refused, the session is dead ({cause}): power-cycle the DTP70");
                 Err(Error::SessionDead(cause.clone()))
             }
             None => Ok(()),
@@ -400,7 +390,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     fn kill(&mut self, cause: FatalError) -> Error {
         if self.death.is_none() {
             warn!(
-                "dtp70: fatal communications error ({cause}): the session is dead, power-cycle the DTP70"
+                "fatal communications error ({cause}): the session is dead, power-cycle the DTP70"
             );
             self.death = Some(cause.clone());
         }
@@ -414,15 +404,15 @@ impl<T: Transport, C: Clock> Link<T, C> {
             let event = Event::from_frame(frame.reply_id, token);
             if let Some(event) = event {
                 self.events.record(event);
-                debug!("dtp70: event {event:?} (id {:#04x})", frame.reply_id);
+                debug!("event {event:?} (id {:#04x})", frame.reply_id);
             } else {
-                trace!("dtp70: event id {:#04x} token {token:?}", frame.reply_id);
+                trace!("event id {:#04x} token {token:?}", frame.reply_id);
             }
             return Incoming::Event(event);
         }
         if frame.reply_id != COMMAND_ID {
             debug!(
-                "dtp70: ignoring a frame for id {:#04x}, status {:#04x}, {} payload bytes",
+                "ignoring a frame for id {:#04x}, status {:#04x}, {} payload bytes",
                 frame.reply_id,
                 frame.status,
                 frame.payload.len()
@@ -446,7 +436,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
                     self.events.note_user_abort_status();
                 }
                 debug!(
-                    "dtp70: reply status {:#04x}, {} bytes [{}]",
+                    "reply status {:#04x}, {} bytes [{}]",
                     frame.status,
                     frame.payload.len(),
                     Hex(&frame.payload)
@@ -475,7 +465,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
                 Incoming::Event(None) | Incoming::Other => {}
                 Incoming::Reply => {
                     warn!(
-                        "dtp70: dropping a stale reply (status {:#04x}, [{}]); head position now unknown",
+                        "dropping a stale reply (status {:#04x}, [{}]); head position now unknown",
                         frame.status,
                         Hex(&frame.payload)
                     );
@@ -491,11 +481,11 @@ impl<T: Transport, C: Clock> Link<T, C> {
     /// Sends a request's frame in one write. A failed or short write kills the session.
     fn send(&mut self, request: &Request) -> Result<(), Error> {
         let frame = frame::encode(request);
-        debug!("dtp70: sending {request} [{}]", Hex(&frame));
+        debug!("sending {request} [{}]", Hex(&frame));
         self.frames_sent = self.frames_sent.saturating_add(1);
         match self.transport.write(&frame, WRITE_TIMEOUT) {
             Ok(()) => {
-                trace!("dtp70: wrote {} bytes to ep 0x01", frame.len());
+                trace!("wrote {} bytes to ep 0x01", frame.len());
                 Ok(())
             }
             Err(error) => Err(self.kill(FatalError::Transport(error))),
@@ -522,7 +512,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
             let Some(remaining) =
                 timeout.checked_sub(elapsed).filter(|remaining| !remaining.is_zero())
             else {
-                debug!("dtp70: timed out with {} bytes buffered", self.reassembler.buffered());
+                debug!("timed out with {} bytes buffered", self.reassembler.buffered());
                 if clean {
                     return Ok(Received::CleanTimeout);
                 }
@@ -532,7 +522,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
             match self.transport.read_packet(&mut packet, remaining.max(MIN_READ_TIMEOUT)) {
                 Ok(length) => {
                     let bytes = packet.get(..length.min(PACKET_SIZE)).unwrap_or_default();
-                    trace!("dtp70: read {} bytes [{}] from ep 0x81", bytes.len(), Hex(bytes));
+                    trace!("read {} bytes [{}] from ep 0x81", bytes.len(), Hex(bytes));
                     self.reassembler.push(bytes);
                 }
                 Err(TransportError::Timeout) if clean => return Ok(Received::CleanTimeout),
@@ -626,7 +616,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                 match self.link.classify(&frame) {
                     Incoming::Event(Some(event)) => events.push(event),
                     Incoming::Reply => debug!(
-                        "dtp70: {mnemonic} stream: dropping an unexpected reply (status {:#04x})",
+                        "{mnemonic} stream: dropping an unexpected reply (status {:#04x})",
                         frame.status
                     ),
                     Incoming::Event(None) | Incoming::Other => {}
@@ -638,16 +628,16 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                     Some(Token::StreamStart) => started = true,
                     Some(Token::StreamEnd) if started => break,
                     Some(Token::StreamEnd) => debug!(
-                        "dtp70: {mnemonic} stream: end token before the start token (left from an \
+                        "{mnemonic} stream: end token before the start token (left from an \
                          earlier stream), dropped"
                     ),
-                    other => debug!("dtp70: {mnemonic} stream: unexpected stream token {other:?}"),
+                    other => debug!("{mnemonic} stream: unexpected stream token {other:?}"),
                 }
                 continue;
             }
             if frame.status != STATUS_OK {
                 debug!(
-                    "dtp70: {mnemonic} stream ended with status {:#04x} after {data_frames} data frames",
+                    "{mnemonic} stream ended with status {:#04x} after {data_frames} data frames",
                     frame.status
                 );
                 if frame.status == InstrumentStatus::UserAbort.code() {
@@ -657,7 +647,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
             }
             if !started {
                 debug!(
-                    "dtp70: {mnemonic} stream: {} data bytes before the start token (left from an \
+                    "{mnemonic} stream: {} data bytes before the start token (left from an \
                      earlier stream), dropped",
                     frame.payload.len()
                 );
@@ -670,9 +660,9 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                 data.extend_from_slice(&frame.payload);
             }
         }
-        debug!("dtp70: {mnemonic} stream done, {data_frames} data frames, {} bytes", data.len());
+        debug!("{mnemonic} stream done, {data_frames} data frames, {} bytes", data.len());
         let end = if too_long {
-            warn!("dtp70: {mnemonic} stream passed {MAX_STREAM_BYTES} bytes; the rest was dropped");
+            warn!("{mnemonic} stream passed {MAX_STREAM_BYTES} bytes; the rest was dropped");
             StreamEnd::TooLong
         } else {
             StreamEnd::Complete(data)
@@ -682,7 +672,6 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
 mod tests {
     use super::*;
     use crate::error::ProtocolError;

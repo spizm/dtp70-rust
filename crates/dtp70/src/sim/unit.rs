@@ -19,7 +19,7 @@ use super::config::{
 use super::fault::{Armed, EventPlacement, Happening, HoldTiming, Injection, UserAbortPeriod};
 use super::recording::{Entry, ReceivedCommand, Recording, Violation, ViolationKind};
 use super::sheet::{Reflectance, Sheet, SheetView};
-use super::wire::{InputFrame, Output, Received, Receiver, event, frame};
+use super::wire::{InputFrame, Output, Received, Receiver, event, frame, i32_at, u16_at};
 
 /// Status of a command the firmware does not know (also a lone 0x0D).
 const STATUS_BAD_COMMAND: u8 = 0x01;
@@ -41,9 +41,6 @@ const TOKEN_BUTTON_PRESSED: u8 = 3;
 const TOKEN_BUTTON_HELD: u8 = 4;
 const TOKEN_LAMP_OFF: u8 = 5;
 const TOKEN_AFTER_REPLY: u8 = 6;
-
-/// The band an alignment scan reads: 540 nm.
-const ALIGNMENT_BAND: usize = 7;
 
 /// Half the side of the measuring aperture's sampling grid, in steps: points at
 /// (i x 1.7 / 6, j x 1.7 / 6) mm from the centre, -6 <= i, j <= 6, within a circle of 6
@@ -330,38 +327,28 @@ enum Op {
 impl Op {
     fn parse(letters: [u8; 2], payload: &[u8]) -> Self {
         let byte = payload.first().copied().unwrap_or(0);
-        let u16_at = |at: usize| {
-            payload
-                .get(at..at + 2)
-                .and_then(|b| <[u8; 2]>::try_from(b).ok())
-                .map_or(0, u16::from_be_bytes)
-        };
-        let i32_at = |at: usize| {
-            payload
-                .get(at..at + 4)
-                .and_then(|b| <[u8; 4]>::try_from(b).ok())
-                .map_or(0, i32::from_be_bytes)
-        };
+        let word = |at: usize| u16_at(payload, at).unwrap_or(0);
+        let long = |at: usize| i32_at(payload, at).unwrap_or(0);
         match (&letters, payload.len()) {
             (b"MN", 0) => Self::ModelName,
             (b"VI", 1) => Self::Version(byte),
             (b"SN", 1) => Self::Serial(byte),
             (b"SF", 0) => Self::Scale,
-            (b"FS", 2) => Self::ChannelWavelength(u16_at(0)),
-            (b"LC", 2) => Self::LampCompensation(u16_at(0)),
-            (b"LW", 2) => Self::PlaqueReflectance(u16_at(0)),
+            (b"FS", 2) => Self::ChannelWavelength(word(0)),
+            (b"LC", 2) => Self::LampCompensation(word(0)),
+            (b"LW", 2) => Self::PlaqueReflectance(word(0)),
             (b"UR", 1) => Self::UvRatio(byte),
             (b"GC", 0) => Self::BlobSize,
-            (b"GC", 4) => Self::Blob { offset: u16_at(0), length: u16_at(2) },
+            (b"GC", 4) => Self::Blob { offset: word(0), length: word(2) },
             (b"MT", 0 | 1) => Self::LampTemperature,
             (b"GG", 1) => Self::LampUsage(byte),
             (b"AF", 0) => Self::AlignmentDivisor,
             (b"SS", 0) => Self::WhiteBaseline,
             (b"XY", 0) => Self::Position,
             (b"HS", 0) => Self::ReadHeadSpeed,
-            (b"HS", 2) => Self::SetHeadSpeed(u16_at(0)),
+            (b"HS", 2) => Self::SetHeadSpeed(word(0)),
             (b"SR", 0) => Self::ReadSampleRate,
-            (b"SR", 2) => Self::SetSampleRate(u16_at(0)),
+            (b"SR", 2) => Self::SetSampleRate(word(0)),
             (b"LM", 0) => Self::ReadLampMode,
             (b"LM", 1) => Self::SetLampMode(byte),
             (b"IS", 0) => Self::ReadLed,
@@ -371,12 +358,12 @@ impl Op {
             (b"EP", 0) => Self::Eject,
             (b"MR", 0) => Self::Reset,
             (b"ML", 1) => Self::MoveToLocation(byte),
-            (b"MH", 8) => Self::MoveBy { dx: i32_at(0), dy: i32_at(4) },
-            (b"CS", 2) => Self::Stationary(u16_at(0)),
-            (b"MS", 8) => Self::Moving { dx: i32_at(0), dy: i32_at(4) },
+            (b"MH", 8) => Self::MoveBy { dx: long(0), dy: long(4) },
+            (b"CS", 2) => Self::Stationary(word(0)),
+            (b"MS", 8) => Self::Moving { dx: long(0), dy: long(4) },
             (b"AS", 6) => Self::Alignment {
-                wavelength: u16_at(0),
-                steps: u16_at(2),
+                wavelength: word(0),
+                steps: word(2),
                 direction: payload.get(4).copied().unwrap_or(0),
                 step_code: payload.get(5).copied().unwrap_or(0),
             },
@@ -403,12 +390,8 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
         _ => return false,
     };
     let byte = payload.first().copied().unwrap_or(u8::MAX);
-    let word = |at: usize| {
-        payload.get(at..at + 2).and_then(|b| <[u8; 2]>::try_from(b).ok()).map(u16::from_be_bytes)
-    };
-    let long = |at: usize| {
-        payload.get(at..at + 4).and_then(|b| <[u8; 4]>::try_from(b).ok()).map(i32::from_be_bytes)
-    };
+    let word = |at: usize| u16_at(payload, at);
+    let long = |at: usize| i32_at(payload, at);
     let band =
         |value: Option<u16>| value.is_some_and(|nm| (400..=700).contains(&nm) && nm % 20 == 0);
     let within_move_limit = |value: i32| value.unsigned_abs() <= 100_000;
@@ -830,7 +813,7 @@ impl Unit {
     }
 
     fn violation(&mut self, kind: ViolationKind, bytes: Vec<u8>) {
-        log::warn!("dtp70 sim: {kind:?}: {bytes:02x?}");
+        log::warn!("{kind:?}: {bytes:02x?}");
         self.violations.push(Violation { at: self.now, kind, bytes });
     }
 
@@ -1184,7 +1167,7 @@ impl Unit {
                     centre_y + f64::from(j) * 1.7 / 6.0,
                 );
                 let surface = view.surface(paper_x, paper_y);
-                for (band, sum) in sums.iter_mut().enumerate() {
+                for (band, sum) in Band::ALL.into_iter().zip(&mut sums) {
                     *sum += view.reflectance(surface, band, self.optics.beyond_sheet);
                 }
             }
@@ -1197,18 +1180,18 @@ impl Unit {
     fn seen(&self, x: i32, y: i32) -> Reflectance {
         match self.location {
             Some(Location::DarkReference) => [self.optics.dark_reference; Band::COUNT],
-            Some(Location::Plaque) => self.optics.plaque,
+            Some(Location::Plaque) => self.optics.plaque.into_array(),
             Some(Location::Backer) => [self.optics.backer; Band::COUNT],
             Some(Location::Park | Location::OpticsCleaning) | None => self.aperture(x, y),
         }
     }
 
     /// Counts of a band seeing reflectance `reflectance` at `at`.
-    fn counts(&self, reflectance: f64, band: usize, at: Duration) -> f64 {
+    fn counts(&self, reflectance: f64, band: Band, at: Duration) -> f64 {
         let lit = if self.lamp.on { self.lamp_drift(at) } else { 0.0 };
         let dark = self.optics.dark_counts;
-        let white = self.optics.white_counts.get(band).copied().unwrap_or(dark);
-        let plaque = self.optics.plaque.get(band).copied().unwrap_or(1.0);
+        let white = self.optics.white_counts[band];
+        let plaque = self.optics.plaque[band];
         dark + lit * reflectance / plaque * (white - dark)
     }
 
@@ -1216,8 +1199,8 @@ impl Unit {
     fn reading(&self, x: i32, y: i32, at: Duration) -> [u8; 40] {
         let seen = self.seen(x, y);
         let mut record = [0_u8; 40];
-        for (band, (word, reflectance)) in
-            record.as_chunks_mut::<2>().0.iter_mut().zip(seen).enumerate()
+        for ((band, word), reflectance) in
+            Band::ALL.into_iter().zip(record.as_chunks_mut::<2>().0.iter_mut()).zip(seen)
         {
             word.copy_from_slice(&count_u16(self.counts(reflectance, band, at)).to_be_bytes());
         }
@@ -1342,11 +1325,7 @@ impl Unit {
                 self.lamp_mode = mode;
                 Vec::new()
             }
-            Op::ReadLed => vec![match self.led {
-                LedState::Idle => 0,
-                LedState::Ready => 1,
-                LedState::Error => 2,
-            }],
+            Op::ReadLed => vec![self.led.byte()],
             Op::SetLed(value) => {
                 self.led = match value {
                     0 => LedState::Idle,
@@ -1585,8 +1564,8 @@ impl Unit {
             let at = start.saturating_add(step_time.saturating_mul(index));
             let count = tweaks.flat_alignment.unwrap_or_else(|| {
                 let seen = self.aperture(x.saturating_sub(tweaks.alignment_shift), y);
-                let reflectance = seen.get(ALIGNMENT_BAND).copied().unwrap_or(0.0);
-                count_u16(self.counts(reflectance, ALIGNMENT_BAND, at))
+                let reflectance = seen.get(Band::ALIGNMENT.index()).copied().unwrap_or(0.0);
+                count_u16(self.counts(reflectance, Band::ALIGNMENT, at))
             });
             let record = [
                 count.to_be_bytes(),
@@ -1644,7 +1623,6 @@ fn stream_tweaks(injections: &[Injection]) -> StreamTweaks {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
 

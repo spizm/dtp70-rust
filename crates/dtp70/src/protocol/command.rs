@@ -130,26 +130,25 @@ pub const QUERY_TIMEOUT: Duration = Duration::from_secs(12);
 /// took a second.
 pub const MOVE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// `CS n` stream timeout: this base, plus [`STATIONARY_SCAN_SECONDS_PER_READING`] per
-/// reading, seconds.
-pub const STATIONARY_SCAN_BASE_SECONDS: f64 = 12.0;
+/// `CS n` stream timeout: this base, plus [`STATIONARY_SCAN_PER_READING`] per reading.
+pub const STATIONARY_SCAN_BASE: Duration = Duration::from_secs(12);
 
-/// `CS n` stream timeout added per reading, seconds.
-pub const STATIONARY_SCAN_SECONDS_PER_READING: f64 = 0.05;
+/// `CS n` stream timeout added per reading.
+pub const STATIONARY_SCAN_PER_READING: Duration = Duration::from_millis(50);
 
 /// `MS` stream timeout: this base, plus [`ROW_SCAN_TIMEOUT_FACTOR`] times the nominal
-/// travel time, seconds.
-pub const ROW_SCAN_BASE_SECONDS: f64 = 10.0;
+/// travel time.
+pub const ROW_SCAN_BASE: Duration = Duration::from_secs(10);
 
 /// `MS` stream timeout: the factor on the nominal travel time |dx| / head speed.
 pub const ROW_SCAN_TIMEOUT_FACTOR: f64 = 2.0;
 
-/// `AS n` stream timeout: this base, plus [`ALIGNMENT_SCAN_SECONDS_PER_STEP`] per step,
-/// seconds (the lamp may have to light, and the speed is not known).
-pub const ALIGNMENT_SCAN_BASE_SECONDS: f64 = 15.0;
+/// `AS n` stream timeout: this base, plus [`ALIGNMENT_SCAN_PER_STEP`] per step (the lamp
+/// may have to light, and the speed is not known).
+pub const ALIGNMENT_SCAN_BASE: Duration = Duration::from_secs(15);
 
-/// `AS n` stream timeout added per step, seconds.
-pub const ALIGNMENT_SCAN_SECONDS_PER_STEP: f64 = 0.1;
+/// `AS n` stream timeout added per step.
+pub const ALIGNMENT_SCAN_PER_STEP: Duration = Duration::from_millis(100);
 
 /// The reply timeout class of a command that is answered by one reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,69 +213,103 @@ pub const MAX_MOVE_TICKS: u32 = 100_000;
 
 /// The version string `VI` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum VersionId {
-    /// 0: the boot code.
-    Boot,
-    /// 1: the firmware stored in flash.
-    Firmware,
-    /// 2: the application currently executing.
-    Application,
+    /// The boot code.
+    Boot = 0,
+    /// The firmware stored in flash.
+    Firmware = 1,
+    /// The application currently executing.
+    Application = 2,
+}
+
+impl VersionId {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
 }
 
 /// The serial number slot `SN` reads (read form only). The meaning of slots 1 to 3 is
 /// assumed, not verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum SerialSlot {
-    /// 0: the instrument's serial number.
-    Instrument,
-    /// 1: digital board.
-    DigitalBoard,
-    /// 2: optics.
-    Optics,
-    /// 3: calibration plaque.
-    Plaque,
+    /// The instrument's serial number.
+    Instrument = 0,
+    /// Digital board.
+    DigitalBoard = 1,
+    /// Optics.
+    Optics = 2,
+    /// Calibration plaque.
+    Plaque = 3,
+}
+
+impl SerialSlot {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
 }
 
 /// The UV ratio index `UR` reads (read form only): the factory white R400/R700 ratio for
 /// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
 /// index 0 "UV included" (lever on the left, the factory setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum UvRatioIndex {
     /// `UR 00`: UV included.
-    Zero,
+    Zero = 0,
     /// `UR 01`: UV excluded.
-    One,
+    One = 1,
+}
+
+impl UvRatioIndex {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
 }
 
 /// The LED colour `IS` sets. The instrument's indicator is documented as amber (yellow)
 /// when ready for commands, green when ready to scan or scanning, and red on an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum LedState {
-    /// 0: idle, amber.
-    Idle,
-    /// 1: ready, or a page in progress: green.
-    Ready,
-    /// 2: error: red.
-    Error,
+    /// Idle, amber.
+    Idle = 0,
+    /// Ready, or a page in progress: green.
+    Ready = 1,
+    /// Error: red.
+    Error = 2,
+}
+
+impl LedState {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        self as u8
+    }
 }
 
 /// The lamp mode `LM` sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum LampMode {
-    /// 0: a stationary scan reads with the lamp dark (the dark reading).
-    Off,
-    /// 1: the lamp lights at the next scan and stays on.
-    On,
+    /// A stationary scan reads with the lamp dark (the dark reading).
+    Off = 0,
+    /// The lamp lights at the next scan and stays on.
+    On = 1,
 }
 
 impl LampMode {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Off => 0,
-            Self::On => 1,
-        }
+        self as u8
     }
 }
 
@@ -304,36 +337,31 @@ pub const PLAQUE_NOMINAL_X: XTicks = XTicks::new(32);
 
 /// A fixed head location `ML` moves to. Y is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Location {
-    /// 0: home or park, and measuring start, X 0.
-    Park,
-    /// 1: the white calibration plaque, X 32 on the unit.
-    Plaque,
-    /// 2: the black calibration region (the dark reference), X -2 on the unit.
-    DarkReference,
-    /// 3: the black/white backer test location, X 86 on the unit.
-    Backer,
-    /// 4: the optics cleaning position: the head at the centre of the measurement path,
+    /// Home or park, and measuring start, X 0.
+    Park = 0,
+    /// The white calibration plaque, X 32 on the unit.
+    Plaque = 1,
+    /// The black calibration region (the dark reference), X -2 on the unit.
+    DarkReference = 2,
+    /// The black/white backer test location, X 86 on the unit.
+    Backer = 3,
+    /// The optics cleaning position: the head at the centre of the measurement path,
     /// where the operator can reach the optics glass (from below), the UV filter lever and
     /// the white calibration reference (behind the front cover). The move takes about
     /// 0.8 s, and `ML 00` back about 1.05 s. Its head X there is not known. The
     /// guards allow it only with no sheet held, outside a sheet read and with the lamp
     /// off, and allow nothing mechanical after it but `ML 00` and `ML 04` again
     /// ([`Mechanism::check`](crate::mechanism::Mechanism::check)).
-    OpticsCleaning,
+    OpticsCleaning = 4,
 }
 
 impl Location {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Park => 0,
-            Self::Plaque => 1,
-            Self::DarkReference => 2,
-            Self::Backer => 3,
-            Self::OpticsCleaning => 4,
-        }
+        self as u8
     }
 
     /// The head X the location has on the unit, ticks; `None` for
@@ -497,7 +525,7 @@ impl ReadingCount {
             Err(FormError::OutOfRange(OutOfRange {
                 quantity: "stationary scan readings",
                 value: i64::from(readings),
-                range: "1..=500",
+                range: format!("1..={}", Self::MAX),
             }))
         }
     }
@@ -511,15 +539,16 @@ impl ReadingCount {
 
 /// The direction of an alignment scan, `AS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum ScanDirection {
-    /// 0: +X, the head moves right.
-    Right,
-    /// 1: -X, the head moves left.
-    Left,
-    /// 2: +Y, the paper is fed forward (top to bottom of the sheet).
-    Forward,
-    /// 3: -Y, the paper is fed back (bottom to top).
-    Backward,
+    /// +X, the head moves right.
+    Right = 0,
+    /// -X, the head moves left.
+    Left = 1,
+    /// +Y, the paper is fed forward (top to bottom of the sheet).
+    Forward = 2,
+    /// -Y, the paper is fed back (bottom to top).
+    Backward = 3,
 }
 
 impl ScanDirection {
@@ -529,12 +558,7 @@ impl ScanDirection {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Right => 0,
-            Self::Left => 1,
-            Self::Forward => 2,
-            Self::Backward => 3,
-        }
+        self as u8
     }
 
     /// The most steps the driver scans in this direction (a driver rule): 240 across the
@@ -579,7 +603,11 @@ impl AlignmentScan {
             Err(FormError::OutOfRange(OutOfRange {
                 quantity: "alignment scan steps",
                 value: i64::from(steps),
-                range: "1..=240 across the feed, 1..=400 along it",
+                range: format!(
+                    "1..={} across the feed, 1..={} along it",
+                    Self::MAX_STEPS_ACROSS,
+                    Self::MAX_STEPS_ALONG
+                ),
             }))
         }
     }
@@ -1094,37 +1122,21 @@ impl Command {
             | Self::GripSheet(_)
             | Self::EjectSheet(_)
             | Self::Reset(_) => Payload::new([]),
-            Self::ReadVersion(ReadVersion(id)) => Payload::new([match id {
-                VersionId::Boot => 0,
-                VersionId::Firmware => 1,
-                VersionId::Application => 2,
-            }]),
-            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([match slot {
-                SerialSlot::Instrument => 0,
-                SerialSlot::DigitalBoard => 1,
-                SerialSlot::Optics => 2,
-                SerialSlot::Plaque => 3,
-            }]),
+            Self::ReadVersion(ReadVersion(id)) => Payload::new([id.byte()]),
+            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([slot.byte()]),
             Self::ReadChannelWavelength(ReadChannelWavelength(band))
             | Self::ReadLampCompensation(ReadLampCompensation(band))
             | Self::ReadPlaqueReflectance(ReadPlaqueReflectance(band)) => {
                 Payload::new(band.wavelength_nm().to_be_bytes())
             }
-            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([match index {
-                UvRatioIndex::Zero => 0,
-                UvRatioIndex::One => 1,
-            }]),
+            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([index.byte()]),
             Self::ReadBlob(ReadBlob { offset, length }) => {
                 let [offset_high, offset_low] = offset.to_be_bytes();
                 let [length_high, length_low] = length.to_be_bytes();
                 Payload::new([offset_high, offset_low, length_high, length_low])
             }
             Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => Payload::new([0]),
-            Self::SetLed(SetLed(state)) => Payload::new([match state {
-                LedState::Idle => 0,
-                LedState::Ready => 1,
-                LedState::Error => 2,
-            }]),
+            Self::SetLed(SetLed(state)) => Payload::new([state.byte()]),
             Self::SetHeadSpeed(SetHeadSpeed(speed)) => {
                 Payload::new(speed.ticks_per_second().to_be_bytes())
             }
@@ -1265,22 +1277,23 @@ impl StreamCommand {
         }
     }
 
-    /// The timeout of the whole stream, from the moment it is sent.
+    /// The timeout of the whole stream, from the moment it is sent. It is summed in `f64`
+    /// seconds and rounded to the nanosecond once.
     #[must_use]
     pub fn timeout(&self) -> Duration {
         let seconds = match *self {
             Self::Stationary(count) => {
-                STATIONARY_SCAN_BASE_SECONDS
-                    + f64::from(count.get()) * STATIONARY_SCAN_SECONDS_PER_READING
+                STATIONARY_SCAN_BASE.as_secs_f64()
+                    + f64::from(count.get()) * STATIONARY_SCAN_PER_READING.as_secs_f64()
             }
             Self::Moving(scan) => {
-                ROW_SCAN_BASE_SECONDS
+                ROW_SCAN_BASE.as_secs_f64()
                     + ROW_SCAN_TIMEOUT_FACTOR * f64::from(scan.dx.unsigned_abs())
                         / f64::from(scan.timeout_speed)
             }
             Self::Alignment(scan) => {
-                ALIGNMENT_SCAN_BASE_SECONDS
-                    + ALIGNMENT_SCAN_SECONDS_PER_STEP * f64::from(scan.steps)
+                ALIGNMENT_SCAN_BASE.as_secs_f64()
+                    + ALIGNMENT_SCAN_PER_STEP.as_secs_f64() * f64::from(scan.steps)
             }
         };
         Duration::from_secs_f64(seconds)
@@ -1355,7 +1368,6 @@ impl fmt::Display for Request {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 

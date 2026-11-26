@@ -2,7 +2,7 @@
 //! (`xsp2cie` with D50, the CIE 1931 2 degree observer and clamping;
 //! `xspec_convert_xrga()` unpolarised), printed to 12 digits.
 
-#![allow(clippy::unreadable_literal, reason = "reference numbers as Argyll printed them")]
+#![expect(clippy::unreadable_literal, reason = "reference numbers as Argyll printed them")]
 
 use super::CalibrationStandard::{self, Gmdi, Xrdi, Xrga};
 use super::*;
@@ -11,7 +11,7 @@ use super::*;
 const REFERENCE_LIMIT: f64 = 1.0e-8;
 
 /// The three reference spectra, in percent.
-fn reference_percent(which: usize) -> [f64; BAND_COUNT] {
+fn reference_percent(which: usize) -> [f64; Band::COUNT] {
     std::array::from_fn(|i| match which {
         0 => 10.0 + 5.0 * i as f64,
         1 => {
@@ -47,7 +47,7 @@ fn xyz_matches_argyll_xsp2cie() {
 
 #[test]
 fn perfect_diffuser_is_d50_white() {
-    let xyz = Spectrum::new([1.0; BAND_COUNT]).to_xyz();
+    let xyz = Spectrum::new([1.0; Band::COUNT]).to_xyz();
     assert!((xyz.y - 100.0).abs() < 1.0e-9, "Y {}", xyz.y);
     // D50 white from the ICC specification, percent.
     assert!((xyz.x - 96.42).abs() < 0.5, "X {}", xyz.x);
@@ -56,7 +56,7 @@ fn perfect_diffuser_is_d50_white() {
 
 #[test]
 fn flat_spectrum_scales_y() {
-    let xyz = Spectrum::new([0.8; BAND_COUNT]).to_xyz();
+    let xyz = Spectrum::new([0.8; Band::COUNT]).to_xyz();
     assert!((xyz.y - 80.0).abs() < 1.0e-9);
 }
 
@@ -70,7 +70,7 @@ fn clamping_sets_negative_components_to_zero() {
 
 #[test]
 fn non_finite_spectra_are_detected() {
-    let mut values = [0.5; BAND_COUNT];
+    let mut values = [0.5; Band::COUNT];
     assert!(Spectrum::new(values).is_finite());
     values[3] = f64::NAN;
     assert!(!Spectrum::new(values).is_finite());
@@ -92,7 +92,7 @@ fn wavelengths() {
 
 /// Argyll's `xspec_convert_xrga()` (unpolarised) for the reference spectra:
 /// spectrum, from, to, destination bands in percent.
-const REFERENCE_XRGA: [(usize, CalibrationStandard, CalibrationStandard, [f64; BAND_COUNT]); 18] = [
+const REFERENCE_XRGA: [(usize, CalibrationStandard, CalibrationStandard, [f64; Band::COUNT]); 18] = [
     (
         0,
         Xrdi,

@@ -1,14 +1,5 @@
 //! `dtp70 info`, `list`, `eject` and `head` against the simulated instrument.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::assert_is_empty,
-    reason = "tests"
-)]
-
 mod common;
 
 use common::flow::run_command;
@@ -119,7 +110,7 @@ fn list_names_the_instruments_without_opening_them() {
     run.result.as_ref().unwrap();
     assert_eq!(run.said(), "bus simulated address 1 serial SIM0001\n");
     assert_eq!((run.connect.listings(), run.connect.starts()), (1, 0));
-    assert!(run.commands().is_empty());
+    assert_eq!(run.commands(), Vec::<String>::new());
 
     let run = run_command(&["list", "--json"], SimConnect::new(), ScriptedConsole::new());
     let json: serde_json::Value = serde_json::from_str(&run.said()).unwrap();
@@ -145,7 +136,7 @@ fn a_listed_instrument_can_be_selected_by_serial_or_location() {
         message.contains("serial number OTHER was not found") || message.contains("OTHER"),
         "{message}"
     );
-    assert!(run.commands().is_empty());
+    assert_eq!(run.commands(), Vec::<String>::new());
 }
 
 #[test]
@@ -230,8 +221,8 @@ fn an_interrupt_before_the_instrument_is_opened_sends_nothing() {
         assert_eq!(run.error().status(), ExitStatus::UserAbort);
         assert!(!run.error().is_reported(), "main says why it stopped");
         assert_eq!(run.connect.starts(), 0);
-        assert!(run.commands().is_empty());
-        assert!(run.said().is_empty());
+        assert_eq!(run.commands(), Vec::<String>::new());
+        assert_eq!(run.said(), "");
     }
 }
 
@@ -325,7 +316,7 @@ fn head_clean_is_refused_while_a_sheet_may_be_gripped() {
         );
         assert!(!run.commands().iter().any(|c| c.starts_with("ML")), "{action}");
         assert_ne!(sim.state().location, Some(Location::OpticsCleaning));
-        assert!(run.said().is_empty());
+        assert_eq!(run.said(), "");
         // The close ejected the sheet (the driver refuses the second run's move all the
         // same: it cannot know that the failed EPs found the feeder empty).
         assert!(sim.gripped_sheet().is_none(), "{action}");

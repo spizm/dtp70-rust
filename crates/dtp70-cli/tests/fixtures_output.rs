@@ -1,7 +1,5 @@
 //! The result writers against the `.ti3` files Argyll's `chartread` wrote.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
-
 mod common;
 
 use common::FIXTURES;
@@ -14,6 +12,7 @@ use dtp70_cli::output::{Measurement, OutputFormat, PatchReading, Provenance, par
 const CHARTREAD: &str = "Argyll chartread";
 
 /// The readings in a chartread `.ti3`, taken the way a resume takes them.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn reference_measurement(chart: &Chart, ti3_text: &str) -> Measurement {
     let resumed = partial::resume(chart, ti3_text, CalibrationStandard::Xrdi).unwrap();
     assert_eq!(resumed.sheets_kept, chart.sheets().len());
@@ -63,6 +62,7 @@ fn xyz_agrees_with_argyll_on_real_reads() {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn converted(
     chart: &Chart,
     measurement: &Measurement,

@@ -237,7 +237,6 @@ pub(crate) fn statuses(script: &Script, status: u8, count: usize) {
 }
 
 /// Runs a one-reading `CS`, so that the lamp may be on (the lamp mode is not known).
-#[allow(clippy::unwrap_used, reason = "test helper")]
 pub(crate) fn light_lamp(script: &Script, instrument: &mut TestInstrument) {
     script.bytes(
         &[event(0x06, 1), frame(0x06, 0, &[0; 40]), event(0x06, 2), event(0xFF, 6)].concat(),
@@ -297,7 +296,6 @@ impl Operator for ScriptedOperator {
 
 /// The scale of the unit: its `SF` reply in `frame-05.log`, 8198 and 3459 (0x2006 and
 /// 0x0D83) over 32768 mm per tick. The simulated instrument answers the same.
-#[allow(clippy::unwrap_used, reason = "test helper")]
 pub(crate) fn unit_scale() -> ScaleFactors {
     ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
 }
@@ -329,7 +327,6 @@ pub(crate) fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
 /// Hand-made spectral constants: FS at the nominal wavelengths, LW 0.9 in every channel
 /// and the identity as cross-talk matrix, so that the plaque reference is 0.9 in every
 /// channel.
-#[allow(clippy::unwrap_used, reason = "test helper")]
 pub(crate) fn flat_spectral_constants() -> SpectralConstants {
     SpectralConstants::new(
         ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap(),

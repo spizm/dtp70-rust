@@ -11,14 +11,6 @@
 //! of the `.ti2` are scrambled, and the result is checked patch by patch by
 //! `SAMPLE_ID`.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    reason = "tests"
-)]
-
 mod common;
 
 use std::collections::HashMap;
@@ -64,6 +56,10 @@ impl IndexOrder {
     }
 
     /// The location of the cell at `pass` (of the chart) and `step`, both from 0.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test helper: a failure stops the test where it happens"
+    )]
     fn location(self, pass: usize, step: usize) -> String {
         let letter = char::from(b'A' + u8::try_from(pass).unwrap());
         match self {
@@ -83,6 +79,11 @@ struct Place {
 }
 
 /// The place of a location, from the location and the chart's keywords only.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a failure stops the test where it happens"
+)]
 fn place_of(location: &str, order: IndexOrder) -> Place {
     let letters: String = location.chars().filter(char::is_ascii_uppercase).collect();
     let digits: String = location.chars().filter(char::is_ascii_digit).collect();
@@ -131,6 +132,11 @@ fn rows(order: IndexOrder) -> Vec<Row> {
 
 /// The `.ti2`, its rows in a scrambled order so that the file's order tells
 /// nothing.
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a test helper: a failure stops the test where it happens"
+)]
 fn chart_text(order: IndexOrder, rows: &[Row]) -> String {
     let passes: Vec<String> = PASSES.iter().map(ToString::to_string).collect();
     let mut text = format!(
@@ -191,6 +197,12 @@ fn printed_pages(order: IndexOrder, rows: &[Row]) -> Vec<Sheet> {
 
 /// Reads the chart against pages printed from the truth and checks every
 /// patch of the result by its `SAMPLE_ID`.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test helper: a failure stops the test where it happens"
+)]
 fn read_and_check(order: IndexOrder) {
     let rows = rows(order);
     let text = chart_text(order, &rows);

@@ -22,7 +22,7 @@ use crate::units::Celsius;
 
 /// Highest lamp temperature at which a page is started: above it the page is refused
 /// before anything moves. A safety limit of the driver.
-const PAGE_START_LAMP_MAX: Celsius = Celsius(48.0);
+const PAGE_START_LAMP_MAX: Celsius = Celsius::new(48.0);
 
 /// Most `EP`s sent for one eject: an `EP` answered with an instrument error is sent again
 /// (such an error has never been seen).
@@ -63,12 +63,12 @@ fn grip_sheet<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<(), GripFailure> {
     let temperature = instrument.lamp_temperature().map_err(GripFailure::BeforeGrip)?;
-    info!("dtp70: lamp temperature {temperature}");
+    info!("lamp temperature {temperature}");
     if temperature.get() > PAGE_START_LAMP_MAX.get() {
-        debug!("dtp70: lamp at {temperature}, not starting");
+        debug!("lamp at {temperature}, not starting");
         return Err(GripFailure::BeforeGrip(SheetError::LampTooHot { temperature }.into()));
     }
-    info!("dtp70: grip the sheet");
+    info!("grip the sheet");
     let events = instrument.events_mut();
     events.clear_button_press();
     events.clear_button_hold();
@@ -131,25 +131,18 @@ pub(crate) fn eject_sheet<T: Transport, C: Clock>(
     let mut attempt: u32 = 1;
     let result = loop {
         let result = instrument.eject_sheet();
-        if result.is_ok()
-            || instrument.is_session_dead()
+        let Err(error) = &result else { break result };
+        if instrument.is_session_dead()
             || !instrument.mechanism().sheet().is_held()
             || is_user_abort_status(&result)
         {
             break result;
         }
-        if let Err(error) = &result {
-            if attempt >= EJECT_ATTEMPTS {
-                debug!(
-                    "dtp70: EP failed {attempt} times (last: {error}): the sheet may still be gripped"
-                );
-                break Err(SheetError::EjectFailed.into());
-            }
-            debug!(
-                "dtp70: EP failed ({error}): sending it again in {} ms",
-                EJECT_RETRY_PAUSE.as_millis()
-            );
+        if attempt >= EJECT_ATTEMPTS {
+            debug!("EP failed {attempt} times (last: {error}): the sheet may still be gripped");
+            break Err(SheetError::EjectFailed.into());
         }
+        debug!("EP failed ({error}): sending it again in {} ms", EJECT_RETRY_PAUSE.as_millis());
         instrument.sleep(EJECT_RETRY_PAUSE);
         attempt = attempt.saturating_add(1);
     };
@@ -196,7 +189,7 @@ pub(crate) fn finish_page<T: Transport, C: Clock>(
     if let Some(cause) = instrument.link().death() {
         return Err(Error::SessionDead(cause.clone()));
     }
-    info!("dtp70: finish: lamp off, eject");
+    info!("finish: lamp off, eject");
     switch_lamp_off_and_eject(instrument)
 }
 
@@ -207,9 +200,9 @@ fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C
     if instrument.is_session_dead() {
         return;
     }
-    info!("dtp70: error clean-up: lamp off, eject");
+    info!("error clean-up: lamp off, eject");
     if let Err(error) = switch_lamp_off_and_eject(instrument) {
-        debug!("dtp70: the clean-up failed: {error}");
+        debug!("the clean-up failed: {error}");
     }
 }
 
@@ -232,7 +225,7 @@ pub(crate) fn abandon_page<T: Transport, C: Clock>(
         return error;
     }
     let error = wait_button_release(instrument, options).err().unwrap_or(error);
-    debug!("dtp70: page failed ({error}), cleaning up");
+    debug!("page failed ({error}), cleaning up");
     if instrument.link().frames_sent() != frames_sent_at_start {
         set_page_error_led(instrument, options, &error);
     }
@@ -254,7 +247,7 @@ pub(crate) fn eject_again_after_failed_eject<T: Transport, C: Clock>(
     if instrument.mechanism().sheet() != Sheet::EjectFailed {
         return Ok(());
     }
-    debug!("dtp70: the last eject failed: ejecting again before the page");
+    debug!("the last eject failed: ejecting again before the page");
     finish_page(instrument)
 }
 
@@ -271,22 +264,21 @@ pub(crate) fn check_abort<T: Transport, C: Clock>(
     operator: &mut impl Operator,
 ) -> Result<(), AbortSource> {
     if instrument.events().button_held() {
-        debug!("dtp70: button held (event 4): cancelling the page");
+        debug!("button held (event 4): cancelling the page");
         return Err(AbortSource::ButtonHold);
     }
     if instrument.events().button_pressed() {
-        debug!("dtp70: button pressed (event 3): aborting the page");
+        debug!("button pressed (event 3): aborting the page");
         return Err(AbortSource::ButtonPress);
     }
     if operator.measuring() == Measuring::Abort {
-        debug!("dtp70: the operator aborted");
+        debug!("the operator aborted");
         return Err(AbortSource::Operator);
     }
     Ok(())
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
     use crate::error::AlignmentError;
@@ -356,7 +348,7 @@ mod tests {
         assert_eq!(
             grip_sheet(&mut instrument).unwrap_err(),
             GripFailure::BeforeGrip(Error::Sheet(SheetError::LampTooHot {
-                temperature: Celsius(48.0625)
+                temperature: Celsius::new(48.0625)
             }))
         );
         assert_eq!(script.sent(), ["MT"]);

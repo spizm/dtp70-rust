@@ -361,63 +361,67 @@ impl Refusal {
 
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Self::Form(form) = self
-            && !form.is_position_guard()
-        {
-            return write!(f, "Command not on the DTP70 driver's allow list (not sent): {form}");
+        /// A refusal by a position guard: what the move would have done, between the
+        /// guards' common opening and their hint.
+        fn guard(f: &mut fmt::Formatter<'_>, detail: fmt::Arguments<'_>) -> fmt::Result {
+            write!(
+                f,
+                "A DTP70 move outside the safe range was refused (nothing sent): {detail} - is \
+                 the chart printed at 100% scale and placed where the chart file says?"
+            )
         }
         match self {
+            Self::Form(form) if !form.is_position_guard() => {
+                write!(f, "Command not on the DTP70 driver's allow list (not sent): {form}")
+            }
             Self::MoveWhileBusy { location, reason } => {
-                return write!(
-                    f,
-                    "The DTP70 head was not moved to {location}; nothing was sent: {reason}"
-                );
+                write!(f, "The DTP70 head was not moved to {location}; nothing was sent: {reason}")
             }
-            Self::HeadAtCleaningPosition { command } => {
-                return write!(
-                    f,
-                    "{command} was refused (nothing sent): the DTP70 head may be at the optics \
-                     cleaning position - park it first (ML 00)"
-                );
-            }
-            _ => {}
-        }
-        f.write_str("A DTP70 move outside the safe range was refused (nothing sent): ")?;
-        match self {
-            Self::Form(form) => write!(f, "{form}")?,
+            Self::HeadAtCleaningPosition { command } => write!(
+                f,
+                "{command} was refused (nothing sent): the DTP70 head may be at the optics \
+                 cleaning position - park it first (ML 00)"
+            ),
+            Self::Form(form) => guard(f, format_args!("{form}")),
             Self::PositionUnknown { command } => {
-                write!(f, "{command} with the head position unknown")?;
+                guard(f, format_args!("{command} with the head position unknown"))
             }
             Self::ReverseOutsideRead { command, dy } => {
-                write!(f, "{command} feeds {dy} backwards outside a sheet read")?;
+                guard(f, format_args!("{command} feeds {dy} backwards outside a sheet read"))
             }
-            Self::XOutOfRange { command, to, min, max } => {
-                write!(f, "{command} would end at {to}, outside {}..={}", min.get(), max.get())?;
-            }
-            Self::NoSheet { command } => write!(f, "{command} feeds paper with no sheet held")?,
-            Self::ReverseTooLong { command, dy, max } => {
-                write!(f, "{command} feeds {dy} backwards, more than {max}")?;
-            }
-            Self::BelowFloor { command, to, floor } => match floor {
-                Some(floor) => write!(f, "{command} would end at {to}, below the grip at {floor}")?,
-                None => write!(f, "{command} feeds backwards with the grip position unknown")?,
-            },
-            Self::AboveCeiling { command, to, ceiling } => match ceiling {
-                Some(ceiling) => {
-                    write!(f, "{command} would end at {to}, beyond the chart's end at {ceiling}")?;
-                }
-                None => write!(f, "{command} feeds forwards with no chart being read")?,
-            },
-            Self::DiagonalScan { dy, max } => write!(
+            Self::XOutOfRange { command, to, min, max } => guard(
                 f,
-                "a diagonal row scan feeding {dy} (at most {max}, and only inside a sheet read)"
-            )?,
-            Self::BackwardScanOutsideRead => {
-                f.write_str("a backward alignment scan outside a sheet read")?;
+                format_args!("{command} would end at {to}, outside {}..={}", min.get(), max.get()),
+            ),
+            Self::NoSheet { command } => {
+                guard(f, format_args!("{command} feeds paper with no sheet held"))
             }
-            Self::MoveWhileBusy { .. } | Self::HeadAtCleaningPosition { .. } => {}
+            Self::ReverseTooLong { command, dy, max } => {
+                guard(f, format_args!("{command} feeds {dy} backwards, more than {max}"))
+            }
+            Self::BelowFloor { command, to, floor: Some(floor) } => {
+                guard(f, format_args!("{command} would end at {to}, below the grip at {floor}"))
+            }
+            Self::BelowFloor { command, floor: None, .. } => {
+                guard(f, format_args!("{command} feeds backwards with the grip position unknown"))
+            }
+            Self::AboveCeiling { command, to, ceiling: Some(ceiling) } => guard(
+                f,
+                format_args!("{command} would end at {to}, beyond the chart's end at {ceiling}"),
+            ),
+            Self::AboveCeiling { command, ceiling: None, .. } => {
+                guard(f, format_args!("{command} feeds forwards with no chart being read"))
+            }
+            Self::DiagonalScan { dy, max } => guard(
+                f,
+                format_args!(
+                    "a diagonal row scan feeding {dy} (at most {max}, and only inside a sheet read)"
+                ),
+            ),
+            Self::BackwardScanOutsideRead => {
+                guard(f, format_args!("a backward alignment scan outside a sheet read"))
+            }
         }
-        f.write_str(" - is the chart printed at 100% scale and placed where the chart file says?")
     }
 }
 
@@ -1073,7 +1077,6 @@ impl Mechanism {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::protocol::command::{

@@ -60,8 +60,8 @@ impl<C: Connect, K: Console> App<C, K> {
 pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(), CliError> {
     match &cli.command {
         Command::Read(args) => {
-            let mut plan = ReadPlan::new(args, app.standard_variable.as_deref())?;
-            plan.rescue_dir.clone_from(&app.rescue_dir);
+            let plan =
+                ReadPlan::new(args, app.standard_variable.as_deref(), app.rescue_dir.clone())?;
             read::read(&plan, &mut app.connect, &mut app.console, app.now)
         }
         Command::Chart(args) => generate::chart(args, &mut app.console, app.now),

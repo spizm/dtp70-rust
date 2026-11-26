@@ -3,12 +3,10 @@
 //! scenario the sim must have seen nothing the driver may not send and no move beyond the
 //! guards.
 
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    clippy::float_cmp,
-    clippy::too_many_lines,
-    reason = "tests"
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
 )]
 
 mod common;

@@ -2,7 +2,11 @@
 //! sequence of the Letter calibration sheet, its reflectances and diagnostics, and a read
 //! with the unit's timing and alignment stamps.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::float_cmp, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 mod common;
 

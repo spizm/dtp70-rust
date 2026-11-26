@@ -1,13 +1,6 @@
 //! The command line: what parses, what is refused, and what the help says.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::assert_is_empty,
-    reason = "tests"
-)]
+use std::path::PathBuf;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
@@ -23,6 +16,16 @@ fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("dtp70").chain(args.iter().copied()))
 }
 
+/// The plan for `args`, with the current directory for rescued readings.
+fn read_plan(args: &ReadArgs, environment_standard: Option<&str>) -> Result<ReadPlan, CliError> {
+    ReadPlan::new(args, environment_standard, PathBuf::from("."))
+}
+
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test helper: a failure stops the test where it happens"
+)]
 fn read_args(args: &[&str]) -> ReadArgs {
     match parse(args).unwrap().command {
         Command::Read(args) => *args,
@@ -30,6 +33,7 @@ fn read_args(args: &[&str]) -> ReadArgs {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn refused(args: &[&str]) -> (ErrorKind, String) {
     let error = parse(args).unwrap_err();
     (error.kind(), error.to_string())
@@ -92,7 +96,7 @@ fn every_option_of_read_is_accepted() {
         args.driver.tolerance.iter().map(|setting| setting.tolerance.name()).collect();
     assert_eq!(names, ["PatchOffset", "RecalTime"]);
     assert_eq!(args.device.selector(), DeviceSelector::Serial("002367".to_owned()));
-    let plan = ReadPlan::new(&args, None).unwrap();
+    let plan = read_plan(&args, None).unwrap();
     assert_eq!(plan.format, OutputFormat::Json);
     assert_eq!(plan.standard, CalibrationStandard::Xrga);
     assert_eq!(plan.first_sheet, Some(2));
@@ -111,7 +115,7 @@ fn every_option_of_read_is_accepted() {
 
 #[test]
 fn the_defaults_are_the_drivers() {
-    let plan = ReadPlan::new(&read_args(&["read", "c.ti2", "o.ti3"]), None).unwrap();
+    let plan = read_plan(&read_args(&["read", "c.ti2", "o.ti3"]), None).unwrap();
     assert_eq!(plan.standard, CalibrationStandard::Xrdi);
     assert_eq!(plan.format, OutputFormat::Ti3);
     let expected =
@@ -124,7 +128,7 @@ fn the_format_follows_the_extension_unless_given() {
     let format = |args: &[&str]| {
         let mut full = vec!["read"];
         full.extend_from_slice(args);
-        ReadPlan::new(&read_args(&full), None).unwrap().format
+        read_plan(&read_args(&full), None).unwrap().format
     };
     assert_eq!(format(&["c.ti2", "o.ti3"]), OutputFormat::Ti3);
     assert_eq!(format(&["c.ti2", "o.JSON"]), OutputFormat::Json);
@@ -140,7 +144,7 @@ fn the_calibration_standard_comes_from_the_option_then_the_environment() {
         let mut full = vec!["read"];
         full.extend_from_slice(args);
         full.extend(["c.ti2", "o"]);
-        ReadPlan::new(&read_args(&full), environment).unwrap().standard
+        read_plan(&read_args(&full), environment).unwrap().standard
     };
     assert_eq!(standard(&[], Some("XRGA")), CalibrationStandard::Xrga);
     assert_eq!(standard(&[], Some("GMDI")), CalibrationStandard::Gmdi);
@@ -182,7 +186,7 @@ fn bad_values_are_usage_errors() {
         assert!(message.contains(fragment), "{args:?}: {message}");
     }
     // A value that parses but the driver refuses is a usage error from the plan.
-    let plan = ReadPlan::new(&read_args(&["read", "--expected-reads", "60", "c", "o"]), None);
+    let plan = read_plan(&read_args(&["read", "--expected-reads", "60", "c", "o"]), None);
     let error = plan.unwrap_err();
     assert!(matches!(error, CliError::Usage(_)));
     assert_eq!(error.status(), ExitStatus::Usage);

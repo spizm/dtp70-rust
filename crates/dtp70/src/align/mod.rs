@@ -29,12 +29,10 @@
 mod edge;
 mod mapping;
 #[cfg(all(test, feature = "sim"))]
-#[allow(
+#[expect(
     clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::panic,
     clippy::cast_possible_truncation,
-    reason = "tests"
+    reason = "test helpers unwrap (clippy does not take a cfg(all(test, ...)) module for test code), and cast small, known values"
 )]
 mod tests;
 
@@ -53,7 +51,9 @@ use crate::mechanism::{
 };
 use crate::operator::Operator;
 use crate::options::Tolerances;
-use crate::protocol::command::{AlignmentScan, HeadMove, Location, Mnemonic, ScanDirection};
+use crate::protocol::command::{
+    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection,
+};
 use crate::session::check_abort;
 use crate::transport::{Clock, Transport};
 use crate::units::{Millimetres, ScaleFactors, XTicks, YTicks};
@@ -122,7 +122,7 @@ pub(crate) fn nominal_mapping<T: Transport, C: Clock>(
     instrument.move_to_location(Location::Plaque)?;
     let plaque = instrument.head_position()?;
     let mapping = ChartMapping::nominal(plaque.x, scale);
-    debug!("dtp70: plaque X {}, nominal dX {:.3} mm", plaque.x.get(), mapping.offset().x.get());
+    debug!("plaque X {}, nominal dX {:.3} mm", plaque.x.get(), mapping.offset().x.get());
     Ok(mapping)
 }
 
@@ -136,7 +136,7 @@ pub(crate) fn read_alignment_divisor<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<AlignmentDivisor, Error> {
     let divisor = instrument.alignment_divisor()?;
-    debug!("dtp70: AF {divisor}");
+    debug!("AF {divisor}");
     AlignmentDivisor::new(divisor).ok_or_else(|| AlignmentError::NoAlignmentDivisor.into())
 }
 
@@ -147,8 +147,7 @@ pub(crate) fn read_alignment_divisor<T: Transport, C: Clock>(
 #[derive(Debug, Clone, PartialEq)]
 struct ScanRecords {
     samples: Vec<crate::align::AlignmentSample>,
-    start_x: i32,
-    start_y: i32,
+    start: Position,
 }
 
 /// Whether the first record lies near the scan's start and the last near where the
@@ -156,8 +155,8 @@ struct ScanRecords {
 fn records_fit_scan(
     samples: &[AlignmentSample],
     divisor: AlignmentDivisor,
-    start: (i32, i32),
-    stop: (i32, i32),
+    start: Position,
+    stop: Position,
 ) -> bool {
     let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
         return true;
@@ -166,10 +165,11 @@ fn records_fit_scan(
         (divisor.to_ticks(start_ticks, f64::from(record)) - f64::from(expected)).abs()
             <= POSITION_TOLERANCE_TICKS
     };
-    near(start.0, first.x, start.0)
-        && near(start.1, first.y, start.1)
-        && near(start.0, last.x, stop.0)
-        && near(start.1, last.y, stop.1)
+    let (start_x, start_y) = (start.x.get(), start.y.get());
+    near(start_x, first.x, start_x)
+        && near(start_y, first.y, start_y)
+        && near(start_x, last.x, stop.x.get())
+        && near(start_y, last.y, stop.y.get())
 }
 
 /// `AS 540 n dir 0` from the current position, which must be known, then `XY`. **Moves
@@ -189,7 +189,7 @@ fn alignment_scan<T: Transport, C: Clock>(
     let samples = decode_records(&records);
     if samples.len() != usize::from(scan.steps()) {
         debug!(
-            "dtp70: AS n {} dir {} returned {} records",
+            "AS n {} dir {} returned {} records",
             scan.steps(),
             scan.direction().byte(),
             samples.len()
@@ -197,7 +197,7 @@ fn alignment_scan<T: Transport, C: Clock>(
     }
     let max_counts = samples.iter().map(|sample| i32::from(sample.counts)).max();
     debug!(
-        "dtp70: AS n {} dir {} from {} {}: {} records, max count {max_counts:?}",
+        "AS n {} dir {} from {} {}: {} records, max count {max_counts:?}",
         scan.steps(),
         scan.direction().byte(),
         x.get(),
@@ -205,34 +205,39 @@ fn alignment_scan<T: Transport, C: Clock>(
         samples.len()
     );
 
-    let (travel_x, travel_y) = (scan.dx().get(), scan.dy().get());
-    let expected = (x.get().saturating_add(travel_x), y.get().saturating_add(travel_y));
+    let expected = Position { x: x.saturating_add(scan.dx()), y: y.saturating_add(scan.dy()) };
     let stop = instrument.head_position()?;
-    let stop = (stop.x.get(), stop.y.get());
-    if stop.0.abs_diff(expected.0) > END_TOLERANCE_TICKS
-        || stop.1.abs_diff(expected.1) > END_TOLERANCE_TICKS
+    if stop.x.abs_diff(expected.x) > END_TOLERANCE_TICKS
+        || stop.y.abs_diff(expected.y) > END_TOLERANCE_TICKS
     {
         debug!(
-            "dtp70: head at {} {} after AS, expected {} {}: the AS semantics assumed are wrong",
-            stop.0, stop.1, expected.0, expected.1
+            "head at {} {} after AS, expected {} {}: the AS semantics assumed are wrong",
+            stop.x.get(),
+            stop.y.get(),
+            expected.x.get(),
+            expected.y.get()
         );
         return Err(AlignmentError::PositionMismatch.into());
     }
 
-    let start = (stop.0.saturating_sub(travel_x), stop.1.saturating_sub(travel_y));
+    let start =
+        Position { x: stop.x.saturating_sub(scan.dx()), y: stop.y.saturating_sub(scan.dy()) };
     if max_counts.is_some_and(|max| max < DARK_MAX_COUNTS) {
-        debug!("dtp70: every AS count below {DARK_MAX_COUNTS}: lamp off during AS?");
+        debug!("every AS count below {DARK_MAX_COUNTS}: lamp off during AS?");
         return Err(CalibrationError::LampReset.into());
     }
     if !records_fit_scan(&samples, divisor, start, stop) {
         debug!(
-            "dtp70: AS record positions don't fit the scan {} {} .. {} {}: the record units \
+            "AS record positions don't fit the scan {} {} .. {} {}: the record units \
              assumed are wrong",
-            start.0, start.1, stop.0, stop.1
+            start.x.get(),
+            start.y.get(),
+            stop.x.get(),
+            stop.y.get()
         );
         return Err(AlignmentError::PositionMismatch.into());
     }
-    Ok(ScanRecords { samples, start_x: start.0, start_y: start.1 })
+    Ok(ScanRecords { samples, start })
 }
 
 /// One alignment scan, then the edge rule on its records with `trim_start` dropped at
@@ -254,8 +259,8 @@ fn scan_for_edge<T: Transport, C: Clock>(
         .and_then(|kept| records.samples.get(trim_start..trim_start + kept))
         .and_then(|samples| find_edge(samples, kind));
     Ok(edge.map(|edge| InstrumentPoint {
-        x_ticks: divisor.to_ticks(records.start_x, edge.x),
-        y_ticks: divisor.to_ticks(records.start_y, edge.y),
+        x_ticks: divisor.to_ticks(records.start.x.get(), edge.x),
+        y_ticks: divisor.to_ticks(records.start.y.get(), edge.y),
     }))
 }
 
@@ -315,7 +320,7 @@ fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
     let mut dx = i64::from(target.x.get()) + i64::from(extra_x) - i64::from(head.x.get());
     let mut dy = i64::from(target.y.get()) - i64::from(head.y.get());
     while dy < -max_reverse {
-        debug!("dtp70: reverse feed of {} ticks split, moving {max_reverse} first", -dy);
+        debug!("reverse feed of {} ticks split, moving {max_reverse} first", -dy);
         move_head(instrument, dx, -max_reverse)?;
         dx = 0;
         dy += max_reverse;
@@ -363,9 +368,7 @@ fn edge_scan_start_y(
         let floor_y_mm =
             mapping.chart_y_at_instrument_y(x, f64::from(floor.get().saturating_add(1))).get();
         if start_y_mm < floor_y_mm {
-            debug!(
-                "dtp70: edge scan start y {start_y_mm:.2} raised to {floor_y_mm:.2} mm (GP position)"
-            );
+            debug!("edge scan start y {start_y_mm:.2} raised to {floor_y_mm:.2} mm (GP position)");
             start_y_mm = floor_y_mm;
         }
     }
@@ -404,21 +407,21 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
     let (x_mm, y_mm) = (centre.x.get(), centre.y.get());
     let start_x_mm = x_mm - dx_mm / 2.0;
     let start_y_mm =
-        edge_scan_start_y(mapping, mechanism.y_floor(), Millimetres(start_x_mm), y_mm, dy_mm);
+        edge_scan_start_y(mapping, mechanism.y_floor(), Millimetres::new(start_x_mm), y_mm, dy_mm);
     let end_y_mm = y_mm + dy_mm / 2.0;
     if dy_mm > 0.0 && end_y_mm <= start_y_mm {
         debug!(
-            "dtp70: edge window {:.2}..{end_y_mm:.2} mm ends before its raised start \
+            "edge window {:.2}..{end_y_mm:.2} mm ends before its raised start \
              {start_y_mm:.2} mm, not scanned",
             y_mm - dy_mm / 2.0
         );
         return WindowPlan::NoEdge;
     }
 
-    let lengths =
-        mapping.chart_length_to_ticks(Millimetres(dx_mm), Millimetres(end_y_mm - start_y_mm));
+    let lengths = mapping
+        .chart_length_to_ticks(Millimetres::new(dx_mm), Millimetres::new(end_y_mm - start_y_mm));
     let Ok((dx, dy)) = lengths else {
-        debug!("dtp70: edge window maps to no finite ticks, not scanned");
+        debug!("edge window maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
     let Some((direction, steps)) = scan_direction(dx, dy) else {
@@ -429,14 +432,14 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
     let steps = match u16::try_from(steps) {
         Ok(steps) if u32::from(steps) + run_ups <= u32::from(direction.max_steps()) => steps,
         _ => {
-            debug!("dtp70: edge window of {steps} ticks is too large, not scanned");
+            debug!("edge window of {steps} ticks is too large, not scanned");
             return WindowPlan::NoEdge;
         }
     };
 
     let start = ChartPoint::new(start_x_mm, start_y_mm);
     let Ok(start_ticks) = mapping.chart_to_instrument(start) else {
-        debug!("dtp70: edge window start maps to no finite ticks, not scanned");
+        debug!("edge window start maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
     let (start_x, start_y) = (start_ticks.x.get(), start_ticks.y.get());
@@ -456,7 +459,7 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
         || mechanism.y_beyond_ceiling_after_move(end_y)
     {
         debug!(
-            "dtp70: edge window X {}..{}, Y {}..{} ticks leaves the limits, not scanned",
+            "edge window X {}..{}, Y {}..{} ticks leaves the limits, not scanned",
             low_x.get(),
             high_x.get(),
             start_y.get(),
@@ -583,21 +586,22 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
     let offset_mm = (left_to_right.x_ticks - right_to_left.x_ticks) * scale.x_mm_per_tick();
     if offset_mm.abs() > MAX_FORWARD_OFFSET_MM {
         debug!(
-            "dtp70: forward offset {offset_mm:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks) is \
+            "forward offset {offset_mm:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks) is \
              more than {MAX_FORWARD_OFFSET_MM:.1} mm: another crossing was taken",
             right_to_left.x_ticks, left_to_right.x_ticks
         );
-        return Err(
-            AlignmentError::ForwardOffsetImplausible { offset: Millimetres(offset_mm) }.into()
-        );
+        return Err(AlignmentError::ForwardOffsetImplausible {
+            offset: Millimetres::new(offset_mm),
+        }
+        .into());
     }
     debug!(
-        "dtp70: forward offset {offset_mm:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks)",
+        "forward offset {offset_mm:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks)",
         right_to_left.x_ticks, left_to_right.x_ticks
     );
     Ok(Some((
         right_to_left,
-        ForwardOffset { offset: Millimetres(offset_mm), runout: XTicks::new(runout) },
+        ForwardOffset { offset: Millimetres::new(offset_mm), runout: XTicks::new(runout) },
     )))
 }
 
@@ -654,7 +658,7 @@ fn search_top_edge<T: Transport, C: Clock>(
         for multiple in TOP_EDGE_PROBE_MULTIPLES {
             let probe_x = centre_x.get() + multiple * probe_step.get();
             let window = EdgeWindow {
-                centre: ChartPoint { x: Millimetres(probe_x), y: top_y },
+                centre: ChartPoint { x: Millimetres::new(probe_x), y: top_y },
                 dx_mm: 0.0,
                 dy_mm: *window_mm,
                 forward_offset_pair: false,
@@ -670,7 +674,7 @@ fn search_top_edge<T: Transport, C: Clock>(
                 }
                 Ok(WindowScan::Scanned(Some(edge))) => {
                     debug!(
-                        "dtp70: top edge at x {probe_x:.2} mm (window {window_mm:.0} mm): \
+                        "top edge at x {probe_x:.2} mm (window {window_mm:.0} mm): \
                          {:.2} {:.2} ticks",
                         edge.x_ticks, edge.y_ticks
                     );
@@ -683,7 +687,7 @@ fn search_top_edge<T: Transport, C: Clock>(
                 // Only a command sent fails: the window was tried.
                 Err(error) => return (Err(error), scans + 1),
             }
-            debug!("dtp70: no top edge at x {probe_x:.2} mm (window {window_mm:.0} mm)");
+            debug!("no top edge at x {probe_x:.2} mm (window {window_mm:.0} mm)");
             if let Err(abort) = check_abort(instrument, operator) {
                 return (Err(abort.into()), scans);
             }
@@ -791,8 +795,8 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     let mark_width = chart.pitch_x();
     let top_y = chart.top_y();
     let left_mark_x = chart.left_bar_outer_x();
-    let left_centre = Millimetres(left_mark_x.get() + mark_width.get() / 2.0);
-    let right_centre = Millimetres(chart.right_bar_inner_x().get() + mark_width.get() / 2.0);
+    let left_centre = Millimetres::new(left_mark_x.get() + mark_width.get() / 2.0);
+    let right_centre = Millimetres::new(chart.right_bar_inner_x().get() + mark_width.get() / 2.0);
     let mut window_mm = 2.0 * tolerances.patch_location().get();
 
     // 1. The top edges: the first probe of each mark moves toward the grid.
@@ -803,7 +807,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         &nominal,
         left_centre,
         top_y,
-        Millimetres(mark_width.get() / 2.0),
+        Millimetres::new(mark_width.get() / 2.0),
         &mut window_mm,
     );
     progress.top_edge_scans[0] = scans;
@@ -815,7 +819,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         &nominal,
         right_centre,
         top_y,
-        Millimetres(-mark_width.get() / 2.0),
+        Millimetres::new(-mark_width.get() / 2.0),
         &mut window_mm,
     );
     progress.top_edge_scans[1] = scans;
@@ -830,17 +834,17 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         right,
     )
     .ok_or_else(|| {
-        debug!("dtp70: the mark-to-head mapping fit failed (zero distance between the marks)");
+        debug!("the mark-to-head mapping fit failed (zero distance between the marks)");
         Error::from(AlignmentError::AlignmentFailed)
     })?;
     let rotation_deg = mapping.rotation_deg();
     debug!(
-        "dtp70: rotation fit: dX {:.3} dY {:.3} dA {rotation_deg:.4} deg",
+        "rotation fit: dX {:.3} dY {:.3} dA {rotation_deg:.4} deg",
         mapping.offset().x.get(),
         mapping.offset().y.get()
     );
     if rotation_deg.abs() > crate::mechanism::MAX_SKEW_DEG {
-        debug!("dtp70: sheet rotated {rotation_deg:.2} degrees, more than 1");
+        debug!("sheet rotated {rotation_deg:.2} degrees, more than 1");
         return Err(AlignmentError::SkewTooLarge { rotation_deg }.into());
     }
 
@@ -851,7 +855,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     let window = EdgeWindow {
         centre: ChartPoint {
             x: left_mark_x,
-            y: Millimetres(top_y.get() + chart.pitch_y().get() / 2.0),
+            y: Millimetres::new(top_y.get() + chart.pitch_y().get() / 2.0),
         },
         dx_mm: -2.0 * tolerances.patch_offset().get(),
         dy_mm: 0.0,
@@ -873,9 +877,10 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         x_ticks: edge.x_ticks.trunc(),
         y_ticks: edge.y_ticks.trunc(),
     });
-    mapping = mapping.shifted(Millimetres(left_mark_x.get() - edge_mm.x.get()), Millimetres(0.0));
+    mapping = mapping
+        .shifted(Millimetres::new(left_mark_x.get() - edge_mm.x.get()), Millimetres::new(0.0));
     debug!(
-        "dtp70: left mark outer edge at {:.3} mm, expected {:.3}: dX {:.3}",
+        "left mark outer edge at {:.3} mm, expected {:.3}: dX {:.3}",
         edge_mm.x.get(),
         left_mark_x.get(),
         mapping.offset().x.get()
@@ -896,7 +901,7 @@ fn log_scans(
     scans: [u32; 2],
 ) -> Result<InstrumentPoint, Error> {
     if result.is_err() {
-        debug!("dtp70: top edge scans sent: {} + {}", scans[0], scans[1]);
+        debug!("top edge scans sent: {} + {}", scans[0], scans[1]);
     }
     result
 }
@@ -948,8 +953,8 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
 ) -> Result<Millimetres, Error> {
     instrument.head_position()?;
     let (dx, dy) = match check {
-        RowCheck::Y { length, .. } => (Millimetres(0.0), length),
-        RowCheck::X { length, .. } => (-length, Millimetres(0.0)),
+        RowCheck::Y { length, .. } => (Millimetres::new(0.0), length),
+        RowCheck::X { length, .. } => (-length, Millimetres::new(0.0)),
     };
     let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy)?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
@@ -958,7 +963,7 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
     let scan = AlignmentScan::new(direction, u16::try_from(steps).unwrap_or(u16::MAX))?;
     let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?.ok_or_else(|| {
         debug!(
-            "dtp70: no {} edge found: page aborted",
+            "no {} edge found: page aborted",
             match check {
                 RowCheck::Y { .. } => "row",
                 RowCheck::X { .. } => "bar",
@@ -988,23 +993,23 @@ pub(crate) fn correct_row_offset<T: Transport, C: Clock>(
         ),
     };
     debug!(
-        "dtp70: {axis} edge at {measured_mm:.3} mm, expected {expected_mm:.3}: offset \
+        "{axis} edge at {measured_mm:.3} mm, expected {expected_mm:.3}: offset \
          {offset_mm:+.3} (limit {limit_mm:.2})"
     );
     if offset_mm.abs() > limit_mm {
-        debug!("dtp70: {axis} offset {offset_mm:.2} mm exceeds {limit_mm:.2} mm: page aborted");
+        debug!("{axis} offset {offset_mm:.2} mm exceeds {limit_mm:.2} mm: page aborted");
         return Err(AlignmentError::RowOffsetExceeded {
             axis,
-            offset: Millimetres(offset_mm),
-            limit: Millimetres(limit_mm),
+            offset: Millimetres::new(offset_mm),
+            limit: Millimetres::new(limit_mm),
         }
         .into());
     }
     *mapping = match axis {
-        AlignmentAxis::Y => mapping.shifted(Millimetres(0.0), Millimetres(offset_mm)),
-        AlignmentAxis::X => mapping.shifted(Millimetres(offset_mm), Millimetres(0.0)),
+        AlignmentAxis::Y => mapping.shifted(Millimetres::new(0.0), Millimetres::new(offset_mm)),
+        AlignmentAxis::X => mapping.shifted(Millimetres::new(offset_mm), Millimetres::new(0.0)),
     };
-    Ok(Millimetres(offset_mm))
+    Ok(Millimetres::new(offset_mm))
 }
 
 /// The offsets the checks before a row measured: applied, or, for a check that failed

@@ -57,12 +57,13 @@
 //! - Patches are in the chart's order, padding patches left out. Numbers are
 //!   not rounded.
 
+use dtp70::Band;
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 
 use super::{Measurement, OutputError, Provenance};
 use crate::chart::Chart;
-use crate::colorimetry::{BAND_COUNT, SpectrumExt, band_wavelengths_nm};
+use crate::colorimetry::{SpectrumExt, band_wavelengths_nm};
 
 /// Value of `schema`.
 pub const SCHEMA: &str = "dtp70-measurement";
@@ -115,7 +116,7 @@ struct KeywordInfo<'a> {
 #[derive(Serialize)]
 struct Spectral {
     band_count: usize,
-    wavelengths_nm: [f64; BAND_COUNT],
+    wavelengths_nm: [f64; Band::COUNT],
 }
 
 #[derive(Serialize)]
@@ -124,7 +125,7 @@ struct PatchInfo<'a> {
     location: &'a str,
     device: Device<'a>,
     xyz: XyzInfo,
-    spectrum: [f64; BAND_COUNT],
+    spectrum: [f64; Band::COUNT],
 }
 
 #[derive(Serialize)]
@@ -192,7 +193,7 @@ pub fn render(
                 .map(|k| KeywordInfo { name: &k.name, value: &k.value })
                 .collect(),
         },
-        spectral: Spectral { band_count: BAND_COUNT, wavelengths_nm: band_wavelengths_nm() },
+        spectral: Spectral { band_count: Band::COUNT, wavelengths_nm: band_wavelengths_nm() },
         patches,
     };
     let mut text = serde_json::to_string_pretty(&document)?;

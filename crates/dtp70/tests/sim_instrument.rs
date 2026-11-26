@@ -4,7 +4,11 @@
 //! defaults of `sim::Constants`, `Optics`, `Mechanics` and `Timing`, as their
 //! documentation gives them) and the reference sequence `fixtures/letter-sequence.txt`.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 mod common;
 
@@ -54,7 +58,7 @@ fn identity_and_factory_constants() {
         let expected = 78_450_000 + (nominal - 400) * 40_000;
         assert_eq!(instrument.plaque_reflectance(band).unwrap(), i32::try_from(expected).unwrap());
         // The optics' plaque is the one LW reports.
-        let plaque = Optics::default().plaque[band.index()];
+        let plaque = Optics::default().plaque[band];
         assert!((plaque - f64::from(expected) / 1e8).abs() < 1e-12, "{band:?}: {plaque}");
     }
     assert_eq!(instrument.uv_ratio(UvRatioIndex::Zero).unwrap(), 3_616_000);

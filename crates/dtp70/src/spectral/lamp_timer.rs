@@ -6,8 +6,8 @@
 
 use crate::spectral::record::Reading;
 
-/// Milliseconds in one unit of the lamp timer.
-pub const MS_PER_UNIT: f64 = 5.0;
+/// Milliseconds in one unit of the lamp timer (word 17 of a reading).
+pub const MS_PER_UNIT: u16 = 5;
 
 /// The range of the 16-bit lamp timer, in units: it counts 0 to 65,535 and wraps.
 const WRAP_UNITS: f64 = 65_536.0;
@@ -38,13 +38,13 @@ impl LampTime {
     /// The time in milliseconds.
     #[must_use]
     pub fn milliseconds(self) -> f64 {
-        MS_PER_UNIT * self.0
+        f64::from(MS_PER_UNIT) * self.0
     }
 
     /// How long after `earlier` this time is, in milliseconds: `(self - earlier) * 5`.
     #[must_use]
     pub fn milliseconds_since(self, earlier: Self) -> f64 {
-        (self.0 - earlier.0) * MS_PER_UNIT
+        (self.0 - earlier.0) * f64::from(MS_PER_UNIT)
     }
 }
 
@@ -123,15 +123,6 @@ impl LampTimer {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::manual_midpoint,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
     use crate::spectral::test_data::READING_RECORD;

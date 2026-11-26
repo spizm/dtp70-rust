@@ -126,7 +126,7 @@ pub(crate) fn start_session<T: Transport, C: Clock>(
             break answer;
         }
         debug!(
-            "dtp70: the reply to MN is not a model name ({}): a stale reply from an earlier \
+            "the reply to MN is not a model name ({}): a stale reply from an earlier \
              session? Reading the next one",
             describe(&answer)
         );
@@ -136,7 +136,7 @@ pub(crate) fn start_session<T: Transport, C: Clock>(
             Err(error) => answer = Err(error),
             Ok(None) => {
                 debug!(
-                    "dtp70: nothing behind the last reply to MN, so it was MN's own: the link \
+                    "nothing behind the last reply to MN, so it was MN's own: the link \
                      is in step"
                 );
                 break if is_user_abort_status(&answer) {
@@ -150,17 +150,17 @@ pub(crate) fn start_session<T: Transport, C: Clock>(
     // Events queued with stale replies belong to the earlier session.
     instrument.events_mut().clear();
     let reply = answer.inspect_err(|error| match error {
-        Error::Transport(TransportError::Timeout) => debug!(
-            "dtp70: no reply to MN: the DTP70 is not responding, power-cycle it and try again"
-        ),
-        error => debug!("dtp70: MN failed: {error}"),
+        Error::Transport(TransportError::Timeout) => {
+            debug!("no reply to MN: the DTP70 is not responding, power-cycle it and try again");
+        }
+        error => debug!("MN failed: {error}"),
     })?;
     if !reply.starts_with(MODEL_NAME) {
-        debug!("dtp70: MN answered '{reply}', not a DTP70");
+        debug!("MN answered '{reply}', not a DTP70");
         return Err(Error::UnknownModel { reply: reply.to_display_string() });
     }
     let model = Model(reply.to_display_string());
-    debug!("dtp70: communications OK, model '{model}'");
+    debug!("communications OK, model '{model}'");
     Ok(model)
 }
 
@@ -177,14 +177,14 @@ fn describe(answer: &Result<TextReply, Error>) -> String {
 fn ask_model_again_while_aborted<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<TextReply, Error> {
-    debug!("dtp70: MN's own answer was 0x14 (button held?): asking again while it is 0x14");
+    debug!("MN's own answer was 0x14 (button held?): asking again while it is 0x14");
     let polled =
         poll_while_user_abort(instrument, FirstPoll::AfterInterval, Instrument::model_name);
     match &polled.result {
         Err(Error::Aborted(AbortSource::ButtonStuck)) => {
-            debug!("dtp70: MN still answered 0x14 after {} polls (20 s)", polled.polls);
+            debug!("MN still answered 0x14 after {} polls (20 s)", polled.polls);
         }
-        _ => debug!("dtp70: MN answered after {} polls", polled.polls),
+        _ => debug!("MN answered after {} polls", polled.polls),
     }
     polled.result
 }
@@ -201,7 +201,7 @@ fn optional<T: Transport, C: Clock>(
             if let Some(death) = death_error(instrument) {
                 return Err(death);
             }
-            debug!("dtp70: {what} failed ({error}), not loaded");
+            debug!("{what} failed ({error}), not loaded");
             Ok(None)
         }
     }
@@ -220,7 +220,7 @@ fn read_firmware_version<T: Transport, C: Clock>(
     let model_again = matches!(&answer, Ok(reply) if reply.starts_with(MODEL_NAME));
     if model_again {
         debug!(
-            "dtp70: VI 01 answered with the model name: one reply out of step (a stale MN \
+            "VI 01 answered with the model name: one reply out of step (a stale MN \
              reply at the session start). Reading the next one"
         );
         answer = instrument.read_next_reply(ReadVersion(VersionId::Firmware));
@@ -228,7 +228,7 @@ fn read_firmware_version<T: Transport, C: Clock>(
             return Err(instrument.declare_out_of_step());
         }
     } else if matches!(&answer, Ok(reply) if !reply.starts_with(FIRMWARE_PREFIX)) {
-        debug!("dtp70: the VI 01 reply does not start with 'X-Rite'");
+        debug!("the VI 01 reply does not start with 'X-Rite'");
     }
     optional(instrument, answer, "VI 01")
 }
@@ -247,10 +247,10 @@ fn read_identity<T: Transport, C: Clock>(
     let identity =
         Identity { model: model.0.clone(), firmware_version, boot_version, serial_number };
     let unknown = "(not read)";
-    info!("dtp70: model:         {}", identity.model);
-    info!("dtp70: firmware:      {}", identity.firmware_version.as_deref().unwrap_or(unknown));
-    info!("dtp70: boot:          {}", identity.boot_version.as_deref().unwrap_or(unknown));
-    info!("dtp70: serial number: {}", identity.serial_number.as_deref().unwrap_or(unknown));
+    info!("model:         {}", identity.model);
+    info!("firmware:      {}", identity.firmware_version.as_deref().unwrap_or(unknown));
+    info!("boot:          {}", identity.boot_version.as_deref().unwrap_or(unknown));
+    info!("serial number: {}", identity.serial_number.as_deref().unwrap_or(unknown));
     Ok(identity)
 }
 
@@ -297,7 +297,7 @@ pub(crate) fn identify<T: Transport, C: Clock, K>(
             return Ok((identity, constants));
         }
         debug!(
-            "dtp70: a query was answered 0x14 (button held?): waiting for the release, then \
+            "a query was answered 0x14 (button held?): waiting for the release, then \
              reading again"
         );
         let released = wait_button_release(instrument, options);
@@ -306,7 +306,7 @@ pub(crate) fn identify<T: Transport, C: Clock, K>(
         }
         if matches!(released, Err(Error::Aborted(AbortSource::ButtonStuck))) || round >= INIT_ROUNDS
         {
-            debug!("dtp70: still answered 0x14 after {round} rounds");
+            debug!("still answered 0x14 after {round} rounds");
             return Err(AbortSource::ButtonStuck.into());
         }
         round = round.saturating_add(1);
@@ -337,23 +337,23 @@ pub(crate) fn finish_initialisation<T: Transport, C: Clock>(
     options: &Options,
 ) -> Result<(), Error> {
     if options.eject_at_init {
-        info!("dtp70: initialisation: eject (EP) to start from a known state");
+        info!("initialisation: eject (EP) to start from a known state");
         if let Err(error) = eject_sheet(instrument) {
-            debug!("dtp70: the initialisation's eject failed: {error}");
+            debug!("the initialisation's eject failed: {error}");
         }
         if let Some(death) = death_error(instrument) {
             return Err(death);
         }
     } else {
-        info!("dtp70: initialisation: no eject (no sheet assumed)");
+        info!("initialisation: no eject (no sheet assumed)");
         instrument.assume_no_sheet();
     }
-    info!("dtp70: initialisation: settings HS 1000, LM 1, SR 100");
+    info!("initialisation: settings HS 1000, LM 1, SR 100");
     instrument.set_head_speed(HeadSpeed::BASE)?;
     instrument.set_lamp_mode(LampMode::On)?;
     instrument.set_sample_rate(SampleRate::PerSecond100)?;
-    debug!("dtp70: instrument initialised");
-    info!("dtp70: initialisation: LED idle (IS 00)");
+    debug!("instrument initialised");
+    info!("initialisation: LED idle (IS 00)");
     set_led(instrument, options, LedState::Idle)
 }
 
@@ -373,21 +373,20 @@ pub(crate) fn close_session<T: Transport, C: Clock>(
     let sheet_held = instrument.mechanism().sheet().is_held();
     if lamp_may_be_on || sheet_held {
         debug!(
-            "dtp70: close: finishing the page (lamp may be on {lamp_may_be_on}, sheet held {sheet_held})"
+            "close: finishing the page (lamp may be on {lamp_may_be_on}, sheet held {sheet_held})"
         );
         if let Err(error) = finish_page(instrument) {
-            debug!("dtp70: close: {error}");
+            debug!("close: {error}");
         }
     }
     if stage == SessionStage::Initialised && !instrument.is_session_dead() {
-        info!("dtp70: close: LED idle (IS 00 if not already)");
+        info!("close: LED idle (IS 00 if not already)");
         // Nothing more is sent after this, so a death here needs no report.
         let _ = set_led(instrument, options, LedState::Idle);
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
     use crate::error::ProtocolError;

@@ -2,14 +2,6 @@
 //! stale or foreign partial file, a partial file left without `--resume`, and
 //! a result that cannot be written at the end of a read.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    reason = "tests"
-)]
-
 mod common;
 
 use std::cell::RefCell;
@@ -222,6 +214,7 @@ thread_local! {
 
 /// The fixed time, after making every path of [`TO_BREAK`] a non-empty
 /// directory. A read asks for the time just before it writes its files.
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn now_breaking_the_files() -> Timestamp {
     TO_BREAK.with_borrow(|paths| {
         for path in paths {

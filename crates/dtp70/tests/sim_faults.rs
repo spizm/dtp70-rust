@@ -1,7 +1,11 @@
 //! Every fault the simulated instrument can inject, seen through the driver's
 //! `Instrument` API.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 mod common;
 
