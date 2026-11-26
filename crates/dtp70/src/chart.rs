@@ -66,16 +66,16 @@ pub const MAX_SHEET_LENGTH_MM: f64 = 381.0;
 pub const MAX_HALF_WIDTH_MM: f64 = 112.5;
 
 /// Tolerance of the zero and unit tests on the grid's arguments, mm.
-pub const GEOMETRY_EPSILON_MM: f64 = 1e-3;
+const GEOMETRY_EPSILON_MM: f64 = 1e-3;
 
 /// The measuring aperture, mm: a reading averages a spot this wide. The value the
 /// driver's numerics use (patch windows, edge scans); the vendor specifies a spot of
 /// 3.2 mm diameter.
-pub const APERTURE_MM: f64 = 3.4;
+pub(crate) const APERTURE_MM: f64 = 3.4;
 
 /// How far right of the white plaque the centre line of a sheet lies, mm (the instrument
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
-pub const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
+pub(crate) const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
 
 /// A point, or a displacement, on the chart: mm in the device frame.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -121,7 +121,7 @@ impl ChartGrid {
     /// origin (0, 0), pass increment (1, 0) and step increment (0, 1), each within
     /// [`GEOMETRY_EPSILON_MM`].
     #[must_use]
-    pub fn is_unit_grid(&self) -> bool {
+    fn is_unit_grid(&self) -> bool {
         let near =
             |value: Millimetres, target: f64| (value.get() - target).abs() < GEOMETRY_EPSILON_MM;
         near(self.origin.x, 0.0)
@@ -137,7 +137,7 @@ impl ChartGrid {
 /// `HeadSlowdown` and `PatchExclusion` tolerances. A chart whose window is not above 0
 /// cannot be read (check 11), and the row head speed is set from it.
 #[must_use]
-pub fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
+pub(crate) fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
     Millimetres::new(
         patch_width.get()
             - APERTURE_MM
@@ -149,7 +149,10 @@ pub fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millim
 /// The nominal x of the sheet's centre line in instrument mm: the white plaque's head X
 /// plus [`PLAQUE_TO_CENTRE_MM`].
 #[must_use]
-pub fn nominal_centre_line_x(plaque_x: crate::units::XTicks, scale: &ScaleFactors) -> Millimetres {
+pub(crate) fn nominal_centre_line_x(
+    plaque_x: crate::units::XTicks,
+    scale: &ScaleFactors,
+) -> Millimetres {
     Millimetres::new(f64::from(plaque_x.get()) * scale.x_mm_per_tick() + PLAQUE_TO_CENTRE_MM)
 }
 

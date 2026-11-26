@@ -22,28 +22,28 @@ use crate::units::{HeadSpeed, ScaleFactors, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
-pub const X_MIN: XTicks = XTicks::new(-10);
+pub(crate) const X_MIN: XTicks = XTicks::new(-10);
 
 /// Highest head X the driver ever commands, ticks: one less than the firmware's stop at
 /// 941.
-pub const X_MAX: XTicks = XTicks::new(940);
+pub(crate) const X_MAX: XTicks = XTicks::new(940);
 
 /// Ticks the head may be off after the single diagonal `MH` that moves it to a chart
 /// point. Checks made before such a move narrow the limits by this, as the guards will
 /// after it.
-pub const MOVE_UNCERTAINTY_TICKS: u32 = 1;
+pub(crate) const MOVE_UNCERTAINTY_TICKS: u32 = 1;
 
 /// Largest reverse (negative Y) feed of one move, mm. 20 mm was accepted by the unit and
 /// repeatable; a driver rule.
-pub const MAX_REVERSE_FEED_MM: f64 = 20.0;
+pub(crate) const MAX_REVERSE_FEED_MM: f64 = 20.0;
 
 /// Largest sheet rotation the driver accepts, degrees: the limit of a diagonal row scan,
 /// and the alignment's.
-pub const MAX_SKEW_DEG: f64 = 1.0;
+pub(crate) const MAX_SKEW_DEG: f64 = 1.0;
 
 /// Ticks added to a diagonal row scan's Y travel for the truncation of each axis to
 /// ticks.
-pub const DIAGONAL_ROUNDING_TICKS: i64 = 2;
+const DIAGONAL_ROUNDING_TICKS: i64 = 2;
 
 /// Where the head is, as far as the driver knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -442,7 +442,7 @@ fn x_outside_narrowed_limits(x: XTicks, margin: u32) -> bool {
 /// check made before a move to a chart point, so that a point that passes is not refused
 /// by the guards after that move.
 #[must_use]
-pub fn x_outside_travel_after_move(x: XTicks) -> bool {
+pub(crate) fn x_outside_travel_after_move(x: XTicks) -> bool {
     x_outside_narrowed_limits(x, MOVE_UNCERTAINTY_TICKS)
 }
 
@@ -657,7 +657,7 @@ impl Mechanism {
     /// check made before a move to a chart point. With no ceiling set nothing is refused
     /// here (the guards then refuse every forward move).
     #[must_use]
-    pub fn y_beyond_ceiling_after_move(&self, y: YTicks) -> bool {
+    pub(crate) fn y_beyond_ceiling_after_move(&self, y: YTicks) -> bool {
         self.y_ceiling().is_some_and(|ceiling| {
             i64::from(y.get()) > i64::from(ceiling.get()) - i64::from(MOVE_UNCERTAINTY_TICKS)
         })
@@ -666,7 +666,7 @@ impl Mechanism {
     /// The longest reverse feed of one move: [`MAX_REVERSE_FEED_MM`] in whole ticks (189
     /// with the unit's scale).
     #[must_use]
-    pub fn max_reverse_feed(&self) -> YTicks {
+    pub(crate) fn max_reverse_feed(&self) -> YTicks {
         let ticks = whole_ticks((MAX_REVERSE_FEED_MM / self.scale.y_mm_per_tick()).floor());
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
     }
@@ -675,7 +675,7 @@ impl Mechanism {
     /// rotated by [`MAX_SKEW_DEG`], rounded up, plus [`DIAGONAL_ROUNDING_TICKS`]. A row
     /// the alignment accepts is never refused.
     #[must_use]
-    pub fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
+    fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
         let skew_rad = MAX_SKEW_DEG.to_radians();
         let travel_ticks =
             f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * skew_rad.tan()

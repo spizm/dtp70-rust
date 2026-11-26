@@ -260,8 +260,8 @@ pub struct Options {
     pub tolerances: Tolerances,
     /// What starts a page.
     pub trigger: TriggerMode,
-    /// The cap on a page's row head speed (default 659 ticks/s; [`HeadSpeed::MAX`],
-    /// 1000, is no cap: it gives 1 or 2 readings per 10 mm patch instead of 3, and
+    /// The cap on a page's row head speed (default 659 ticks/s; the fastest speed the
+    /// driver sets, 1000, is no cap: it gives 1 or 2 readings per 10 mm patch instead of 3, and
     /// about twice the scatter).
     pub max_head_speed: HeadSpeed,
     /// Whether the LED is used. Off: `IS` is never sent; the button still works.

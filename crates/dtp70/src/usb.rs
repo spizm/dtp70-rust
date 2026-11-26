@@ -49,9 +49,9 @@ use nusb::{Device, Endpoint, ErrorKind, Interface, MaybeFuture};
 use crate::transport::{IoError, PACKET_SIZE, Transport, TransportError};
 
 /// USB vendor id of the DTP70 (X-Rite).
-pub const VENDOR_ID: u16 = 0x0765;
+const VENDOR_ID: u16 = 0x0765;
 /// USB product id of the DTP70.
-pub const PRODUCT_ID: u16 = 0xD070;
+const PRODUCT_ID: u16 = 0xD070;
 
 /// The instrument's only configuration.
 const CONFIGURATION: u8 = 1;

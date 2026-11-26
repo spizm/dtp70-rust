@@ -14,24 +14,24 @@ use crate::units::Band;
 
 /// A 560 nm white below this fraction of the factory white fails the calibration. Taken
 /// as given, not varied on the instrument.
-pub const LAMP_DIM_FAIL_FRACTION: f64 = 0.65;
+const LAMP_DIM_FAIL_FRACTION: f64 = 0.65;
 
 /// A 560 nm white below this fraction of the factory white is a warning.
-pub const LAMP_DIM_WARN_FRACTION: f64 = 0.70;
+const LAMP_DIM_WARN_FRACTION: f64 = 0.70;
 
 /// A white channel below this many raw counts fails the calibration.
-pub const SENSOR_CHANNEL_MIN_COUNTS: f64 = 500.0;
+const SENSOR_CHANNEL_MIN_COUNTS: f64 = 500.0;
 
 /// Lamp usage above this many hours is a warning.
-pub const LAMP_LIFE_WARN_HOURS: f64 = 360.0;
+const LAMP_LIFE_WARN_HOURS: f64 = 360.0;
 
 /// Divisor of the lamp usage counter `GG 00` to hours: the counter counts seconds of
 /// lamp-on time.
-pub const LAMP_USAGE_SECONDS_PER_HOUR: f64 = 3600.0;
+const LAMP_USAGE_SECONDS_PER_HOUR: f64 = 3600.0;
 
 /// A band of the dark reference reading above this reflectance, in percent, fails the
 /// calibration.
-pub const DARK_REFERENCE_MAX_PERCENT: f64 = 2.0;
+const DARK_REFERENCE_MAX_PERCENT: f64 = 2.0;
 
 /// Percent per unit fraction.
 const PERCENT_PER_FRACTION: f64 = 100.0;

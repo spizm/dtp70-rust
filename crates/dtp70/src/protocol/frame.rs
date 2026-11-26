@@ -13,29 +13,29 @@
 use super::command::{MAX_REQUEST_PAYLOAD, Request};
 
 /// Reply id of a command and its reply.
-pub const COMMAND_ID: u8 = 0x02;
+pub(crate) const COMMAND_ID: u8 = 0x02;
 
 /// Reply id of a measurement stream, its tokens and its data frames.
-pub const STREAM_ID: u8 = 0x06;
+pub(crate) const STREAM_ID: u8 = 0x06;
 
 /// Reply id of instrument events (button, lamp off, token 6).
-pub const EVENT_ID: u8 = 0xFF;
+pub(crate) const EVENT_ID: u8 = 0xFF;
 
 /// Last byte of every frame sent, not counted in its size.
-pub const TERMINATOR: u8 = 0x0D;
+pub(crate) const TERMINATOR: u8 = 0x0D;
 
 /// Bytes of a sent frame before the payload: reply id, size, mnemonic.
-pub const REQUEST_HEADER_BYTES: usize = 7;
+const REQUEST_HEADER_BYTES: usize = 7;
 
 /// Bytes of a received frame before the payload: reply id, size, status.
-pub const REPLY_HEADER_BYTES: usize = 6;
+const REPLY_HEADER_BYTES: usize = 6;
 
 /// Largest declared payload of a received frame, bytes. The largest legal reply is the
 /// `GC` blob, whose length is a u16, so a larger size means the framing is lost.
-pub const MAX_REPLY_PAYLOAD: u32 = 0x10000 + 16;
+pub(crate) const MAX_REPLY_PAYLOAD: u32 = 0x10000 + 16;
 
 /// Most bytes of a sent frame: the header, the largest payload, the terminator.
-pub const MAX_REQUEST_FRAME: usize = REQUEST_HEADER_BYTES + MAX_REQUEST_PAYLOAD + 1;
+const MAX_REQUEST_FRAME: usize = REQUEST_HEADER_BYTES + MAX_REQUEST_PAYLOAD + 1;
 
 /// A request's whole frame, built inline, ready for one write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,8 +128,8 @@ impl Reassembler {
     ///
     /// # Errors
     ///
-    /// [`FramingLost`] if the frame at the start declares a payload above
-    /// [`MAX_REPLY_PAYLOAD`]. The buffer is left as it is: nothing after it can be
+    /// [`FramingLost`] if the frame at the start declares a payload above 0x10000 + 16
+    /// bytes, more than any legal reply (`MAX_REPLY_PAYLOAD`). The buffer is left as it is: nothing after it can be
     /// trusted.
     pub fn next_frame(&mut self) -> Result<Option<ReceivedFrame>, FramingLost> {
         let Some((&[reply_id, s0, s1, s2, s3, status], rest)) =

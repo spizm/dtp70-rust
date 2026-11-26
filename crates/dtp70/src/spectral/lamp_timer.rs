@@ -7,7 +7,7 @@
 use crate::spectral::record::Reading;
 
 /// Milliseconds in one unit of the lamp timer (word 17 of a reading).
-pub const MS_PER_UNIT: u16 = 5;
+pub(crate) const MS_PER_UNIT: u16 = 5;
 
 /// The range of the 16-bit lamp timer, in units: it counts 0 to 65,535 and wraps.
 const WRAP_UNITS: f64 = 65_536.0;

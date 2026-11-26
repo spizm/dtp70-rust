@@ -252,16 +252,16 @@ pub struct ScaleFactors {
 impl ScaleFactors {
     /// The scale of the unit the driver was developed on (`SF` raw 0x2006 and 0x0D83).
     /// The guards use it until `SF` is loaded.
-    pub const NOMINAL: Self = Self { x_mm_per_tick: 0.25018, y_mm_per_tick: 0.10556 };
+    pub(crate) const NOMINAL: Self = Self { x_mm_per_tick: 0.25018, y_mm_per_tick: 0.10556 };
 
     /// Divisor of the raw `SF` values: mm per tick = raw / 32768.
-    pub const RAW_DIVISOR: f64 = 32768.0;
+    const RAW_DIVISOR: f64 = 32768.0;
 
     /// Smallest accepted `SF` value, as a factor of the nominal one (a driver rule).
-    pub const MIN_FACTOR: f64 = 0.5;
+    const MIN_FACTOR: f64 = 0.5;
 
     /// Largest accepted `SF` value, as a factor of the nominal one (a driver rule).
-    pub const MAX_FACTOR: f64 = 2.0;
+    const MAX_FACTOR: f64 = 2.0;
 
     /// The scale from the raw `SF` reply (u16 X, u16 Y; mm per tick = raw / 32768),
     /// accepted only if each axis lies within 0.5 to 2 times its nominal value.
@@ -317,11 +317,11 @@ pub struct HeadSpeed(u16);
 
 impl HeadSpeed {
     /// The slowest speed the driver sends, ticks/s.
-    pub const MIN: Self = Self(50);
+    pub(crate) const MIN: Self = Self(50);
 
     /// The fastest speed the driver sends, ticks/s: the instrument's documented maximum
     /// setting and the power-on value.
-    pub const MAX: Self = Self(1000);
+    pub(crate) const MAX: Self = Self(1000);
 
     /// The speed of every move and alignment scan outside a page's rows, and the
     /// power-on value the driver sets at start-up, ticks/s.
@@ -379,7 +379,7 @@ impl Celsius {
     }
 
     /// Degrees per count of the lamp temperature (`MT` reply, stream header word 17).
-    pub const LAMP_DEGREES_PER_COUNT: f64 = 0.0625;
+    const LAMP_DEGREES_PER_COUNT: f64 = 0.0625;
 
     /// The lamp temperature from its raw count (`MT` reply or stream header word 17).
     #[must_use]
@@ -416,10 +416,10 @@ impl Band {
     pub const STEP_NM: u16 = 20;
 
     /// The band every alignment scan (`AS`) samples: 540 nm.
-    pub const ALIGNMENT: Self = Self(7);
+    pub(crate) const ALIGNMENT: Self = Self(7);
 
     /// The band the factory white baseline (`SS`) is given for: 560 nm.
-    pub const WHITE_BASELINE: Self = Self(8);
+    pub(crate) const WHITE_BASELINE: Self = Self(8);
 
     /// Every band, shortest wavelength first.
     pub const ALL: [Self; Self::COUNT] = [
