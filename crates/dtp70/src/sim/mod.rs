@@ -52,6 +52,10 @@ mod sheet;
 mod unit;
 mod wire;
 
+/// The frame builders, for the in-crate tests' scripted replies.
+#[cfg(test)]
+pub(crate) use wire::{event, frame};
+
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;

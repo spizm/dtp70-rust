@@ -336,11 +336,10 @@ mod tests {
     use super::*;
     use crate::mechanism::{Lamp, Sheet, SheetAtStart};
     use crate::protocol::event::Event;
-    use crate::session::testing::{
-        ScriptedOperator, TestInstrument, hold_reply, light_lamp, ok_after_event, position, start,
-        statuses,
+    use crate::test_support::{
+        Script, ScriptedOperator, TestInstrument, hold_reply, light_lamp, ok_after_event, position,
+        start, statuses,
     };
-    use crate::test_support::Script;
     use crate::transport::TransportError;
 
     fn no_led() -> Options {
@@ -545,7 +544,6 @@ mod tests {
         );
         let polls = script.sent().len() - sent;
         assert_eq!(polls, 41);
-        assert!((30..=42).contains(&polls));
         assert_eq!(script.now().saturating_sub(before), HOLD_MAX_WAIT);
         assert!(!instrument.events().release_wait_pending());
         assert!(!instrument.is_session_dead());

@@ -7,36 +7,15 @@ use super::*;
 use crate::chart::{ChartGrid, PLAQUE_TO_CENTRE_MM};
 use crate::error::AbortSource;
 use crate::mechanism::SheetAtStart;
-use crate::operator::{Measuring, NoOperator};
+use crate::operator::NoOperator;
 use crate::protocol::command::{Mnemonic, Position, ScanDirection};
 use crate::sim::{
     DiagonalMoves, Injection, Matcher, Mechanics, Placement, PrintedChart, Sheet,
     SimulatedInstrument, Trigger,
 };
-use crate::test_support::{Script, event, frame};
-use crate::units::ScaleFactors;
+use crate::test_support::{Script, ScriptedOperator, event, frame, letter_grid, unit_scale};
 
 type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
-
-/// The sim's `SF` raw values, as the unit's.
-const SF_RAW: (u16, u16) = (8198, 3459);
-
-fn scale() -> ScaleFactors {
-    ScaleFactors::from_raw(SF_RAW.0, SF_RAW.1).unwrap()
-}
-
-/// The Letter calibration sheet's grid, `XY_ORIGIN "-65 165"`, as chartread passes it.
-fn letter_grid() -> ChartGrid {
-    ChartGrid {
-        passes: 14,
-        steps: 6,
-        patch_count: 84,
-        origin: ChartPoint::new(-65.0, 165.0),
-        pass_increment: ChartPoint::new(10.0, 0.0),
-        pass_offset: ChartPoint::new(0.0, 0.0),
-        step_increment: ChartPoint::new(0.0, 10.0),
-    }
-}
 
 /// The Letter calibration sheet placed at carriage (`x_mm`, `y_mm`), rotated.
 fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
@@ -46,11 +25,11 @@ fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
 /// A page as the read prepares it: the sheet gripped, the scale and the chart's Y
 /// ceiling set, reverse moves allowed.
 fn page(sim: &SimulatedInstrument, grid: &ChartGrid) -> (SimInstrument, Chart) {
-    let chart = Chart::check_for_instrument(grid, &Tolerances::default(), &scale()).unwrap();
+    let chart = Chart::check_for_instrument(grid, &Tolerances::default(), &unit_scale()).unwrap();
     let mut instrument = sim.instrument(SheetAtStart::NotGripped);
-    instrument.set_scale_factors(scale());
+    instrument.set_scale_factors(unit_scale());
     instrument.grip_sheet().unwrap();
-    assert!(instrument.set_y_ceiling(chart.y_ceiling(&scale())));
+    assert!(instrument.set_y_ceiling(chart.y_ceiling(&unit_scale())));
     instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
     (instrument, chart)
 }
@@ -70,7 +49,7 @@ fn search(
     chart: &Chart,
     operator: &mut impl Operator,
 ) -> ChartSearch {
-    let nominal = nominal_mapping(instrument, scale()).unwrap();
+    let nominal = nominal_mapping(instrument, unit_scale()).unwrap();
     let divisor = read_alignment_divisor(instrument).unwrap();
     locate_chart(instrument, operator, chart, nominal, divisor, &Tolerances::default())
 }
@@ -235,7 +214,7 @@ fn the_search_tries_further_probes() {
     let search = search(&mut instrument, &chart, &mut NoOperator);
     assert!(search.location.is_ok());
     assert_eq!(search.progress.top_edge_scans, [4, 1]);
-    let nominal = ChartMapping::nominal(XTicks::new(32), scale());
+    let nominal = ChartMapping::nominal(XTicks::new(32), unit_scale());
     let starts: Vec<(i32, i32)> = sim
         .recording()
         .commands()
@@ -270,21 +249,12 @@ fn no_top_edge_anywhere() {
     assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
 }
 
-/// An operator that aborts at the first question.
-struct Aborting;
-
-impl Operator for Aborting {
-    fn measuring(&mut self) -> Measuring {
-        Measuring::Abort
-    }
-}
-
 #[test]
 fn an_abort_is_noticed_between_probes() {
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::every(Matcher::AlignmentAlongFeed), Injection::FlatAlignmentScan(9000));
     let (mut instrument, chart) = page(&sim, &letter_grid());
-    let error = locate(&mut instrument, &chart, &mut Aborting).unwrap_err();
+    let error = locate(&mut instrument, &chart, &mut ScriptedOperator::aborting_at(1)).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::Operator));
     assert_eq!(scans(&sim).len(), 1);
 }
@@ -442,7 +412,7 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
 fn a_zero_length_check_is_refused_by_the_allow_list() {
     let sim = SimulatedInstrument::new();
     let (mut instrument, _) = page(&sim, &letter_grid());
-    let mut mapping = nominal_mapping(&mut instrument, scale()).unwrap();
+    let mut mapping = nominal_mapping(&mut instrument, unit_scale()).unwrap();
     let before = sent(&sim).len();
     let error = correct_row_offset(
         &mut instrument,
@@ -463,7 +433,7 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
         .mechanics(Mechanics { grip_y, ..Mechanics::default() })
         .build();
     let mut instrument = sim.instrument(SheetAtStart::NotGripped);
-    instrument.set_scale_factors(scale());
+    instrument.set_scale_factors(unit_scale());
     instrument.grip_sheet().unwrap();
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
@@ -484,7 +454,7 @@ fn windows_outside_the_limits_send_nothing() {
     // An edge window beyond the limits is refused before anything is sent, and a search
     // of only such windows fails with the refusal.
     let (sim, mut instrument) = held_at(100, 500, None);
-    let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), 0.0, scale());
+    let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), 0.0, unit_scale());
     let before = sent(&sim).len();
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
@@ -531,7 +501,8 @@ fn a_window_raised_past_its_end_sends_nothing() {
     // A top to bottom window 38..42 mm under a floor at about 77 mm.
     let (sim, mut instrument) = held_at(400, 1000, Some(1000));
     assert_eq!(instrument.mechanism().y_floor(), Some(YTicks::new(1000)));
-    let mapping = ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), scale());
+    let mapping =
+        ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), unit_scale());
     let before = sent(&sim).len();
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
@@ -549,7 +520,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
 fn window_plans() {
     let (_, instrument) = held_at(100, 400, None);
     let mechanism = instrument.mechanism();
-    let nominal = ChartMapping::nominal(XTicks::new(32), scale());
+    let nominal = ChartMapping::nominal(XTicks::new(32), unit_scale());
     // The Letter top-edge window of the left mark: 189 steps forward from (-75, 150).
     let top = EdgeWindow {
         centre: ChartPoint::new(-75.0, 160.0),
@@ -573,7 +544,10 @@ fn window_plans() {
     };
     let floor_y = nominal.chart_y_at_instrument_y(Millimetres(0.0), 275.0).get();
     assert!((start.y.get() - floor_y).abs() < 1e-12 && floor_y > MIN_SCAN_Y_MM);
-    assert_eq!(steps, u16::try_from(((30.0 - floor_y) / scale().y_mm_per_tick()) as i32).unwrap());
+    assert_eq!(
+        steps,
+        u16::try_from(((30.0 - floor_y) / unit_scale().y_mm_per_tick()) as i32).unwrap()
+    );
     // The outer edge of the left mark: the pair, 79 ticks right to left from -70 mm.
     let outer = EdgeWindow {
         centre: ChartPoint::new(-80.0, 165.0),
@@ -603,7 +577,7 @@ fn window_plans() {
     // The pair's run-up on the right counts: a window starting at 939 - 61 ticks fits,
     // one tick further right does not.
     let right_of = |x_ticks: f64| {
-        let x_mm = x_ticks * scale().x_mm_per_tick() - nominal_offset();
+        let x_mm = x_ticks * unit_scale().x_mm_per_tick() - nominal_offset();
         EdgeWindow { centre: ChartPoint::new(x_mm - 10.0 + 0.001, 165.0), ..outer }
     };
     assert!(matches!(plan_window(&nominal, mechanism, right_of(878.0)), WindowPlan::Scan { .. }));
@@ -615,13 +589,13 @@ fn window_plans() {
 
 /// The nominal centre line, instrument mm.
 fn nominal_offset() -> f64 {
-    32.0 * scale().x_mm_per_tick() + PLAQUE_TO_CENTRE_MM
+    32.0 * unit_scale().x_mm_per_tick() + PLAQUE_TO_CENTRE_MM
 }
 
 #[test]
 fn long_reverse_feeds_are_split() {
     let (sim, mut instrument) = held_at(100, 1500, None);
-    let nominal = ChartMapping::nominal(XTicks::new(32), scale());
+    let nominal = ChartMapping::nominal(XTicks::new(32), unit_scale());
     let target = ChartPoint::new(0.0, 100.0);
     let ticks = nominal.chart_to_instrument(target).unwrap();
     let before = sent(&sim).len();

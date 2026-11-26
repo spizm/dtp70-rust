@@ -147,7 +147,9 @@ fn the_calibration_standard_comes_from_the_option_then_the_environment() {
     assert_eq!(standard(&["--calstd", "XRDI"], Some("GMDI")), CalibrationStandard::Xrdi);
     assert_eq!(standard(&[], Some("gmdi")), CalibrationStandard::Xrdi, "exactly, or ignored");
     assert_eq!(standard(&[], Some("")), CalibrationStandard::Xrdi);
+    assert_eq!(standard(&[], Some("nonsense")), CalibrationStandard::Xrdi);
     assert_eq!(standard(&["--calstd", "GMDI"], None), CalibrationStandard::Gmdi);
+    assert_eq!(standard(&["--calstd", "gmdi"], None), CalibrationStandard::Gmdi, "any case");
 }
 
 #[test]
@@ -168,6 +170,7 @@ fn bad_values_are_usage_errors() {
         (vec!["info", "--address", "1"], "--bus"),
         (vec!["info", "--serial", "1", "--bus", "2", "--address", "3"], "cannot be used with"),
         (vec!["-q", "-v", "list"], "cannot be used with"),
+        (vec!["read", "--resume", "--discard-partial", "c", "o"], "cannot be used with"),
         (vec!["frobnicate"], "unrecognized subcommand"),
         (vec!["read", "--frobnicate", "c", "o"], "unexpected argument"),
     ] {
@@ -268,8 +271,9 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     }
     let (kind, version) = refused(&["--version"]);
     assert_eq!(kind, ErrorKind::DisplayVersion);
-    assert!(version.starts_with("dtp70 0.1.0\n"), "{version}");
+    assert!(version.starts_with(&format!("dtp70 {}\n", env!("CARGO_PKG_VERSION"))), "{version}");
     assert!(version.contains("GNU General Public License version 2 or later"), "{version}");
+    assert!(version.contains("NO WARRANTY"), "{version}");
     // The short help is short.
     let (kind, short) = refused(&["-h"]);
     assert_eq!(kind, ErrorKind::DisplayHelp);

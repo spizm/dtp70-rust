@@ -292,12 +292,6 @@ pub fn check_writable(path: &Path) -> Result<(), FileError> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dtp70-files-{name}-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn leftovers(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
             .unwrap()
@@ -314,47 +308,48 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_and_leaves_no_temporary() {
-        let dir = scratch("atomic");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let path = dir.join("out.ti3");
         write_atomically(&path, b"first").unwrap();
         write_atomically(&path, b"second").unwrap();
         assert_eq!(read_text(&path).unwrap(), "second");
         check_writable(&path).unwrap();
-        assert_eq!(leftovers(&dir), ["out.ti3"]);
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(leftovers(dir), ["out.ti3"]);
     }
 
     #[test]
     fn a_tmp_file_that_is_not_ours_is_left_alone() {
-        let dir = scratch("temporary");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let path = dir.join("out.ti3");
         let other = dir.join("out.ti3.tmp");
         fs::write(&other, "not ours").unwrap();
         check_writable(&path).unwrap();
         write_atomically(&path, b"result").unwrap();
         assert_eq!(fs::read_to_string(&other).unwrap(), "not ours");
-        assert_eq!(leftovers(&dir), ["out.ti3", "out.ti3.tmp"]);
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(leftovers(dir), ["out.ti3", "out.ti3.tmp"]);
     }
 
     #[test]
     fn a_rename_onto_a_directory_fails_and_cleans_up() {
-        let dir = scratch("directory");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let path = dir.join("out.ti3");
         fs::create_dir_all(path.join("inside")).unwrap();
         assert!(is_other_than_file(&path));
         assert!(!is_other_than_file(&dir.join("absent")));
         let error = write_atomically(&path, b"x").unwrap_err();
         assert_eq!(error.path, path);
-        assert_eq!(leftovers(&dir), ["out.ti3"], "no temporary file left");
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(leftovers(dir), ["out.ti3"], "no temporary file left");
     }
 
     #[test]
     #[cfg(unix)]
     fn a_result_gets_the_mode_of_a_new_file() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("mode");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         fs::write(dir.join("plain"), "x").unwrap();
         write_atomically(&dir.join("out.ti3"), b"x").unwrap();
@@ -363,42 +358,41 @@ mod tests {
         for name in ["out.ti3", "c.pdf", "c.ti2"] {
             assert_eq!(mode(&dir.join(name)), mode(&dir.join("plain")), "{name}");
         }
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn files_written_together_are_all_or_nothing() {
-        let dir = scratch("together");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let first = dir.join("c.pdf");
         fs::write(&first, "old").unwrap();
         let second = dir.join("absent").join("c.ti2");
         let error = write_together(&[(&first, b"new"), (&second, b"new")]).unwrap_err();
         assert_eq!(error.path, second);
         assert_eq!(fs::read_to_string(&first).unwrap(), "old");
-        assert_eq!(leftovers(&dir), ["c.pdf"], "no temporary file left");
-        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(leftovers(dir), ["c.pdf"], "no temporary file left");
     }
 
     #[test]
     fn new_files_take_the_first_free_name() {
-        let dir = scratch("new");
-        assert_eq!(write_new(&dir, "out", "ti3", b"a").unwrap(), dir.join("out.ti3"));
-        assert_eq!(write_new(&dir, "out", "ti3", b"b").unwrap(), dir.join("out-2.ti3"));
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
+        assert_eq!(write_new(dir, "out", "ti3", b"a").unwrap(), dir.join("out.ti3"));
+        assert_eq!(write_new(dir, "out", "ti3", b"b").unwrap(), dir.join("out-2.ti3"));
         assert_eq!(fs::read_to_string(dir.join("out.ti3")).unwrap(), "a");
         assert!(write_new(&dir.join("absent"), "out", "ti3", b"c").is_err());
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_text_file_beyond_the_limit_is_refused() {
-        let dir = scratch("large");
+        let work = tempfile::tempdir().unwrap();
+        let dir = work.path();
         let path = dir.join("big.ti2");
         let file = File::create(&path).unwrap();
         file.set_len(MAX_TEXT_BYTES + 1).unwrap();
         let error = read_text(&path).unwrap_err();
         assert_eq!(error.source.kind(), io::ErrorKind::FileTooLarge);
         assert!(error.to_string().contains("larger than 64 MiB"), "{error}");
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

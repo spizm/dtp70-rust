@@ -194,7 +194,10 @@ fn the_reference_read_gets_the_golden_answers() {
 
 #[test]
 fn the_recording_reads_as_the_reference_sequence() {
+    // The phase note just before the first command goes into the recording as a note.
+    let note = SEQUENCE.lines().take_while(|line| !line.ends_with("  MN")).last().unwrap();
     let mut sim = SimulatedInstrument::new();
+    sim.annotate(note.strip_prefix("# ").unwrap());
     for line in first_page() {
         match line {
             Line::Wait(duration) => sim.sleep(duration),
@@ -203,10 +206,10 @@ fn the_recording_reads_as_the_reference_sequence() {
             }
         }
     }
-    let expected: Vec<&str> = SEQUENCE
+    let commands_and_waits = SEQUENCE
         .lines()
         .take_while(|line| !line.contains("later pages"))
-        .filter(|line| !line.starts_with('#'))
-        .collect();
+        .filter(|line| !line.starts_with('#'));
+    let expected: Vec<&str> = std::iter::once(note).chain(commands_and_waits).collect();
     assert_eq!(sim.recording().sequence_lines(), expected);
 }

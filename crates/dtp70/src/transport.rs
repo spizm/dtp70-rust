@@ -169,16 +169,3 @@ impl Clock for SystemClock {
         std::thread::sleep(duration);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn system_clock_is_monotonic() {
-        let mut clock = SystemClock::new();
-        let before = clock.now();
-        clock.sleep(Duration::from_millis(1));
-        assert!(clock.now() > before);
-    }
-}

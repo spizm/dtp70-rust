@@ -252,7 +252,8 @@ pub fn verify_required(
 )]
 mod tests {
     use super::*;
-    use crate::spectral::test_data::{flat_average, flat_constants, flat_sample};
+    use crate::spectral::test_data::{flat_average, flat_sample};
+    use crate::test_support::flat_spectral_constants;
 
     fn white_with_560(counts: f64) -> PerBand<f64> {
         PerBand::from_fn(|band| if band == Band::WHITE_BASELINE { counts } else { 14_000.0 })
@@ -376,7 +377,8 @@ mod tests {
         // (the unit reads 0.82 %).
         let samples = [flat_sample(100, 53_400, 0.0), flat_sample(100, 53_400, 0.0)];
         let level =
-            DarkReference::measure(&dark_calibration(), &flat_constants(), &samples).unwrap();
+            DarkReference::measure(&dark_calibration(), &flat_spectral_constants(), &samples)
+                .unwrap();
         assert!((level.max_percent - 0.9).abs() < 1e-12);
         assert_eq!(level.band, Band::ALL[0]);
         assert_eq!(level.check(), Ok(level));
@@ -392,7 +394,8 @@ mod tests {
         high.reading.counts = PerBand::new(counts);
         let samples = [flat_sample(100, 53_400, 0.0), high];
         let level =
-            DarkReference::measure(&dark_calibration(), &flat_constants(), &samples).unwrap();
+            DarkReference::measure(&dark_calibration(), &flat_spectral_constants(), &samples)
+                .unwrap();
         assert!((level.max_percent - 1.8).abs() < 1e-12, "{}", level.max_percent);
         assert_eq!(level.band, Band::ALL[5]);
     }
@@ -403,7 +406,8 @@ mod tests {
         // 3.006 %.
         let samples = [flat_sample(334, 53_400, 0.0)];
         let level =
-            DarkReference::measure(&dark_calibration(), &flat_constants(), &samples).unwrap();
+            DarkReference::measure(&dark_calibration(), &flat_spectral_constants(), &samples)
+                .unwrap();
         assert!((level.max_percent - 3.006).abs() < 1e-9);
         assert_eq!(level.check(), Err(CalibrationError::DarkReferenceHigh));
     }
@@ -429,7 +433,7 @@ mod tests {
         );
         let samples = [flat_sample(100, 53_400, 0.0)];
         assert_eq!(
-            DarkReference::measure(&calibration, &flat_constants(), &samples),
+            DarkReference::measure(&calibration, &flat_spectral_constants(), &samples),
             Err(CalibrationError::DarkReferenceNotFinite { band: Band::ALL[0] })
         );
     }
@@ -438,7 +442,7 @@ mod tests {
     fn dark_reference_without_samples_is_an_error() {
         // No reading to judge: the driver reports NoWhiteCalibration.
         assert_eq!(
-            DarkReference::measure(&dark_calibration(), &flat_constants(), &[]),
+            DarkReference::measure(&dark_calibration(), &flat_spectral_constants(), &[]),
             Err(CalibrationError::NoWhiteCalibration)
         );
     }

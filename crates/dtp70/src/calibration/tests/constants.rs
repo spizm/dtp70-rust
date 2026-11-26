@@ -3,10 +3,11 @@
 
 use std::collections::HashMap;
 
-use super::{UNIT_SF, start, wire};
+use super::wire;
 use crate::calibration::{LoadedConstants, load_constants};
 use crate::error::{CalibrationError, Constant, Error};
-use crate::test_support::Script;
+use crate::mechanism::SheetAtStart;
+use crate::test_support::{Script, start, unit_scale};
 use crate::transport::TransportError;
 use crate::units::{Band, ScaleFactors};
 
@@ -108,7 +109,7 @@ fn sent_lines(replies: &Replies) -> Vec<String> {
 /// Loads with the unit answering `replies`, and checks that what was sent is what
 /// [`sent_lines`] says.
 fn load_with(replies: &Replies) -> (Script, Result<LoadedConstants, Error>) {
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let lines = sent_lines(replies);
     queue(&script, replies, &lines);
     let loaded = load_constants(&mut instrument);
@@ -121,7 +122,7 @@ fn load_with(replies: &Replies) -> (Script, Result<LoadedConstants, Error>) {
 fn the_unit_s_replies_load_in_the_letter_sequence() {
     // letter-sequence.txt lines 5 to 59, with the unit's replies of frame-05/06.log.
     let replies = unit_replies();
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     queue(&script, &replies, &sent_lines(&replies));
     let loaded = load_constants(&mut instrument).unwrap();
     assert_eq!(script.sent(), constants_sequence());
@@ -130,7 +131,7 @@ fn the_unit_s_replies_load_in_the_letter_sequence() {
     // The unit's values in the frame logs: SF 8198 and 3459; FS 0190 = 399.50 nm; LW
     // 0190 = 0.78446480; UR 0.3616 and 0.2220; MT 0x01d9 = 29.56 C; GG 4562.
     let scale = loaded.scale.clone().unwrap();
-    assert_eq!(scale, ScaleFactors::from_raw(UNIT_SF.0, UNIT_SF.1).unwrap());
+    assert_eq!(scale, unit_scale());
     assert_eq!(instrument.mechanism().scale(), scale);
     let wavelengths = loaded.wavelengths.clone().unwrap();
     assert_eq!(wavelengths.nanometres(Band::ALL[0]), 399.5);
@@ -218,19 +219,12 @@ fn implausible_constants_are_not_loaded() {
 
 #[test]
 fn scale_factors_outside_half_to_twice_nominal_are_not_loaded() {
-    // SF 0/3459, 8198/1, 65535/3459, 8198/7000 are not loaded (and the hold is refused
-    // with nothing sent); 15576/3459 and 8198/1800 are loaded.
-    for (x, y, loaded) in [
-        (0_u16, 3_459_u16, false),
-        (8_198, 1, false),
-        (65_535, 3_459, false),
-        (8_198, 7_000, false),
-        (15_576, 3_459, true),
-        (8_198, 1_800, true),
-    ] {
+    // SF 8198/7000 is not loaded (and the hold is refused with nothing sent); 15576/3459
+    // is. The range itself is tested on `ScaleFactors::from_raw`.
+    for (x, y, loaded) in [(8_198_u16, 7_000_u16, false), (15_576, 3_459, true)] {
         let mut replies = unit_replies();
         replies.insert("SF".to_owned(), [x.to_be_bytes(), y.to_be_bytes()].concat());
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         queue(&script, &replies, &sent_lines(&replies));
         let constants = load_constants(&mut instrument).unwrap();
         assert_eq!(constants.scale.is_ok(), loaded, "SF {x} {y}");
@@ -297,7 +291,7 @@ fn optional_values_that_fail_are_left_out() {
 fn a_dead_session_ends_the_loading() {
     // The loader's only error is the one that killed the session; nothing more is sent.
     let replies = unit_replies();
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let lines = sent_lines(&replies);
     queue(&script, &replies, &lines[..20]);
     script.fail_read(TransportError::Timeout);
@@ -342,7 +336,7 @@ fn the_loader_fits_the_identify_seam() {
     // session::identify runs the loader after VI 01, VI 00 and SN 00 (letter-sequence.txt
     // lines 1 to 59).
     let replies = unit_replies();
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     script.ok(b"DTP70\0");
     let model = crate::session::start_session(&mut instrument).unwrap();
     script.ok(b"X-Rite DTP70 Firmware Version: G718");

@@ -3,14 +3,13 @@
 
 use std::time::Duration;
 
-use super::{
-    AbortAt, COOL_HEADER, header, page, queue_position, queue_stream, reading, start, wire_all,
-};
+use super::{COOL_HEADER, header, page, queue_position, queue_stream, reading, wire_all};
 use crate::calibration::stream::COOLDOWN_MAX_WAIT;
 use crate::error::{AbortSource, CalibrationError, Error, MeasurementError};
+use crate::mechanism::SheetAtStart;
 use crate::options::Options;
 use crate::protocol::command::{LampMode, ReadingCount};
-use crate::test_support::Script;
+use crate::test_support::{Script, ScriptedOperator, start};
 
 /// 50.5 C in sixteenths: a header over the 50 C limit.
 const HOT_HEADER: u16 = 808;
@@ -33,9 +32,9 @@ fn temperature(script: &Script, sixteenths: u16) {
 fn readings_are_stamped_across_streams_and_epochs() {
     // One timer across the streams of a page; a new epoch after an LM change; a drop that
     // is not a wrap is an unexpected restart.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
-    let mut operator = AbortAt::default();
+    let mut operator = ScriptedOperator::default();
     stream(&script, COOL_HEADER, &[500, 502]);
     let first = page.scan_stationary(&mut instrument, &mut operator, count(2)).unwrap();
     let times: Vec<f64> = first.samples.iter().map(|s| s.lamp_time.units()).collect();
@@ -63,8 +62,8 @@ fn readings_are_stamped_across_streams_and_epochs() {
 
 #[test]
 fn a_page_start_begins_an_epoch_and_clears_the_restarts() {
-    let (script, mut instrument) = start();
-    let mut operator = AbortAt::default();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
+    let mut operator = ScriptedOperator::default();
     let mut first_page = page(&mut instrument, &Options::default());
     stream(&script, COOL_HEADER, &[900, 100]);
     first_page.scan_stationary(&mut instrument, &mut operator, count(2)).unwrap();
@@ -80,11 +79,12 @@ fn a_page_start_begins_an_epoch_and_clears_the_restarts() {
 #[test]
 fn a_stream_without_a_reading_is_an_error() {
     // A header alone cannot be used.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     queue_stream(&script, &[header(COOL_HEADER)]);
     assert_eq!(
-        page.scan_stationary(&mut instrument, &mut AbortAt::default(), count(1)).unwrap_err(),
+        page.scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1))
+            .unwrap_err(),
         Error::Measurement(MeasurementError::StreamTooShort { records: 1 })
     );
 }
@@ -93,7 +93,7 @@ fn a_stream_without_a_reading_is_an_error() {
 fn a_hot_header_parks_the_head_until_the_lamp_cools() {
     // 50.5 C in the header, then MT reads 49 C and 47 C: XY, ML 00, XY, MH +50 0, MT
     // every 10 s, then XY and MH back. The stream's readings are still returned.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
     queue_position(&script, 32, 274); // XY: the position to come back to
@@ -105,7 +105,8 @@ fn a_hot_header_parks_the_head_until_the_lamp_cools() {
     queue_position(&script, 50, 274); // XY
     script.ok(&[]); // MH -18 0
     let start = script.now();
-    let scanned = page.scan_stationary(&mut instrument, &mut AbortAt::default(), count(1)).unwrap();
+    let scanned =
+        page.scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1)).unwrap();
     assert_eq!(scanned.samples.len(), 1);
     assert_eq!(
         script.sent(),
@@ -118,7 +119,7 @@ fn a_hot_header_parks_the_head_until_the_lamp_cools() {
 #[test]
 fn a_lamp_already_cool_at_the_first_poll_needs_no_wait_and_no_move_back() {
     // The head is back where it was (a park move that went nowhere): no MH back.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
     queue_position(&script, 50, 274);
@@ -127,17 +128,17 @@ fn a_lamp_already_cool_at_the_first_poll_needs_no_wait_and_no_move_back() {
     script.ok(&[]);
     temperature(&script, 768); // 48.0 C: cool enough
     queue_position(&script, 50, 274);
-    page.scan_stationary(&mut instrument, &mut AbortAt::default(), count(1)).unwrap();
+    page.scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1)).unwrap();
     assert_eq!(script.sent(), wire_all(&["CS 1", "XY", "ML 0", "XY", "MH 50 0", "MT", "XY"]));
     assert!(script.now().is_zero());
 }
 
 #[test]
 fn a_header_at_fifty_degrees_exactly_is_not_hot() {
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, 800, &[600]); // 50.0 C
-    page.scan_stationary(&mut instrument, &mut AbortAt::default(), count(1)).unwrap();
+    page.scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1)).unwrap();
     assert_eq!(script.sent(), wire_all(&["CS 1"]));
     assert_eq!(page.info().cooldown_waits, 0);
 }
@@ -147,7 +148,7 @@ fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
     // The lamp stays at 49 C; the read fails with the cool-down timeout within the 163.8 s
     // the lamp timer bridges: MT at 0, 10, ..., 150 s (16 polls); at 150 s another 10 s
     // would pass 150 s. The head is left parked.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
     queue_position(&script, 32, 274);
@@ -157,7 +158,7 @@ fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
     for _ in 0..16 {
         temperature(&script, 784);
     }
-    let mut operator = AbortAt::default();
+    let mut operator = ScriptedOperator::default();
     let error = page.scan_stationary(&mut instrument, &mut operator, count(1)).unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::CooldownTimeout));
     let sent = script.sent();
@@ -166,7 +167,7 @@ fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
     assert_eq!(script.now(), COOLDOWN_MAX_WAIT);
     assert!(script.now() < Duration::from_millis(163_840));
     // An abort check between every two polls.
-    assert_eq!(operator.calls, 15);
+    assert_eq!(operator.measuring_calls, 15);
     assert_eq!(page.info().cooldown_waits, 1);
 }
 
@@ -177,7 +178,7 @@ fn the_cool_down_limit_reads_the_host_clock_in_whole_milliseconds() {
     // spent by the first MT: at the 15th poll 140 000.9 ms have passed, which reads as
     // 140 000 ms, so another 10 s does not pass 150 s and a 16th poll is made (the time in
     // nanoseconds, 140 000.3 ms, would have given up there).
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     instrument.sleep(Duration::from_micros(600));
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
@@ -191,15 +192,16 @@ fn the_cool_down_limit_reads_the_host_clock_in_whole_milliseconds() {
     for _ in 1..16 {
         temperature(&script, 784);
     }
-    let error =
-        page.scan_stationary(&mut instrument, &mut AbortAt::default(), count(1)).unwrap_err();
+    let error = page
+        .scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1))
+        .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::CooldownTimeout));
     assert_eq!(script.sent().iter().filter(|line| *line == "MT").count(), 16);
 }
 
 #[test]
 fn an_abort_between_polls_ends_the_cool_down() {
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
     queue_position(&script, 32, 274);
@@ -208,7 +210,7 @@ fn an_abort_between_polls_ends_the_cool_down() {
     script.ok(&[]);
     temperature(&script, 784);
     temperature(&script, 784);
-    let mut operator = AbortAt { abort_at: Some(2), calls: 0 };
+    let mut operator = ScriptedOperator::aborting_at(2);
     let error = page.scan_stationary(&mut instrument, &mut operator, count(1)).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::Operator));
     assert_eq!(script.sent(), wire_all(&["CS 1", "XY", "ML 0", "XY", "MH 50 0", "MT", "MT"]));

@@ -2,13 +2,14 @@
 
 use std::time::Duration;
 
-use super::{AbortAt, FULL_CALIBRATION_SEQUENCE, FakeUnit, page, row_speed, start, wire_all};
+use super::{FULL_CALIBRATION_SEQUENCE, FakeUnit, page, row_speed, wire_all};
 use crate::calibration::{Calibration, PageCalibration, RecalibrationSchedule};
 use crate::error::{CalibrationError, Error};
+use crate::mechanism::SheetAtStart;
 use crate::options::Options;
 use crate::protocol::command::Location;
 use crate::spectral::LampIndicator;
-use crate::test_support::Script;
+use crate::test_support::{Script, ScriptedOperator, start};
 
 /// The mid-page update of `letter-sequence.txt` (lines 125 to 138): the head at the row
 /// end (X 216), `MR`, the dark at ML 02, `SR 100` and the white at ML 01, `SS`, `GG 00`,
@@ -31,11 +32,12 @@ const UPDATE_SEQUENCE: &[&str] = &[
 ];
 
 fn calibrated() -> (Script, super::TestInstrument, PageCalibration, Calibration) {
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     FakeUnit::default().queue_full_calibration(&script);
-    let calibration =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    let calibration = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap();
     (script, instrument, page, calibration)
 }
 
@@ -48,7 +50,12 @@ fn an_update_sends_the_sequence_of_the_letter_read() {
     let start = script.now();
     FakeUnit::default().queue_update(&script, 216, 3_000);
     let updated = page
-        .update_if_due(&mut instrument, &mut AbortAt::default(), &mut calibration, row_speed())
+        .update_if_due(
+            &mut instrument,
+            &mut ScriptedOperator::default(),
+            &mut calibration,
+            row_speed(),
+        )
         .unwrap();
     assert!(updated);
     assert_eq!(script.sent()[sent_before..], wire_all(UPDATE_SEQUENCE));
@@ -70,18 +77,24 @@ fn an_update_sends_the_sequence_of_the_letter_read() {
 fn an_update_that_is_not_due_sends_nothing() {
     // Due only when more than the interval has passed. With InitRecalTime 3 s, 3 s
     // exactly is not enough.
-    let (script, mut instrument) = start();
+    let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut tolerances = crate::options::Tolerances::default();
     tolerances.set(crate::options::Tolerance::InitRecalTime, 3.0).unwrap();
     let mut page = page(&mut instrument, &Options { tolerances, ..Options::default() });
     FakeUnit::default().queue_full_calibration(&script);
-    let mut calibration =
-        page.calibrate_full(&mut instrument, &mut AbortAt::default(), row_speed()).unwrap();
+    let mut calibration = page
+        .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
+        .unwrap();
     let sent = script.sent().len();
     instrument.sleep(Duration::from_secs(3));
     assert!(
         !page
-            .update_if_due(&mut instrument, &mut AbortAt::default(), &mut calibration, row_speed())
+            .update_if_due(
+                &mut instrument,
+                &mut ScriptedOperator::default(),
+                &mut calibration,
+                row_speed()
+            )
             .unwrap()
     );
     assert_eq!(script.sent().len(), sent);
@@ -156,7 +169,12 @@ fn a_dark_reference_above_two_percent_fails_the_update_and_keeps_the_calibration
     let unit = FakeUnit { dark_reference_percent: 100.0 / 30.0, ..FakeUnit::default() };
     unit.queue_update(&script, 216, 3_000);
     let error = page
-        .update_if_due(&mut instrument, &mut AbortAt::default(), &mut calibration, row_speed())
+        .update_if_due(
+            &mut instrument,
+            &mut ScriptedOperator::default(),
+            &mut calibration,
+            row_speed(),
+        )
         .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::DarkReferenceHigh));
     assert_eq!(script.sent()[sent..], wire_all(&UPDATE_SEQUENCE[..6]));
@@ -173,7 +191,12 @@ fn a_dim_lamp_fails_the_update() {
     unit.queue_update(&script, 216, 3_000);
     let in_force = calibration.clone();
     let error = page
-        .update_if_due(&mut instrument, &mut AbortAt::default(), &mut calibration, row_speed())
+        .update_if_due(
+            &mut instrument,
+            &mut ScriptedOperator::default(),
+            &mut calibration,
+            row_speed(),
+        )
         .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::LampDim));
     assert_eq!(script.sent()[sent..], wire_all(&UPDATE_SEQUENCE[..13]));

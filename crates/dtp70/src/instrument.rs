@@ -738,25 +738,13 @@ mod tests {
     use super::*;
     use crate::mechanism::{HeadPosition, Lamp, Refusal, Sheet, TrackedSettings, YFloor};
     use crate::protocol::command::ScanDirection;
-    use crate::test_support::{Script, ScriptedClock, ScriptedTransport, event, frame, reply};
+    use crate::test_support::{Script, TestInstrument, event, frame, position, reply, start};
     use crate::transport::TransportError;
     use crate::units::{XTicks, YTicks};
 
-    type TestInstrument = Instrument<ScriptedTransport, ScriptedClock>;
-
-    fn start() -> (Script, TestInstrument) {
-        let script = Script::new();
-        let instrument = script.instrument(SheetAtStart::NotGripped);
-        (script, instrument)
-    }
-
-    fn position(x: i16, y: i16) -> Vec<u8> {
-        [x.to_be_bytes(), y.to_be_bytes()].concat()
-    }
-
     /// A sheet gripped at Y 274 with the chart ceiling at 2000 and the head at 0, 274.
     fn gripped() -> (Script, TestInstrument) {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
         instrument.grip_sheet().unwrap();
         script.ok(&position(0, 274));
@@ -834,7 +822,7 @@ mod tests {
 
     #[test]
     fn settings_are_sent_only_to_change_them() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
         script.ok(&[]);
         script.ok(&[]);
@@ -868,7 +856,7 @@ mod tests {
     fn statuses_become_errors() {
         // A status the driver raises itself, or one above 0x7F, never reads as the driver's
         // own finding.
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         for (status, expected) in [
             (
                 0x93,
@@ -911,7 +899,7 @@ mod tests {
 
     #[test]
     fn replies_of_the_wrong_length() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[0, 1]);
         assert!(matches!(
             instrument.head_position(),
@@ -937,7 +925,7 @@ mod tests {
 
     #[test]
     fn the_led_is_tracked() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
         instrument.ensure_led(LedState::Idle).unwrap();
         instrument.ensure_led(LedState::Idle).unwrap();
@@ -962,7 +950,7 @@ mod tests {
 
     #[test]
     fn streams() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.bytes(&records(3));
         let scan = instrument.scan_stationary(ReadingCount::new(2).unwrap()).unwrap();
         assert_eq!(scan, [[0; 40], [1; 40], [2; 40]]);
@@ -1021,7 +1009,7 @@ mod tests {
 
     #[test]
     fn reading_replies_without_sending() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         assert_eq!(instrument.read_next_reply_if_any(ReadModelName).unwrap(), None);
         assert!(!instrument.is_session_dead());
         script.ok(b"DTP70\0");
@@ -1043,7 +1031,7 @@ mod tests {
 
     #[test]
     fn a_dead_session_sends_nothing() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.fail_read(TransportError::Timeout);
         assert!(instrument.model_name().unwrap_err().is_session_dead());
         for result in [
@@ -1059,7 +1047,7 @@ mod tests {
 
     #[test]
     fn constants_queries() {
-        let (script, mut instrument) = start();
+        let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[0x20, 0x06, 0x0D, 0x83]);
         let raw = instrument.scale_factors().unwrap();
         let scale = ScaleFactors::from_raw(raw.x, raw.y).unwrap();

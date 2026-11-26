@@ -187,16 +187,6 @@ fn the_format_is_chosen_by_option_or_extension() {
     );
     assert!(lines[0].ends_with(",SPEC_700"));
     assert!(lines[1].starts_with("1,A1,100,100,100,"), "{}", lines[1]);
-
-    // No extension that names a format: .ti3.
-    let plain = work.arg("calsheet");
-    let run = run_command(
-        &["read", &chart_path, &plain],
-        SimConnect::new(),
-        ScriptedConsole::new().start(Key::Enter),
-    );
-    run.result.as_ref().unwrap();
-    assert!(work.read("calsheet").starts_with("CTI3"));
 }
 
 #[test]
@@ -748,48 +738,42 @@ fn the_instrument_not_being_there_is_its_own_status() {
     assert_eq!(run.connect.starts(), 0);
 }
 
+/// The standard the plan picks reaches the result file, named and converted.
+/// `tests/cli_parsing.rs` checks how the plan picks it from the option and the
+/// environment; the environment's value comes here through the app, the one
+/// path that test does not take.
 #[test]
-fn the_calibration_standard_comes_from_the_option_or_the_environment() {
+fn the_calibration_standard_is_named_and_converted_in_the_result() {
     let work = Work::new();
     let chart_path = work.write("calsheet.ti2", &calsheet_text());
-    let standard_of = |args: &[&str], environment: Option<&str>| {
-        let output = work.arg("out.ti3");
-        let mut full = vec!["read"];
-        full.extend_from_slice(args);
-        full.extend([chart_path.as_str(), output.as_str()]);
-        let run = run_with_environment(
-            &full,
-            environment,
-            SimConnect::new(),
-            ScriptedConsole::new().start(Key::Enter),
-        );
-        run.result.as_ref().unwrap();
-        let text = work.read("out.ti3");
-        Document::parse(&text)
-            .unwrap()
-            .first_table()
-            .unwrap()
-            .keyword("DEVCALSTD")
-            .unwrap()
-            .to_owned()
-    };
-    assert_eq!(standard_of(&[], None), "XRDI");
-    assert_eq!(standard_of(&["--calstd", "XRGA"], None), "XRGA");
-    assert_eq!(standard_of(&["--calstd", "gmdi"], None), "GMDI");
-    assert_eq!(standard_of(&[], Some("GMDI")), "GMDI");
-    assert_eq!(standard_of(&["--calstd", "XRDI"], Some("GMDI")), "XRDI", "the option wins");
-    assert_eq!(standard_of(&[], Some("xrga")), "XRDI", "only exactly XRDI, XRGA or GMDI");
-    assert_eq!(standard_of(&[], Some("nonsense")), "XRDI");
-    // The values are converted: XRGA is not the instrument's own.
+    let output = work.arg("out.ti3");
+    let run = run_with_environment(
+        &["read", &chart_path, &output],
+        Some("XRGA"),
+        SimConnect::new(),
+        ScriptedConsole::new().start(Key::Enter),
+    );
+    run.result.as_ref().unwrap();
+    let text = work.read("out.ti3");
+    let document = Document::parse(&text).unwrap();
+    assert_eq!(document.first_table().unwrap().keyword("DEVCALSTD"), Some("XRGA"));
+    // The values are converted: XRGA is not the instrument's own. The conversion moves
+    // a band of this sheet by at most 0.29 % reflectance, less than the read's own
+    // error limit, so each patch is also checked to be nearer the converted spectrum
+    // than the unconverted one (the read lands about 4 times nearer, or more).
     let chart = Chart::parse(&calsheet_text()).unwrap();
-    standard_of(&["--calstd", "XRGA"], None);
-    let converted =
-        partial::resume(&chart, &work.read("out.ti3"), CalibrationStandard::Xrga).unwrap();
-    let native = Spectrum::new(synthetic_patch(0, 0, 0))
-        .convert_standard(CalibrationStandard::Xrdi, CalibrationStandard::Xrga);
-    let first = converted.measurement.reading(chart.sheet_patch_indexes(0)[0]).unwrap();
-    for (got, want) in first.spectrum.percent().iter().zip(native.percent()) {
-        assert!((got - want).abs() < SPECTRUM_LIMIT_PERCENT);
+    let written = partial::resume(&chart, &text, CalibrationStandard::Xrga).unwrap();
+    let distance = |a: &Spectrum, b: &Spectrum| {
+        a.percent().iter().zip(b.percent()).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+    };
+    for (cell, &patch) in chart.sheet_patch_indexes(0).iter().enumerate() {
+        let native = Spectrum::new(calsheet_truth(0, cell));
+        let xrga = native.convert_standard(CalibrationStandard::Xrdi, CalibrationStandard::Xrga);
+        let got = written.measurement.reading(patch).unwrap().spectrum;
+        for (got, want) in got.percent().iter().zip(xrga.percent()) {
+            assert!((got - want).abs() < SPECTRUM_LIMIT_PERCENT, "patch {cell}: {got} {want}");
+        }
+        assert!(distance(&got, &xrga) < distance(&got, &native), "patch {cell} is not converted");
     }
 }
 

@@ -43,39 +43,8 @@ const fn hex_record(text: &str) -> MeasurementRecord {
 }
 
 use crate::spectral::calibration::ScanAverage;
-use crate::spectral::constants::{
-    ChannelWavelengths, CrossTalk, PlaqueReflectance, SpectralConstants,
-};
 use crate::spectral::lamp_timer::{LampTime, Sample};
 use crate::spectral::{PerBand, Reading};
-
-/// Raw `FS` replies at the nominal wavelengths (400.00 to 700.00 nm).
-fn nominal_wavelengths_raw() -> [u32; 16] {
-    std::array::from_fn(|i| 40_000 + 2_000 * u32::try_from(i).unwrap_or(0))
-}
-
-/// The identity matrix as raw cross-talk entries.
-fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
-    let mut raw = [[0_i32; 16]; 16];
-    for (i, row) in raw.iter_mut().enumerate() {
-        if let Some(entry) = row.get_mut(i) {
-            *entry = 10_000_000;
-        }
-    }
-    raw
-}
-
-/// Constants with FS at the nominal wavelengths, LW 0.9 in every channel and the identity
-/// as cross-talk matrix, so that the plaque reference is 0.9 in every channel.
-#[allow(clippy::unwrap_used, reason = "fixture")]
-pub(crate) fn flat_constants() -> SpectralConstants {
-    SpectralConstants::new(
-        ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap(),
-        PlaqueReflectance::from_raw([90_000_000; 16]).unwrap(),
-        CrossTalk::from_raw(identity_cross_talk_raw()).unwrap(),
-    )
-    .unwrap()
-}
 
 /// A sample with the same count in every channel.
 pub(crate) fn flat_sample(count: i16, side_sensor: u16, lamp_time: f64) -> Sample {

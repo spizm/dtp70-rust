@@ -7,8 +7,7 @@
 mod common;
 
 use common::{
-    PATCH_TOLERANCE, SimDtp70, assert_clean, count, letter, patch_error, sent_count, sent_since,
-    start,
+    SimDtp70, assert_clean, assert_patches_match, count, letter, sent_count, sent_since, start,
 };
 use dtp70::sim::{AlignmentStamps, Optics, Rollers, SimulatedInstrument, Timing};
 use dtp70::{Backer, HeadSpeed, NoOperator, Options, SheetReading, UvIndex};
@@ -62,7 +61,7 @@ fn the_letter_sheet_sends_the_reference_sequence() {
     let page = sent_since(&sim, before);
     assert_eq!(count(&page, "AF"), 0);
     assert_eq!(count(&page, "IS"), 0);
-    assert!(patch_error(&second, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&second, 0);
 
     // The close: the LED idle, and nothing else.
     let before = sim.recording().sequence_lines().len();
@@ -84,8 +83,7 @@ fn the_letter_sheet_reads_the_charts_reflectances() {
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_page(&mut dtp70);
     assert_eq!((reading.rows(), reading.cols(), reading.patch_count()), (6, 14, 84));
-    let error = patch_error(&reading, 0);
-    assert!(error < PATCH_TOLERANCE, "{error}");
+    assert_patches_match(&reading, 0);
 
     let info = reading.info();
     assert_eq!(Some(info), dtp70.last_read_info());
@@ -149,8 +147,7 @@ fn a_page_on_the_units_timing_and_alignment_stamps() {
         .build();
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_page(&mut dtp70);
-    let error = patch_error(&reading, 0);
-    assert!(error < PATCH_TOLERANCE, "{error}");
+    assert_patches_match(&reading, 0);
     let info = reading.info();
     let found = info.chart_found.unwrap();
     assert!((found.offset.x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{found:?}");

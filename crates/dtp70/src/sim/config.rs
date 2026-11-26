@@ -278,26 +278,3 @@ impl Default for Timing {
         }
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_are_the_reference_configuration() {
-        let constants = Constants::default();
-        // As the fields' documentation gives them: FS nominal less 0.5 nm (39950 at
-        // 400 nm, 69950 at 700 nm), LW 78.45 % rising 0.04 % per nm (90.45 % at 700 nm).
-        assert_eq!(constants.channel_wavelength[0], 39_950);
-        assert_eq!(constants.channel_wavelength[15], 69_950);
-        assert_eq!(constants.plaque_reflectance[15], 90_450_000);
-        assert_eq!(constants.blob.len(), 1280);
-        assert_eq!(&constants.blob[0x100..0x104], &10_000_000_i32.to_be_bytes());
-        assert_eq!(&constants.blob[0x104..0x108], &[0; 4]);
-        assert_eq!(&constants.blob[0x100 + 4 * 17..0x100 + 4 * 18], &10_000_000_i32.to_be_bytes());
-        assert_eq!(constants.versions[1].len(), 35);
-        let optics = Optics::default();
-        assert!((optics.plaque[15] - 0.9045).abs() < 1e-12);
-    }
-}

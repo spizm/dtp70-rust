@@ -469,12 +469,8 @@ impl Chart {
 mod tests {
     use super::*;
     use crate::options::Tolerance;
+    use crate::test_support::{letter_grid, unit_scale};
     use crate::units::XTicks;
-
-    /// The unit's scale (`SF` raw 0x2006, 0x0D83, measured on the unit).
-    fn unit_scale() -> ScaleFactors {
-        ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
-    }
 
     /// A grid from its eleven numbers, in the order of the fields.
     #[expect(clippy::too_many_arguments, reason = "the grid's numbers, for the tables")]
@@ -502,11 +498,6 @@ mod tests {
         }
     }
 
-    /// The Letter calibration sheet: 14 x 6 of 10 mm, `XY_ORIGIN "-65 165"`.
-    fn letter() -> ChartGrid {
-        grid(14, 6, 84, -65.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)
-    }
-
     fn check(grid: &ChartGrid) -> Result<Chart, ChartError> {
         Chart::check_for_instrument(grid, &Tolerances::default(), &unit_scale())
     }
@@ -514,7 +505,7 @@ mod tests {
     #[test]
     fn the_letter_calibration_sheet() {
         // The geometry that follows from the grid.
-        let chart = check(&letter()).unwrap();
+        let chart = check(&letter_grid()).unwrap();
         assert_eq!((chart.cols(), chart.rows(), chart.patch_count()), (14, 6, 84));
         assert_eq!(chart.left_x(), Millimetres(-70.0));
         assert_eq!(chart.top_y(), Millimetres(160.0));
@@ -533,7 +524,7 @@ mod tests {
         assert!(((centre - 80.0) / scale.x_mm_per_tick() - 199.9).abs() < 0.05);
         assert!(((centre + 80.0) / scale.x_mm_per_tick() - 839.4).abs() < 0.05);
         // Without the scale (before the initialisation) the same chart passes.
-        assert_eq!(Chart::check(&letter(), &Tolerances::default()).unwrap(), chart);
+        assert_eq!(Chart::check(&letter_grid(), &Tolerances::default()).unwrap(), chart);
     }
 
     #[test]
@@ -560,7 +551,7 @@ mod tests {
             ),
             ("7 pass 20 mm", grid(7, 11, 77, -63.975, 52.7, 20.0, 0.0, 0.0, 0.0, 0.0, 20.0), 2550),
             ("8 pass Letter", grid(8, 22, 176, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0), 2550),
-            ("calibration sheet", letter(), 2145),
+            ("calibration sheet", letter_grid(), 2145),
         ] {
             let chart = check(&grid).unwrap_or_else(|error| panic!("{what}: {error}"));
             assert_eq!(chart.y_ceiling(&unit_scale()), YTicks::new(ceiling), "{what}");
@@ -730,10 +721,10 @@ mod tests {
             assert_ne!(error, ChartError::NoGeometry, "{what}");
         }
         // 301 passes, and a 5 mm pass pitch named in the reason.
-        let mut wide = letter();
+        let mut wide = letter_grid();
         wide.passes = MAX_COLS + 1;
         assert_eq!(check(&wide), Err(ChartError::GridSize { passes: 301, steps: 6 }));
-        let mut narrow = letter();
+        let mut narrow = letter_grid();
         narrow.pass_increment.x = Millimetres(5.0);
         assert!(reason(&check(&narrow).unwrap_err()).contains("pass pitch"));
     }
@@ -817,7 +808,7 @@ mod tests {
         // 6 mm patches with HeadSlowdown 3 leave no window.
         let mut tolerances = Tolerances::default();
         tolerances.set(Tolerance::HeadSlowdown, 3.0).unwrap();
-        let mut six = letter();
+        let mut six = letter_grid();
         six.pass_increment.x = Millimetres(6.0);
         six.origin.x = Millimetres(-67.0);
         let error = Chart::check_for_instrument(&six, &tolerances, &unit_scale()).unwrap_err();
@@ -827,11 +818,11 @@ mod tests {
              PatchExclusion tolerances (patch width - 3.4 mm aperture - both must be above 0)"
         ));
         // 10 mm patches leave 3.6 mm; with PatchExclusion as well, nothing.
-        assert!(Chart::check(&letter(), &tolerances).is_ok());
+        assert!(Chart::check(&letter_grid(), &tolerances).is_ok());
         assert!((patch_window(Millimetres(10.0), &tolerances).get() - 3.6).abs() < 1e-12);
         tolerances.set(Tolerance::PatchExclusion, 3.6).unwrap();
         assert!(matches!(
-            Chart::check(&letter(), &tolerances),
+            Chart::check(&letter_grid(), &tolerances),
             Err(ChartError::NoPatchWindow { .. })
         ));
         // With the defaults every pitch check 5 accepts leaves a window.
@@ -842,7 +833,7 @@ mod tests {
     fn the_sheet_length_limit() {
         // Grid bottom + 6.5 mm = 381.0 mm, the longest sheet the instrument takes, passes;
         // 381.1 mm is refused.
-        let mut at_limit = letter();
+        let mut at_limit = letter_grid();
         at_limit.origin.y = Millimetres(319.5);
         let chart = check(&at_limit).unwrap();
         assert_eq!(chart.bottom_with_trailer(), Millimetres(381.0));
@@ -874,7 +865,7 @@ mod tests {
     #[test]
     fn padding_cells() {
         // A part-filled last column: 79 patches of 14 x 6, the last column holds row 0 only.
-        let mut part = letter();
+        let mut part = letter_grid();
         part.patch_count = 79;
         let chart = check(&part).unwrap();
         assert_eq!(chart.patch_index(0, 13), Some(78));

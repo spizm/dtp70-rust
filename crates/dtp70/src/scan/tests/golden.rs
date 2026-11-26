@@ -3,26 +3,48 @@
 //! the 16 x 16 solve and are compared within its tolerance: the six rows of the Letter
 //! calibration sheet read, converted and cut, and the windows of the cut for a list of row
 //! geometries. The golden windows were found by bisection on the window function itself;
-//! the windows here are found the same way on [`find_runs`].
+//! the windows here are found the same way on [`find_runs`]. The Letter patches at 560 nm
+//! are also compared with an independent reference, [`REFERENCE_560`].
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use crate::align::{ChartMapping, InstrumentPoint};
 use crate::chart::ChartPoint;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
-use crate::units::{Band, ScaleFactors};
+use crate::test_support::unit_scale;
+use crate::units::Band;
 
 /// A golden row geometry: the windows (with the forward offset of a left to right
-/// row) and the generated row's phase, its first sample's distance past the left bar's
-/// centre.
+/// row), the generated row's phase, its first sample's distance past the left bar's
+/// centre, and the golden windows of its columns.
 pub(super) struct Geometry {
     pub(super) windows: RowWindows,
     pub(super) phase_mm: f64,
+    /// Each column's golden window on a left to right row.
+    forward: GoldenWindows,
+    /// The same on a right to left row.
+    backward: GoldenWindows,
 }
 
-/// The golden row geometries, in their order.
-pub(super) fn geometries() -> Vec<Geometry> {
+/// The golden windows of a geometry's columns on a row in one direction: a sample is in a
+/// column's run if `lo < x < hi`.
+pub(super) struct GoldenWindows {
+    pub(super) lo: Vec<f64>,
+    pub(super) hi: Vec<f64>,
+}
+
+impl Geometry {
+    /// The golden windows on a left to right (`forward`) or right to left row.
+    pub(super) fn golden_windows(&self, forward: bool) -> &GoldenWindows {
+        if forward { &self.forward } else { &self.backward }
+    }
+}
+
+/// The golden row geometries, in their order, parsed once: the property tests look up a
+/// window thousands of times.
+pub(super) static GEOMETRIES: LazyLock<Vec<Geometry>> = LazyLock::new(|| {
     let count = GOLDEN.integer("windows.count");
     (0..count)
         .map(|index| {
@@ -31,6 +53,13 @@ pub(super) fn geometries() -> Vec<Geometry> {
                 values[..]
             else {
                 panic!("windows.{index}.geometry: {values:?}");
+            };
+            let golden_windows = |forward| {
+                let prefix = format!("windows.{index}.{}", direction(forward));
+                GoldenWindows {
+                    lo: GOLDEN.values(&format!("{prefix}.lo")),
+                    hi: GOLDEN.values(&format!("{prefix}.hi")),
+                }
             };
             Geometry {
                 windows: RowWindows {
@@ -42,10 +71,12 @@ pub(super) fn geometries() -> Vec<Geometry> {
                     forward_offset_mm: offset,
                 },
                 phase_mm,
+                forward: golden_windows(true),
+                backward: golden_windows(false),
             }
         })
         .collect()
-}
+});
 
 fn direction(forward: bool) -> &'static str {
     if forward { "forward" } else { "backward" }
@@ -54,8 +85,8 @@ fn direction(forward: bool) -> &'static str {
 /// The golden window of `column` in geometry `index`, on a left to right (`forward`) or right
 /// to left row: a sample is in the column's run if `lo < x < hi`.
 pub(super) fn golden_window(index: usize, column: usize, forward: bool) -> (f64, f64) {
-    let prefix = format!("windows.{index}.{}", direction(forward));
-    (GOLDEN.values(&format!("{prefix}.lo"))[column], GOLDEN.values(&format!("{prefix}.hi"))[column])
+    let windows = GEOMETRIES[index].golden_windows(forward);
+    (windows.lo[column], windows.hi[column])
 }
 
 /// The sample positions of a generated row, left to right, as the golden windows were
@@ -109,9 +140,9 @@ fn boundary(windows: &RowWindows, column: usize, forward: bool, out: f64, in_: f
 fn the_windows_are_golden() {
     // For every geometry, both directions: each column's window lo and hi, and on the
     // generated row each column's run and the weights of its first and last sample.
-    let geometries = geometries();
-    assert_eq!(geometries.len(), 48);
-    for (index, Geometry { windows, phase_mm }) in geometries.iter().enumerate() {
+    assert_eq!(GEOMETRIES.len(), 48);
+    for (index, geometry) in GEOMETRIES.iter().enumerate() {
+        let Geometry { windows, phase_mm, .. } = geometry;
         for forward in [true, false] {
             let prefix = format!("windows.{index}.{}", direction(forward));
             let shift = if forward { windows.forward_offset_mm } else { 0.0 };
@@ -122,8 +153,9 @@ fn the_windows_are_golden() {
                 lo.push(boundary(windows, column, forward, left, centre));
                 hi.push(boundary(windows, column, forward, left + windows.pitch_mm, centre));
             }
-            assert_bits(&format!("{prefix}.lo"), &lo, &GOLDEN.values(&format!("{prefix}.lo")));
-            assert_bits(&format!("{prefix}.hi"), &hi, &GOLDEN.values(&format!("{prefix}.hi")));
+            let golden = geometry.golden_windows(forward);
+            assert_bits(&format!("{prefix}.lo"), &lo, &golden.lo);
+            assert_bits(&format!("{prefix}.hi"), &hi, &golden.hi);
 
             let mut positions = generated_positions(windows, *phase_mm);
             if !forward {
@@ -162,10 +194,17 @@ fn the_windows_are_golden() {
     }
 }
 
-/// The unit's scale factors (`SF` 8198 and 3459).
-fn unit_scale() -> ScaleFactors {
-    ScaleFactors::from_raw(8_198, 3_459).unwrap()
-}
+/// An independent reference: the 560 nm reflectance of the Letter sheet's patches in
+/// percent, measured from the unit's streams with a +-2.3 mm cut, to 0.1. It does not come
+/// from the implementation the golden values were generated with.
+const REFERENCE_560: [[f64; 14]; 6] = [
+    [75.6, 70.7, 61.6, 53.4, 43.5, 37.6, 33.0, 27.5, 22.0, 17.5, 14.5, 10.0, 6.9, 3.5],
+    [4.1, 7.9, 11.3, 14.9, 18.3, 23.3, 28.1, 32.8, 37.5, 44.6, 53.0, 61.0, 69.5, 74.6],
+    [15.4, 13.5, 25.9, 29.0, 4.3, 13.4, 14.6, 3.4, 4.7, 26.5, 17.6, 2.4, 2.3, 5.4],
+    [15.0, 11.8, 15.2, 72.6, 48.6, 2.6, 20.9, 22.9, 15.4, 4.1, 11.5, 18.4, 16.2, 4.2],
+    [20.5, 3.8, 11.7, 3.2, 3.6, 2.7, 30.7, 2.3, 2.7, 16.6, 3.0, 10.1, 1.9, 37.2],
+    [6.4, 36.9, 2.5, 39.3, 31.9, 3.0, 2.1, 2.9, 11.9, 55.1, 2.9, 44.9, 1.6, 8.5],
+];
 
 #[test]
 fn the_letter_rows_cut_to_the_golden_values() {
@@ -173,7 +212,9 @@ fn the_letter_rows_cut_to_the_golden_values() {
     // no forward offset; each sample converted with the golden calibration and placed
     // with the chart mapping as the page read does.
     // Every band of every patch, the samples used and trimmed; for row 0 also every
-    // sample's chart x, each column's run and every weight.
+    // sample's chart x, each column's run and every weight. Every patch at 560 nm also
+    // against the independent [`REFERENCE_560`]: within 3.0 reflectance points, with the
+    // largest and mean differences of the golden patches (1.613 and 0.647).
     let read = saved_letter();
     let spectral = GOLDEN.spectral_constants();
     let state = read.calibration();
@@ -187,6 +228,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
         patch_exclusion_mm: 0.0,
         forward_offset_mm: 0.0,
     };
+    let (mut largest, mut total) = (0.0_f64, 0.0);
     for (row, stream) in read.rows.iter().enumerate() {
         let samples: Vec<RowSample> = stream
             .iter()
@@ -206,6 +248,10 @@ fn the_letter_rows_cut_to_the_golden_values() {
             let name = format!("letter.row{row}.patch.{column}");
             let spectrum = patch.map_or([0.0; Band::COUNT], |patch| *patch.spectrum.as_array());
             assert_close(&name, &spectrum, &GOLDEN.values(&name));
+            let percent = spectrum[Band::WHITE_BASELINE.index()] * 100.0;
+            let difference = (percent - REFERENCE_560[row][column]).abs();
+            largest = largest.max(difference);
+            total += difference;
         }
         let used: Vec<i64> =
             patches.iter().map(|patch| patch.map_or(0, |patch| i64::from(patch.used))).collect();
@@ -233,4 +279,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
             }
         }
     }
+    let mean = total / 84.0;
+    assert!(largest < 3.0, "{largest}");
+    assert!((largest - 1.613).abs() <= 5e-4 && (mean - 0.647).abs() <= 5e-4, "{largest} {mean}");
 }

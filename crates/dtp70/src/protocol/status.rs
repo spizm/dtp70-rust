@@ -575,25 +575,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_round_trip_and_are_unique() {
-        let mut seen = std::collections::HashSet::new();
+    fn codes_round_trip_and_codes_and_messages_are_unique() {
+        let mut codes = std::collections::HashSet::new();
+        let mut messages = std::collections::HashSet::new();
         for status in InstrumentStatus::NAMED {
-            assert!(seen.insert(status.code()), "{status:?} twice");
+            assert!(codes.insert(status.code()), "{status:?} twice");
             assert_eq!(InstrumentStatus::from_code(status.code()), status);
             assert!(status.code() > STATUS_OK && status.code() < STATUS_EVENT);
             assert_ne!(status.message(), "");
+            assert!(messages.insert(status.message()), "{status:?} shares its message");
         }
         let codes: Vec<u8> = InstrumentStatus::NAMED.iter().map(|status| status.code()).collect();
         assert!(codes.is_sorted(), "NAMED is in code order");
         assert_eq!(InstrumentStatus::Unlisted(0x50).message(), "Unknown error code");
-    }
-
-    #[test]
-    fn messages_are_distinct() {
-        let mut seen = std::collections::HashSet::new();
-        for status in InstrumentStatus::NAMED {
-            assert!(seen.insert(status.message()), "{status:?} shares its message");
-        }
     }
 
     #[test]
@@ -646,12 +640,9 @@ mod tests {
     }
 
     #[test]
-    fn driver_codes_from_the_wire_are_unexpected() {
-        // The codes only a driver's checks raise: the instrument must not seem to raise them.
-        let driver_codes = [0x0C, 0x0D, 0x1D, 0x1E, 0x1F, 0x39, 0x3A, 0x3B, 0x3D, 0x47, 0x48, 0x49];
-        for code in driver_codes {
-            assert_eq!(WireStatus::from_byte(code), WireStatus::Unexpected(code), "{code:#x}");
-        }
+    fn wire_bytes_decode_to_their_status() {
+        // Bit 7 set is unexpected; 0x00 and 0x7F are not errors; any other code below
+        // 0x80 that is not a driver's is a failure, named or not.
         for code in [0x80, 0x93, 0xFF] {
             assert_eq!(WireStatus::from_byte(code), WireStatus::Unexpected(code));
         }
@@ -674,7 +665,9 @@ mod tests {
 
     #[test]
     fn only_the_driver_codes_are_unexpected_below_0x80() {
-        // Every other error code, named or not, is a failure the instrument may report.
+        // The codes only a driver's checks raise are unexpected from the wire: the
+        // instrument must not seem to raise them. Every other error code, named or not, is
+        // a failure the instrument may report.
         let unexpected: Vec<u8> = (STATUS_OK + 1..STATUS_EVENT)
             .filter(|&byte| WireStatus::from_byte(byte) == WireStatus::Unexpected(byte))
             .collect();

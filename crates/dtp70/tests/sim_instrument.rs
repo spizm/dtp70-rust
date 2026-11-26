@@ -6,38 +6,20 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
+mod common;
+
 use std::time::Duration;
 
+use common::{SimInstrument, gripped, head_move, session, word};
 use dtp70::mechanism::Setting;
 use dtp70::protocol::command::{
-    AlignmentScan, HeadMove, LampMode, LedState, Location, MeasurementRecord, ReadingCount,
-    RowScan, SampleRate, ScanDirection, SerialSlot, UvRatioIndex, VersionId,
+    AlignmentScan, LampMode, LedState, Location, MeasurementRecord, ReadingCount, RowScan,
+    SampleRate, ScanDirection, SerialSlot, UvRatioIndex, VersionId,
 };
-use dtp70::sim::{AlignmentStamps, DiagonalMoves, Packets, Rollers, SimulatedInstrument, Timing};
-use dtp70::{Band, Clock, HeadSpeed, Instrument, SheetAtStart, XTicks, YTicks};
-
-type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
-
-fn session(sim: &SimulatedInstrument) -> SimInstrument {
-    sim.instrument(SheetAtStart::NotGripped)
-}
-
-/// A sheet gripped, the position read, the chart ceiling at Y 2500.
-fn gripped(sim: &SimulatedInstrument) -> SimInstrument {
-    let mut instrument = session(sim);
-    instrument.grip_sheet().unwrap();
-    instrument.head_position().unwrap();
-    assert!(instrument.set_y_ceiling(YTicks::new(2500)));
-    instrument
-}
-
-fn head_move(dx: i32, dy: i32) -> HeadMove {
-    HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()
-}
-
-fn word(record: &MeasurementRecord, index: usize) -> u16 {
-    u16::from_be_bytes([record[2 * index], record[2 * index + 1]])
-}
+use dtp70::sim::{
+    AlignmentStamps, DiagonalMoves, Optics, Packets, Rollers, SimulatedInstrument, Timing,
+};
+use dtp70::{Band, Clock, HeadSpeed, XTicks, YTicks};
 
 fn signed_word(record: &MeasurementRecord, index: usize) -> i16 {
     i16::from_be_bytes([record[2 * index], record[2 * index + 1]])
@@ -53,13 +35,14 @@ fn identity_and_factory_constants() {
     let sim = SimulatedInstrument::new();
     let mut instrument = session(&sim);
     assert_eq!(instrument.model_name().unwrap().bytes(), b"DTP70\0");
+    // The version strings come without a NUL.
     assert_eq!(
-        instrument.version(VersionId::Firmware).unwrap().to_display_string(),
-        "X-Rite DTP70 Firmware Version: G718"
+        instrument.version(VersionId::Firmware).unwrap().bytes(),
+        b"X-Rite DTP70 Firmware Version: G718"
     );
     assert_eq!(
-        instrument.version(VersionId::Boot).unwrap().to_display_string(),
-        "X-Rite DTP70 Boot Version: G718"
+        instrument.version(VersionId::Boot).unwrap().bytes(),
+        b"X-Rite DTP70 Boot Version: G718"
     );
     assert_eq!(instrument.serial_number(SerialSlot::Instrument).unwrap().to_string(), "002367");
     let scale = instrument.scale_factors().unwrap();
@@ -70,13 +53,21 @@ fn identity_and_factory_constants() {
         assert_eq!(instrument.lamp_compensation(band).unwrap(), 9_937_500);
         let expected = 78_450_000 + (nominal - 400) * 40_000;
         assert_eq!(instrument.plaque_reflectance(band).unwrap(), i32::try_from(expected).unwrap());
+        // The optics' plaque is the one LW reports.
+        let plaque = Optics::default().plaque[band.index()];
+        assert!((plaque - f64::from(expected) / 1e8).abs() < 1e-12, "{band:?}: {plaque}");
     }
     assert_eq!(instrument.uv_ratio(UvRatioIndex::Zero).unwrap(), 3_616_000);
     assert_eq!(instrument.uv_ratio(UvRatioIndex::One).unwrap(), 2_220_000);
     assert_eq!(instrument.blob_size().unwrap(), 0x500);
     let blob = instrument.read_blob(0, 0x500).unwrap();
     assert_eq!(blob[..0x100], [0; 0x100]);
-    assert_eq!(blob[0x100..0x104], 10_000_000_i32.to_be_bytes());
+    // From 0x100 the cross-talk matrix, 16 x 16 big-endian i32: the identity x 1e7.
+    let matrix = blob[0x100..0x500].as_chunks::<4>().0;
+    for (index, entry) in matrix.iter().enumerate() {
+        let expected = if index / 16 == index % 16 { 10_000_000_i32 } else { 0 };
+        assert_eq!(i32::from_be_bytes(*entry), expected, "matrix entry {index}");
+    }
     assert_eq!(instrument.read_blob(0x104, 4).unwrap(), [0; 4]);
     assert!((instrument.lamp_temperature().unwrap().get() - 29.5625).abs() < 1e-9);
     assert_eq!(instrument.lamp_usage().unwrap(), 4562);
@@ -89,40 +80,6 @@ fn identity_and_factory_constants() {
     assert_eq!(temperatures, [49.0, 47.0, 29.5625]);
     assert!(sim.violations().is_empty(), "{:?}", sim.violations());
     assert!(!instrument.is_session_dead());
-}
-
-#[test]
-fn the_recording_has_the_reference_format() {
-    // The first lines of fixtures/letter-sequence.txt.
-    let sim = SimulatedInstrument::new();
-    let mut instrument = session(&sim);
-    sim.annotate("session start (read-only queries), then the LED idle");
-    instrument.model_name().unwrap();
-    instrument.version(VersionId::Firmware).unwrap();
-    instrument.version(VersionId::Boot).unwrap();
-    instrument.serial_number(SerialSlot::Instrument).unwrap();
-    instrument.scale_factors().unwrap();
-    instrument.channel_wavelength(Band::ALL[0]).unwrap();
-    instrument.read_blob(0, 1280).unwrap();
-    instrument.lamp_usage().unwrap();
-    instrument.sleep(Duration::from_millis(50));
-    instrument.scan_stationary(ReadingCount::new(1).unwrap()).unwrap();
-    assert_eq!(
-        sim.recording().sequence_lines(),
-        [
-            "# session start (read-only queries), then the LED idle",
-            "    1  MN",
-            "    2  VI 1",
-            "    3  VI 0",
-            "    4  SN 0",
-            "    5  SF",
-            "    6  FS 400",
-            "    7  GC 0 1280",
-            "    8  GG 0",
-            "      (wait 50 ms)",
-            "    9  CS 1 *",
-        ]
-    );
 }
 
 #[test]

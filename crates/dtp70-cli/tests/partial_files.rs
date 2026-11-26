@@ -20,7 +20,6 @@ use common::flow::{
     run_configured,
 };
 use dtp70_cli::chart::Chart;
-use dtp70_cli::cli::Cli;
 use dtp70_cli::colorimetry::CalibrationStandard;
 use dtp70_cli::connect::SimConnect;
 use dtp70_cli::console::{Key, ScriptedConsole};
@@ -172,11 +171,6 @@ fn a_partial_file_needs_resume_or_discard_partial() {
         assert_eq!(work.read("chart.ti3.partial"), partial_text);
     }
 
-    // --resume and --discard-partial contradict each other.
-    let both = ["dtp70", "read", "--resume", "--discard-partial", "c.ti2", "o.ti3"];
-    let error = <Cli as clap::Parser>::try_parse_from(both).unwrap_err();
-    assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-
     // --discard-partial deletes it and reads the chart from the start.
     let chart = Chart::parse(&text).unwrap();
     let console = ScriptedConsole::new().start(Key::Enter).start(Key::Enter).start(Key::Enter);
@@ -190,14 +184,15 @@ fn a_partial_file_needs_resume_or_discard_partial() {
     assert!(run.said().contains("Please insert sheet 1 of 3"));
     assert_eq!(work.listing(), ["chart.ti2", "chart.ti3"]);
 
-    // With nothing to delete it does nothing more.
+    // With nothing to delete it does nothing more: it goes on to the first sheet.
     let run = run_command(
         &["read", "--discard-partial", &chart_path, &output],
-        printing(&text),
-        ScriptedConsole::new().start(Key::Enter).start(Key::Enter).start(Key::Enter),
+        SimConnect::new(),
+        ScriptedConsole::new().start(Key::Char('q')),
     );
-    run.result.as_ref().unwrap();
-    assert!(!run.said().contains("Deleted"));
+    assert_eq!(run.error().status(), ExitStatus::UserAbort, "{}", run.error());
+    assert!(run.said().starts_with("Please insert sheet 1 of 3"), "{}", run.said());
+    assert_eq!(work.listing(), ["chart.ti2", "chart.ti3"]);
 }
 
 #[test]
