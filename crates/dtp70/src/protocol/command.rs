@@ -213,51 +213,44 @@ pub const MAX_MOVE_TICKS: u32 = 100_000;
 
 /// The version string `VI` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum VersionId {
-    /// 0: the boot code.
-    Boot,
-    /// 1: the firmware stored in flash.
-    Firmware,
-    /// 2: the application currently executing.
-    Application,
+    /// The boot code.
+    Boot = 0,
+    /// The firmware stored in flash.
+    Firmware = 1,
+    /// The application currently executing.
+    Application = 2,
 }
 
 impl VersionId {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Boot => 0,
-            Self::Firmware => 1,
-            Self::Application => 2,
-        }
+        self as u8
     }
 }
 
 /// The serial number slot `SN` reads (read form only). The meaning of slots 1 to 3 is
 /// assumed, not verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum SerialSlot {
-    /// 0: the instrument's serial number.
-    Instrument,
-    /// 1: digital board.
-    DigitalBoard,
-    /// 2: optics.
-    Optics,
-    /// 3: calibration plaque.
-    Plaque,
+    /// The instrument's serial number.
+    Instrument = 0,
+    /// Digital board.
+    DigitalBoard = 1,
+    /// Optics.
+    Optics = 2,
+    /// Calibration plaque.
+    Plaque = 3,
 }
 
 impl SerialSlot {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Instrument => 0,
-            Self::DigitalBoard => 1,
-            Self::Optics => 2,
-            Self::Plaque => 3,
-        }
+        self as u8
     }
 }
 
@@ -265,65 +258,58 @@ impl SerialSlot {
 /// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
 /// index 0 "UV included" (lever on the left, the factory setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum UvRatioIndex {
     /// `UR 00`: UV included.
-    Zero,
+    Zero = 0,
     /// `UR 01`: UV excluded.
-    One,
+    One = 1,
 }
 
 impl UvRatioIndex {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Zero => 0,
-            Self::One => 1,
-        }
+        self as u8
     }
 }
 
 /// The LED colour `IS` sets. The instrument's indicator is documented as amber (yellow)
 /// when ready for commands, green when ready to scan or scanning, and red on an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum LedState {
-    /// 0: idle, amber.
-    Idle,
-    /// 1: ready, or a page in progress: green.
-    Ready,
-    /// 2: error: red.
-    Error,
+    /// Idle, amber.
+    Idle = 0,
+    /// Ready, or a page in progress: green.
+    Ready = 1,
+    /// Error: red.
+    Error = 2,
 }
 
 impl LedState {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Idle => 0,
-            Self::Ready => 1,
-            Self::Error => 2,
-        }
+        self as u8
     }
 }
 
 /// The lamp mode `LM` sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum LampMode {
-    /// 0: a stationary scan reads with the lamp dark (the dark reading).
-    Off,
-    /// 1: the lamp lights at the next scan and stays on.
-    On,
+    /// A stationary scan reads with the lamp dark (the dark reading).
+    Off = 0,
+    /// The lamp lights at the next scan and stays on.
+    On = 1,
 }
 
 impl LampMode {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Off => 0,
-            Self::On => 1,
-        }
+        self as u8
     }
 }
 
@@ -351,36 +337,31 @@ pub const PLAQUE_NOMINAL_X: XTicks = XTicks::new(32);
 
 /// A fixed head location `ML` moves to. Y is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Location {
-    /// 0: home or park, and measuring start, X 0.
-    Park,
-    /// 1: the white calibration plaque, X 32 on the unit.
-    Plaque,
-    /// 2: the black calibration region (the dark reference), X -2 on the unit.
-    DarkReference,
-    /// 3: the black/white backer test location, X 86 on the unit.
-    Backer,
-    /// 4: the optics cleaning position: the head at the centre of the measurement path,
+    /// Home or park, and measuring start, X 0.
+    Park = 0,
+    /// The white calibration plaque, X 32 on the unit.
+    Plaque = 1,
+    /// The black calibration region (the dark reference), X -2 on the unit.
+    DarkReference = 2,
+    /// The black/white backer test location, X 86 on the unit.
+    Backer = 3,
+    /// The optics cleaning position: the head at the centre of the measurement path,
     /// where the operator can reach the optics glass (from below), the UV filter lever and
     /// the white calibration reference (behind the front cover). The move takes about
     /// 0.8 s, and `ML 00` back about 1.05 s. Its head X there is not known. The
     /// guards allow it only with no sheet held, outside a sheet read and with the lamp
     /// off, and allow nothing mechanical after it but `ML 00` and `ML 04` again
     /// ([`Mechanism::check`](crate::mechanism::Mechanism::check)).
-    OpticsCleaning,
+    OpticsCleaning = 4,
 }
 
 impl Location {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Park => 0,
-            Self::Plaque => 1,
-            Self::DarkReference => 2,
-            Self::Backer => 3,
-            Self::OpticsCleaning => 4,
-        }
+        self as u8
     }
 
     /// The head X the location has on the unit, ticks; `None` for
@@ -558,15 +539,16 @@ impl ReadingCount {
 
 /// The direction of an alignment scan, `AS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum ScanDirection {
-    /// 0: +X, the head moves right.
-    Right,
-    /// 1: -X, the head moves left.
-    Left,
-    /// 2: +Y, the paper is fed forward (top to bottom of the sheet).
-    Forward,
-    /// 3: -Y, the paper is fed back (bottom to top).
-    Backward,
+    /// +X, the head moves right.
+    Right = 0,
+    /// -X, the head moves left.
+    Left = 1,
+    /// +Y, the paper is fed forward (top to bottom of the sheet).
+    Forward = 2,
+    /// -Y, the paper is fed back (bottom to top).
+    Backward = 3,
 }
 
 impl ScanDirection {
@@ -576,12 +558,7 @@ impl ScanDirection {
     /// The value on the wire.
     #[must_use]
     pub const fn byte(self) -> u8 {
-        match self {
-            Self::Right => 0,
-            Self::Left => 1,
-            Self::Forward => 2,
-            Self::Backward => 3,
-        }
+        self as u8
     }
 
     /// The most steps the driver scans in this direction (a driver rule): 240 across the
