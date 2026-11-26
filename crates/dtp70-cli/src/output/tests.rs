@@ -15,7 +15,7 @@ fn provenance() -> Provenance {
 }
 
 fn reading(level: f64) -> PatchReading {
-    PatchReading::from_instrument(&Spectrum::new([level; BAND_COUNT]), CalibrationStandard::Xrdi)
+    PatchReading::from_instrument(&Spectrum::new([level; Band::COUNT]), CalibrationStandard::Xrdi)
 }
 
 fn full(chart: &Chart) -> Measurement {
@@ -170,8 +170,8 @@ fn format_names() {
     assert_eq!(error.to_string(), "unknown output format \"xml\": use ti3, json or csv");
     assert_eq!(OutputFormat::Json.to_string(), "json");
     assert_eq!(OutputFormat::default(), OutputFormat::Ti3);
-    assert_eq!(spectral_field_name(0), "SPEC_400");
-    assert_eq!(spectral_field_name(15), "SPEC_700");
+    let names = spectral_field_names();
+    assert_eq!((names[0].as_str(), names[15].as_str()), ("SPEC_400", "SPEC_700"));
 }
 
 #[test]

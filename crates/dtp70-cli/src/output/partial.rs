@@ -25,14 +25,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use dtp70::Band;
 use thiserror::Error;
 
 use super::{Measurement, OutputError, PatchReading, Provenance, spectral_field_names, ti3};
 use crate::cgats::{self, Cell, Document, Keyword, ParseError};
 use crate::chart::{Chart, is_device_field};
-use crate::colorimetry::{
-    BAND_COUNT, CalibrationStandard, SpectrumExt, Xyz, spectrum_from_percent,
-};
+use crate::colorimetry::{CalibrationStandard, SpectrumExt, Xyz, spectrum_from_percent};
 
 /// The keyword of a partial file that holds the [`fingerprint`] of the chart
 /// it was written for.
@@ -374,7 +373,7 @@ pub fn resume(
         let [x, y, z] = xyz_fields.map(number);
         let xyz = Xyz { x: x?, y: y?, z: z? };
         let percent = spectrum_fields.iter().map(|&f| number(f)).collect::<Result<Vec<_>, _>>()?;
-        let spectrum = <[f64; BAND_COUNT]>::try_from(percent)
+        let spectrum = <[f64; Band::COUNT]>::try_from(percent)
             .ok()
             .map(spectrum_from_percent)
             .filter(SpectrumExt::is_finite)

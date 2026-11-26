@@ -14,23 +14,23 @@
 mod standard;
 mod tables;
 
-pub use standard::{CalibrationStandard, UnknownCalibrationStandard};
-/// Bands of the instrument's spectrum.
-pub const BAND_COUNT: usize = 16;
+use dtp70::Band;
 
-/// Wavelength of the first band, nm.
-pub const FIRST_BAND_NM: f64 = 400.0;
+pub use standard::{CalibrationStandard, UnknownCalibrationStandard};
+
+/// Wavelength of the first band, nm: [`Band::FIRST_NM`] for the maths.
+pub(crate) const FIRST_BAND_NM: f64 = Band::FIRST_NM as f64;
+
+/// Spacing of the bands, nm: [`Band::STEP_NM`] for the maths.
+pub(crate) const BAND_SPACING_NM: f64 = Band::STEP_NM as f64;
 
 /// Wavelength of the last band, nm.
-pub const LAST_BAND_NM: f64 = 700.0;
-
-/// Spacing of the bands, nm.
-pub const BAND_SPACING_NM: f64 = 20.0;
+pub(crate) const LAST_BAND_NM: f64 = FIRST_BAND_NM + BAND_SPACING_NM * (Band::COUNT - 1) as f64;
 
 /// The wavelength of every band, nm: 400, 420, ... 700.
 #[must_use]
-pub fn band_wavelengths_nm() -> [f64; BAND_COUNT] {
-    std::array::from_fn(|band| FIRST_BAND_NM + band as f64 * BAND_SPACING_NM)
+pub fn band_wavelengths_nm() -> [f64; Band::COUNT] {
+    Band::ALL.map(|band| f64::from(band.wavelength_nm()))
 }
 
 /// Percent in a fraction. Spectra in files and XYZ are in percent; spectra
@@ -60,7 +60,7 @@ pub use dtp70::Spectrum;
 /// the XYZ and the percent scale the files use.
 pub trait SpectrumExt {
     /// The reflectance in percent, band 0 (400 nm) first.
-    fn percent(&self) -> [f64; BAND_COUNT];
+    fn percent(&self) -> [f64; Band::COUNT];
 
     /// Whether every value is finite. A spectrum from the instrument always
     /// is; a value read from a file may not be.
@@ -89,12 +89,12 @@ pub trait SpectrumExt {
 
 /// A spectrum from reflectance in percent (100 is a perfect diffuser).
 #[must_use]
-pub fn spectrum_from_percent(percent: [f64; BAND_COUNT]) -> Spectrum {
+pub fn spectrum_from_percent(percent: [f64; Band::COUNT]) -> Spectrum {
     Spectrum::new(percent.map(|value| value / PERCENT_PER_FRACTION))
 }
 
 impl SpectrumExt for Spectrum {
-    fn percent(&self) -> [f64; BAND_COUNT] {
+    fn percent(&self) -> [f64; Band::COUNT] {
         self.as_array().map(|value| value * PERCENT_PER_FRACTION)
     }
 
@@ -131,10 +131,10 @@ impl SpectrumExt for Spectrum {
 
 /// The Lagrange cubic through the four bands around a wavelength; the
 /// wavelength is held to 400..700 nm first, so the ends keep their value.
-fn at_wavelength(fractions: &[f64; BAND_COUNT], wavelength_nm: f64) -> f64 {
+fn at_wavelength(fractions: &[f64; Band::COUNT], wavelength_nm: f64) -> f64 {
     let wavelength_nm = wavelength_nm.clamp(FIRST_BAND_NM, LAST_BAND_NM);
     let position = (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
-        * (BAND_COUNT as f64 - 1.0);
+        * (Band::COUNT as f64 - 1.0);
     lagrange_cubic(fractions, FIRST_BAND_NM, BAND_SPACING_NM, position, wavelength_nm)
 }
 

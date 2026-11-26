@@ -14,7 +14,7 @@ use std::str::FromStr;
 
 use thiserror::Error;
 
-use super::{BAND_COUNT, BAND_SPACING_NM, FIRST_BAND_NM, LAST_BAND_NM, lagrange_cubic};
+use super::{BAND_SPACING_NM, Band, FIRST_BAND_NM, LAST_BAND_NM, lagrange_cubic};
 
 /// The wavelength at which a conversion gain is given, nm.
 const GAIN_REFERENCE_NM: f64 = 550.0;
@@ -101,21 +101,21 @@ const fn conversion(from: CalibrationStandard, to: CalibrationStandard) -> Optio
 /// that varies linearly with wavelength. The scale of the values does not
 /// matter and the result is not clamped.
 pub(super) fn convert(
-    source: &[f64; BAND_COUNT],
+    source: &[f64; Band::COUNT],
     from: CalibrationStandard,
     to: CalibrationStandard,
-) -> [f64; BAND_COUNT] {
+) -> [f64; Band::COUNT] {
     let Some(parameters) = conversion(from, to) else {
         return *source;
     };
     std::array::from_fn(|band| {
         let destination_nm = FIRST_BAND_NM
-            + band as f64 * (LAST_BAND_NM - FIRST_BAND_NM) / (BAND_COUNT as f64 - 1.0);
+            + band as f64 * (LAST_BAND_NM - FIRST_BAND_NM) / (Band::COUNT as f64 - 1.0);
         let source_nm = destination_nm + parameters.source_shift_nm;
         let gain = parameters.gain_at_550
             + (destination_nm - GAIN_REFERENCE_NM) * parameters.gain_slope_per_nm;
         let position = (source_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
-            * (BAND_COUNT as f64 - 1.0);
+            * (Band::COUNT as f64 - 1.0);
         gain * lagrange_cubic(source, FIRST_BAND_NM, BAND_SPACING_NM, position, source_nm)
     })
 }

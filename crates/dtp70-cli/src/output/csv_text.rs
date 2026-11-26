@@ -16,7 +16,7 @@
 //! place for the file's metadata (calibration standard, time); use JSON or
 //! `.ti3` when that is needed.
 
-use super::{Measurement, OutputError, spectral_field_names};
+use super::{Measurement, OutputError, result_fields};
 use crate::chart::Chart;
 use crate::colorimetry::SpectrumExt;
 
@@ -30,13 +30,7 @@ pub fn render(chart: &Chart, measurement: &Measurement) -> Result<String, Output
     measurement.check_writable(chart)?;
     let mut writer =
         csv::WriterBuilder::new().terminator(csv::Terminator::Any(b'\n')).from_writer(vec![]);
-    let header = ["SAMPLE_ID", "SAMPLE_LOC"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(chart.device_fields().iter().cloned())
-        .chain(["XYZ_X", "XYZ_Y", "XYZ_Z"].into_iter().map(str::to_owned))
-        .chain(spectral_field_names());
-    writer.write_record(header)?;
+    writer.write_record(result_fields(chart))?;
     for (patch, reading) in measurement.written_patches(chart) {
         let numbers = patch
             .device_values
