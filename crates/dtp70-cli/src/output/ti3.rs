@@ -24,11 +24,6 @@ const DESCRIPTOR: &str = "Argyll Calibration Target chart information 3";
 /// The `DEVICE_CLASS` of a `.ti3` made from a printed chart.
 const DEVICE_CLASS: &str = "OUTPUT";
 
-/// Adds `name value` to a keyword list.
-fn keyword(name: &str, value: impl Into<String>) -> Keyword {
-    Keyword { name: name.to_owned(), value: value.into() }
-}
-
 /// The `.ti3` as a CGATS document.
 ///
 /// # Errors
@@ -42,18 +37,18 @@ pub fn to_document(
 ) -> Result<Document, OutputError> {
     measurement.check_writable(chart)?;
     let mut keywords = vec![
-        keyword("DESCRIPTOR", DESCRIPTOR),
-        keyword("ORIGINATOR", provenance.originator.as_str()),
-        keyword("CREATED", provenance.created.to_string()),
-        keyword("DEVICE_CLASS", DEVICE_CLASS),
+        Keyword::new("DESCRIPTOR", DESCRIPTOR),
+        Keyword::new("ORIGINATOR", provenance.originator.as_str()),
+        Keyword::new("CREATED", provenance.created.to_string()),
+        Keyword::new("DEVICE_CLASS", DEVICE_CLASS),
     ];
     keywords.extend(chart.carried_keywords().iter().cloned());
-    keywords.push(keyword("COLOR_REP", format!("{}_XYZ", chart.color_rep())));
-    keywords.push(keyword("TARGET_INSTRUMENT", provenance.instrument.as_str()));
-    keywords.push(keyword("DEVCALSTD", measurement.standard().as_str()));
-    keywords.push(keyword("SPECTRAL_BANDS", BAND_COUNT.to_string()));
-    keywords.push(keyword("SPECTRAL_START_NM", format!("{FIRST_BAND_NM:.6}")));
-    keywords.push(keyword("SPECTRAL_END_NM", format!("{LAST_BAND_NM:.6}")));
+    keywords.push(Keyword::new("COLOR_REP", format!("{}_XYZ", chart.color_rep())));
+    keywords.push(Keyword::new("TARGET_INSTRUMENT", provenance.instrument.as_str()));
+    keywords.push(Keyword::new("DEVCALSTD", measurement.standard().as_str()));
+    keywords.push(Keyword::new("SPECTRAL_BANDS", BAND_COUNT.to_string()));
+    keywords.push(Keyword::new("SPECTRAL_START_NM", format!("{FIRST_BAND_NM:.6}")));
+    keywords.push(Keyword::new("SPECTRAL_END_NM", format!("{LAST_BAND_NM:.6}")));
 
     let fields: Vec<String> = ["SAMPLE_ID", "SAMPLE_LOC"]
         .into_iter()
