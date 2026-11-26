@@ -20,37 +20,37 @@ const SAME_PAGE_MEAN_DL: f64 = 1.0;
 
 /// The sheet correlates better with another page than with its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OtherPage {
+pub(crate) struct OtherPage {
     /// The 0-based page the sheet looks like.
-    pub page: usize,
+    pub(crate) page: usize,
     /// L* correlation with the page the sheet should be.
-    pub own_correlation: f64,
+    pub(crate) own_correlation: f64,
     /// L* correlation with the best other page.
-    pub best_correlation: f64,
+    pub(crate) best_correlation: f64,
 }
 
 /// The sheet repeats an earlier one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RepeatedSheet {
+pub(crate) struct RepeatedSheet {
     /// The 0-based earlier sheet it repeats.
-    pub sheet: usize,
+    pub(crate) sheet: usize,
     /// Mean |dL*| against that sheet.
-    pub mean_delta_l: f64,
+    pub(crate) mean_delta_l: f64,
 }
 
 /// What [`Chart::check_sheet`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct SheetCheck {
+pub(crate) struct SheetCheck {
     /// Set if the sheet looks like another page.
-    pub other_page: Option<OtherPage>,
+    pub(crate) other_page: Option<OtherPage>,
     /// Set if the sheet repeats an earlier one.
-    pub repeated_sheet: Option<RepeatedSheet>,
+    pub(crate) repeated_sheet: Option<RepeatedSheet>,
 }
 
 impl SheetCheck {
     /// Whether nothing is wrong with the sheet.
     #[must_use]
-    pub fn is_clear(&self) -> bool {
+    pub(crate) fn is_clear(&self) -> bool {
         self.other_page.is_none() && self.repeated_sheet.is_none()
     }
 }
@@ -100,7 +100,7 @@ impl Chart {
     /// Nothing is flagged for a chart of one sheet, a chart without expected
     /// XYZ, or a sheet that does not exist.
     #[must_use]
-    pub fn check_sheet(
+    pub(crate) fn check_sheet(
         &self,
         sheet: usize,
         measured: &[Xyz],

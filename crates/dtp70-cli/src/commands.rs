@@ -87,7 +87,7 @@ pub(crate) fn warn_on_close_error(closed: Result<(), Error>) {
 /// initialised; [`CliError::Instrument`] if the session cannot be closed
 /// (the report is printed first); [`CliError::Interrupted`] if the program
 /// was interrupted (nothing is printed then).
-pub fn info<C: Connect, K: Console>(
+pub(crate) fn info<C: Connect, K: Console>(
     args: &InfoArgs,
     connect: &mut C,
     console: &mut K,
@@ -113,7 +113,7 @@ pub fn info<C: Connect, K: Console>(
 /// initialised; [`CliError::Instrument`] if the session cannot be closed
 /// (a sheet may still be gripped); [`CliError::Interrupted`] if the program
 /// was interrupted.
-pub fn eject<C: Connect, K: Console>(
+pub(crate) fn eject<C: Connect, K: Console>(
     args: &EjectArgs,
     connect: &mut C,
     console: &mut K,
@@ -164,7 +164,7 @@ pub const PARKED: &str = "The head is parked (ML 00 sent).\n";
 /// session is closed first); [`CliError::Instrument`] if the session cannot
 /// be closed after the move; [`CliError::Interrupted`] if the program was
 /// interrupted.
-pub fn head<C: Connect, K: Console>(
+pub(crate) fn head<C: Connect, K: Console>(
     action: &HeadAction,
     connect: &mut C,
     console: &mut K,
@@ -239,7 +239,7 @@ fn list_json(devices: &[DeviceInfo]) -> String {
 ///
 /// [`CliError::NoneAttached`] if there is none (with `--json` the empty
 /// array is printed first), or if the system cannot list its USB devices.
-pub fn list<C: Connect, K: Console>(
+pub(crate) fn list<C: Connect, K: Console>(
     args: &ListArgs,
     connect: &mut C,
     console: &mut K,

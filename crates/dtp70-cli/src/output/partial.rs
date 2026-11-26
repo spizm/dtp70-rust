@@ -2,9 +2,9 @@
 //!
 //! A read that ends before the chart is complete (the user gave up, a sheet
 //! was skipped, or the read started at a later sheet) writes the patches of
-//! the **complete sheets** in hand to `OUTPUT.partial` ([`files::partial_path`]),
+//! the **complete sheets** in hand to `OUTPUT.partial` (`files::partial_path`),
 //! a `.ti3` of the same form that holds only those patches, with one keyword
-//! more: [`FINGERPRINT_KEYWORD`], the chart's [`fingerprint`]. A later run
+//! more: [`FINGERPRINT_KEYWORD`], the chart's `fingerprint`. A later run
 //! reads it back with [`resume`], which refuses a file that is not of the
 //! chart as it is now:
 //!
@@ -19,8 +19,6 @@
 //! such as a `.ti3` from another program. A sheet counts only if all its patches are
 //! there; the other sheets are read again. The values taken from the file are
 //! its 6 significant digits.
-//!
-//! [`files::partial_path`]: crate::files::partial_path
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -33,7 +31,7 @@ use crate::cgats::{self, Cell, Document, Keyword, ParseError};
 use crate::chart::{Chart, is_device_field};
 use crate::colorimetry::{CalibrationStandard, SpectrumExt, Xyz, spectrum_from_percent};
 
-/// The keyword of a partial file that holds the [`fingerprint`] of the chart
+/// The keyword of a partial file that holds the `fingerprint` of the chart
 /// it was written for.
 pub const FINGERPRINT_KEYWORD: &str = "DTP70_CHART_FINGERPRINT";
 
@@ -94,7 +92,7 @@ impl Fnv1a {
 /// and the other keywords are not part of it. Texts are hashed with their
 /// length, counts as 8 little-endian bytes.
 #[must_use]
-pub fn fingerprint(chart: &Chart) -> String {
+pub(crate) fn fingerprint(chart: &Chart) -> String {
     let mut hash = Fnv1a::new();
     hash.text(chart.color_rep());
     hash.count(chart.device_fields().len());
@@ -135,7 +133,7 @@ pub fn fingerprint(chart: &Chart) -> String {
 }
 
 /// The text of the partial file: the `.ti3` of the complete sheets of a
-/// measurement, with the chart's [`fingerprint`] after the other keywords.
+/// measurement, with the chart's `fingerprint` after the other keywords.
 /// Readings of a part-filled sheet are left out.
 ///
 /// # Errors
@@ -206,7 +204,7 @@ pub enum PartialError {
     OtherChart {
         /// The file's [`FINGERPRINT_KEYWORD`].
         found: String,
-        /// The chart's [`fingerprint`].
+        /// The chart's `fingerprint`.
         expected: String,
     },
     /// The file's `COLOR_REP` is not the chart's with `_XYZ` added.

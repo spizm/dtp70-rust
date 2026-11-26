@@ -48,34 +48,34 @@ const NOT_READ: &str = "(not read)";
 
 /// The report of `dtp70 info`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct InfoReport {
+pub(crate) struct InfoReport {
     /// The model, from `MN`.
-    pub model: String,
+    pub(crate) model: String,
     /// The firmware version, if the instrument said.
-    pub firmware_version: Option<String>,
+    pub(crate) firmware_version: Option<String>,
     /// The date the firmware version's date code gives, ISO 8601 (`2006-07-18`), if the
     /// version has one.
-    pub firmware_date: Option<String>,
+    pub(crate) firmware_date: Option<String>,
     /// The boot version, if the instrument said.
-    pub boot_version: Option<String>,
+    pub(crate) boot_version: Option<String>,
     /// The date the boot version's date code gives, ISO 8601, if the version has one.
-    pub boot_date: Option<String>,
+    pub(crate) boot_date: Option<String>,
     /// The serial number, if the instrument said.
     pub(crate) serial_number: Option<String>,
     /// What the session read from the instrument.
-    pub constants: ConstantsReport,
+    pub(crate) constants: ConstantsReport,
     /// The settings the session runs with.
-    pub settings: SettingsReport,
+    pub(crate) settings: SettingsReport,
 }
 
 /// Whether one calibration constant was read and is plausible.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ConstantStatus {
+pub(crate) struct ConstantStatus {
     /// Whether the constant is loaded.
-    pub loaded: bool,
+    pub(crate) loaded: bool,
     /// Why not, if it is not.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub(crate) reason: Option<String>,
 }
 
 impl ConstantStatus {
@@ -89,21 +89,21 @@ impl ConstantStatus {
 
 /// The calibration constants read at the session start.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ConstantsReport {
+pub(crate) struct ConstantsReport {
     /// `SF`.
-    pub scale_factors: ConstantStatus,
+    pub(crate) scale_factors: ConstantStatus,
     /// `FS`.
-    pub channel_wavelengths: ConstantStatus,
+    pub(crate) channel_wavelengths: ConstantStatus,
     /// `LW`.
-    pub plaque_reflectance: ConstantStatus,
+    pub(crate) plaque_reflectance: ConstantStatus,
     /// The cross-talk matrix of the protected blob.
-    pub cross_talk: ConstantStatus,
+    pub(crate) cross_talk: ConstantStatus,
     /// The lamp temperature at the start, if read, degrees Celsius.
-    pub lamp_temperature_c: Option<f64>,
+    pub(crate) lamp_temperature_c: Option<f64>,
     /// The lamp's on time in seconds (`GG 00`), if read.
-    pub lamp_usage: Option<u32>,
+    pub(crate) lamp_usage: Option<u32>,
     /// The lamp's on time in hours: `lamp_usage` over 3600.
-    pub lamp_on_hours: Option<f64>,
+    pub(crate) lamp_on_hours: Option<f64>,
 }
 
 impl ConstantsReport {
@@ -124,30 +124,30 @@ impl ConstantsReport {
 
 /// One navigation tolerance and its value.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ToleranceReport {
+pub(crate) struct ToleranceReport {
     /// The vendor's name.
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// The value in force.
-    pub value: f64,
+    pub(crate) value: f64,
 }
 
 /// The settings of the session.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SettingsReport {
+pub(crate) struct SettingsReport {
     /// The ten tolerances, in the customary order.
-    pub tolerances: Vec<ToleranceReport>,
+    pub(crate) tolerances: Vec<ToleranceReport>,
     /// The cap on the row scan head speed.
-    pub max_head_speed_ticks_per_second: u16,
+    pub(crate) max_head_speed_ticks_per_second: u16,
     /// Whether the LED is used.
-    pub led: bool,
+    pub(crate) led: bool,
     /// Whether a row with an empty patch is scanned again.
-    pub rescan_rows: bool,
+    pub(crate) rescan_rows: bool,
     /// Whether the start-up ejected a gripped sheet.
-    pub eject_at_init: bool,
+    pub(crate) eject_at_init: bool,
     /// The UV filter state a calibration must detect, if any: `"0"` or `"1"`.
-    pub required_uv_index: Option<&'static str>,
+    pub(crate) required_uv_index: Option<&'static str>,
     /// The backer a calibration must detect, if any.
-    pub required_backer: Option<&'static str>,
+    pub(crate) required_backer: Option<&'static str>,
 }
 
 impl SettingsReport {
@@ -179,7 +179,7 @@ impl SettingsReport {
 impl InfoReport {
     /// What an initialised session says about itself.
     #[must_use]
-    pub fn of<T: Transport, C: Clock>(dtp70: &Dtp70<T, C>) -> Self {
+    pub(crate) fn of<T: Transport, C: Clock>(dtp70: &Dtp70<T, C>) -> Self {
         let identity = dtp70.identity();
         Self {
             model: identity.model.clone(),
@@ -195,7 +195,7 @@ impl InfoReport {
 
     /// The report as JSON, pretty printed, ending in a newline.
     #[must_use]
-    pub fn to_json(&self) -> String {
+    pub(crate) fn to_json(&self) -> String {
         // The report holds only strings, numbers and booleans.
         let mut json = serde_json::to_string_pretty(self).unwrap_or_default();
         json.push('\n');

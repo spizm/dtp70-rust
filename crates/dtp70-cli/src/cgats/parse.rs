@@ -18,15 +18,15 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 #[error("line {line}: {problem}")]
 pub struct ParseError {
     /// The line (counting from 1) where the problem was found.
-    pub line: usize,
+    pub(crate) line: usize,
     /// What is wrong.
-    pub problem: ParseProblem,
+    pub(crate) problem: ParseProblem,
 }
 
 /// What is wrong with a CGATS text. See [`ParseError`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
-pub enum ParseProblem {
+pub(crate) enum ParseProblem {
     /// Nothing but white space and comments.
     #[error("the file is empty: it has no CGATS identifier such as CTI2 or CTI3")]
     Empty,

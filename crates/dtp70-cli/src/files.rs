@@ -27,18 +27,18 @@ const MAX_NAME_ATTEMPTS: u32 = 1000;
 
 /// The largest text file read: a sanity limit, far above any chart (a chart
 /// of 10 000 patches is about 1 MiB) or partial file.
-pub const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A file could not be read or written.
 #[derive(Debug, Error)]
 #[error("{}: {source}", path.display())]
 pub struct FileError {
     /// The file.
-    pub path: PathBuf,
+    pub(crate) path: PathBuf,
     /// What the operating system said, or [`TooLarge`] (kind
     /// [`io::ErrorKind::FileTooLarge`]).
     #[source]
-    pub source: io::Error,
+    pub(crate) source: io::Error,
 }
 
 impl FileError {
@@ -51,9 +51,9 @@ impl FileError {
 /// [`FileError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("the file is larger than {} MiB, which no chart or partial file is", .limit_bytes / (1024 * 1024))]
-pub struct TooLarge {
+pub(crate) struct TooLarge {
     /// The limit, bytes.
-    pub limit_bytes: u64,
+    pub(crate) limit_bytes: u64,
 }
 
 /// A path with a suffix appended to its file name.
@@ -66,7 +66,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// The path of the partial file next to an output file: `out.ti3` gives
 /// `out.ti3.partial`.
 #[must_use]
-pub fn partial_path(output: &Path) -> PathBuf {
+pub(crate) fn partial_path(output: &Path) -> PathBuf {
     with_suffix(output, PARTIAL_SUFFIX)
 }
 
@@ -108,14 +108,14 @@ fn persist(temporary: NamedTempFile, path: &Path) -> Result<(), FileError> {
     temporary.persist(path).map(drop).map_err(|error| FileError::new(path, error.error))
 }
 
-/// Reads a text file of at most [`MAX_TEXT_BYTES`]. Bytes that are not UTF-8
+/// Reads a text file of at most `MAX_TEXT_BYTES`. Bytes that are not UTF-8
 /// become U+FFFD; CGATS files are ASCII, and only free text such as a
 /// description could be affected.
 ///
 /// # Errors
 ///
 /// [`FileError`] if the file cannot be read, or is larger than the limit
-/// ([`TooLarge`]).
+/// (`TooLarge`).
 pub fn read_text(path: &Path) -> Result<String, FileError> {
     let error = |source| FileError::new(path, source);
     let file = File::open(path).map_err(error)?;
@@ -159,7 +159,7 @@ fn sync_directory_of(path: &Path) -> io::Result<()> {
 /// # Errors
 ///
 /// [`FileError`] naming the file that could not be written or renamed.
-pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
+pub(crate) fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
     let mut temporary = create_temporary(path)?;
     write_temporary(&mut temporary, contents)?;
     persist(temporary, path)?;
@@ -175,7 +175,7 @@ pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
 /// # Errors
 ///
 /// [`FileError`] naming the file that could not be written or renamed.
-pub fn write_together(files: &[(&Path, &[u8])]) -> Result<(), FileError> {
+pub(crate) fn write_together(files: &[(&Path, &[u8])]) -> Result<(), FileError> {
     // Every temporary file not yet renamed is removed when this returns.
     let temporaries = files
         .iter()
@@ -200,7 +200,7 @@ pub fn write_together(files: &[(&Path, &[u8])]) -> Result<(), FileError> {
 /// # Errors
 ///
 /// [`FileError`] if no file can be created there or it cannot be written.
-pub fn write_new(
+pub(crate) fn write_new(
     directory: &Path,
     stem: &str,
     extension: &str,
@@ -256,7 +256,7 @@ fn resolved(path: &Path) -> Option<(PathBuf, String)> {
 /// directory; names that differ only in the case of their letters count as
 /// one, since on many file systems they are.
 #[must_use]
-pub fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }
@@ -270,7 +270,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// Whether something exists at `path`. A symbolic link is followed; a path
 /// whose metadata cannot be read counts as nothing there.
 #[must_use]
-pub fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     path.exists()
 }
 
@@ -279,7 +279,7 @@ pub fn exists(path: &Path) -> bool {
 /// # Errors
 ///
 /// [`FileError`] if there is a file and it cannot be removed.
-pub fn remove_if_present(path: &Path) -> Result<bool, FileError> {
+pub(crate) fn remove_if_present(path: &Path) -> Result<bool, FileError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -291,7 +291,7 @@ pub fn remove_if_present(path: &Path) -> Result<bool, FileError> {
 /// directory, a device, a socket), which a result must not replace. A
 /// symbolic link is followed.
 #[must_use]
-pub fn is_other_than_file(path: &Path) -> bool {
+pub(crate) fn is_other_than_file(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|metadata| !metadata.is_file())
 }
 
@@ -304,7 +304,7 @@ pub fn is_other_than_file(path: &Path) -> bool {
 ///
 /// [`FileError`] for `path`, whose message names the temporary file that
 /// could not be created or removed.
-pub fn check_writable(path: &Path) -> Result<(), FileError> {
+pub(crate) fn check_writable(path: &Path) -> Result<(), FileError> {
     create_temporary(path)?.close().map_err(|source| FileError::new(path, source))
 }
 

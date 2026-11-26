@@ -15,11 +15,11 @@ use crate::chart::PADDING_ID;
 use crate::colorimetry::Xyz;
 
 /// The identifier line of a `.ti1`.
-pub const TI1_IDENTIFIER: &str = "CTI1";
+pub(crate) const TI1_IDENTIFIER: &str = "CTI1";
 
 /// Most patches a `.ti1` may have: a sanity limit, well above any real chart.
 /// What a chart can hold on a given paper is checked when it is laid out.
-pub const MAX_PATCHES: usize = 100_000;
+pub(crate) const MAX_PATCHES: usize = 100_000;
 
 /// How far outside 0 to 100 percent a device value may be and still be taken
 /// as the limit it rounds to.
@@ -46,7 +46,7 @@ pub(super) const XYZ_FIELDS: [&str; 3] = ["XYZ_X", "XYZ_Y", "XYZ_Z"];
 /// A device colour space a chart can be printed in: a `COLOR_REP` whose
 /// values map onto one of the device colour spaces of a print file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColorModel {
+pub(crate) enum ColorModel {
     /// `W`: one additive channel, 100 is white.
     White,
     /// `K`: one ink, 100 is black.
@@ -63,7 +63,7 @@ impl ColorModel {
     /// The model of a `COLOR_REP`, or `None` for one that cannot be printed
     /// (more than four inks, or not a device space).
     #[must_use]
-    pub fn from_color_rep(color_rep: &str) -> Option<Self> {
+    pub(crate) fn from_color_rep(color_rep: &str) -> Option<Self> {
         match color_rep {
             "W" => Some(Self::White),
             "K" => Some(Self::Black),
@@ -76,7 +76,7 @@ impl ColorModel {
 
     /// The device fields of the model, in the order of its channels.
     #[must_use]
-    pub const fn fields(self) -> &'static [&'static str] {
+    pub(crate) const fn fields(self) -> &'static [&'static str] {
         match self {
             Self::White => &["GRAY_W"],
             Self::Black => &["GRAY_K"],
@@ -88,7 +88,7 @@ impl ColorModel {
 
     /// The colour space of the print file, as the summary names it.
     #[must_use]
-    pub const fn print_space(self) -> &'static str {
+    pub(crate) const fn print_space(self) -> &'static str {
         match self {
             Self::White | Self::Black => "DeviceGray",
             Self::Rgb => "DeviceRGB",
@@ -99,7 +99,7 @@ impl ColorModel {
     /// The colour device values (percent, in the order of
     /// [`ColorModel::fields`]) are printed as. A missing value is taken as 0.
     #[must_use]
-    pub fn fill(self, percent: &[f64]) -> Fill {
+    pub(crate) fn fill(self, percent: &[f64]) -> Fill {
         let channel =
             |index: usize| percent.get(index).map_or(0.0, |value| (value / 100.0).clamp(0.0, 1.0));
         match self {
@@ -116,7 +116,7 @@ impl ColorModel {
     /// with three inks and no black, as much of each as `ink_limit_percent`
     /// (the total of the inks, if the patch set has a limit) allows.
     #[must_use]
-    pub fn mark(self, ink_limit_percent: Option<f64>) -> Fill {
+    pub(crate) fn mark(self, ink_limit_percent: Option<f64>) -> Fill {
         match self {
             Self::White | Self::Black => Fill::Gray(0.0),
             Self::Rgb => Fill::Rgb([0.0; 3]),
@@ -202,19 +202,19 @@ pub enum PatchSetError {
 
 /// One patch to print.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TargetPatch {
+pub(crate) struct TargetPatch {
     /// `SAMPLE_ID`, as the `.ti1` has it.
-    pub id: Cell,
+    pub(crate) id: Cell,
     /// The device values in percent, 0 to 100, in the order of
     /// [`ColorModel::fields`].
-    pub device: Vec<f64>,
+    pub(crate) device: Vec<f64>,
     /// The expected XYZ (percent), if the `.ti1` has the three fields.
-    pub expected_xyz: Option<Xyz>,
+    pub(crate) expected_xyz: Option<Xyz>,
 }
 
 /// The patches of a `.ti1` and what the `.ti2` carries over from it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PatchSet {
+pub(crate) struct PatchSet {
     color_rep: String,
     model: ColorModel,
     carried_keywords: Vec<Keyword>,
@@ -235,7 +235,7 @@ impl PatchSet {
     /// patches or too many; `COLOR_REP` is missing or names a space that
     /// cannot be printed; `SAMPLE_ID` or a device field is missing; a value
     /// is not a number, or a device value not a percentage.
-    pub fn parse(text: &str) -> Result<Self, PatchSetError> {
+    pub(crate) fn parse(text: &str) -> Result<Self, PatchSetError> {
         let document = Document::parse(text)?;
         if document.identifier != TI1_IDENTIFIER {
             return Err(PatchSetError::NotTi1 { found: document.identifier });
@@ -303,14 +303,14 @@ impl PatchSet {
 
     /// `COLOR_REP`, as the `.ti1` has it.
     #[must_use]
-    pub fn color_rep(&self) -> &str {
+    pub(crate) fn color_rep(&self) -> &str {
         &self.color_rep
     }
 
     /// The colour of the alignment bars and the labels: the black of the
     /// patches' space, within the patch set's `TOTAL_INK_LIMIT` if it has one.
     #[must_use]
-    pub fn mark(&self) -> Fill {
+    pub(crate) fn mark(&self) -> Fill {
         let limit = self
             .carried_keywords
             .iter()
@@ -322,27 +322,27 @@ impl PatchSet {
 
     /// The colour model the patches are printed in.
     #[must_use]
-    pub const fn model(&self) -> ColorModel {
+    pub(crate) const fn model(&self) -> ColorModel {
         self.model
     }
 
     /// The keywords the `.ti2` carries over (`APPROX_WHITE_POINT`,
     /// `TOTAL_INK_LIMIT`, ...), in the order `printtarg` writes them.
     #[must_use]
-    pub fn carried_keywords(&self) -> &[Keyword] {
+    pub(crate) fn carried_keywords(&self) -> &[Keyword] {
         &self.carried_keywords
     }
 
     /// The patches in the order of the file.
     #[must_use]
-    pub fn patches(&self) -> &[TargetPatch] {
+    pub(crate) fn patches(&self) -> &[TargetPatch] {
         &self.patches
     }
 
     /// Whether the patches have an expected XYZ, which a read's wrong-sheet
     /// check needs.
     #[must_use]
-    pub fn has_expected_xyz(&self) -> bool {
+    pub(crate) fn has_expected_xyz(&self) -> bool {
         // All patches have one or none has: the fields are the table's.
         self.patches.first().is_some_and(|patch| patch.expected_xyz.is_some())
     }

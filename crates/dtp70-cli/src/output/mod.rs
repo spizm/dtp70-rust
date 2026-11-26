@@ -7,8 +7,8 @@
 //! | Format | What it is |
 //! |---|---|
 //! | [`OutputFormat::Ti3`] | The CGATS file `chartread` writes, which `colprof` and other Argyll tools read. See [`ti3`] |
-//! | [`OutputFormat::Json`] | One JSON document with the chart metadata, the calibration standard, the wavelengths and every patch. See [`json`] |
-//! | [`OutputFormat::Csv`] | One table, a row per patch, with the `.ti3`'s column names. See [`csv_text`] |
+//! | [`OutputFormat::Json`] | One JSON document with the chart metadata, the calibration standard, the wavelengths and every patch. See `json` |
+//! | [`OutputFormat::Csv`] | One table, a row per patch, with the `.ti3`'s column names. See `csv_text` |
 //!
 //! All three hold the same values: patches in the chart's order, those that
 //! were read, padding patches (`SAMPLE_ID` 0) left out. Spectra and XYZ are
@@ -19,8 +19,8 @@
 //! are complete to the partial file ([`partial`]), from which a later run
 //! resumes.
 
-pub mod csv_text;
-pub mod json;
+pub(crate) mod csv_text;
+pub(crate) mod json;
 pub mod partial;
 pub mod ti3;
 mod timestamp;
@@ -37,7 +37,7 @@ use crate::chart::{Chart, Patch, TARGET_INSTRUMENT};
 use crate::colorimetry::{CalibrationStandard, Spectrum, SpectrumExt, Xyz};
 
 /// The default `ORIGINATOR` of a result written by this program.
-pub const ORIGINATOR: &str = "dtp70";
+pub(crate) const ORIGINATOR: &str = "dtp70";
 
 /// What was measured at one patch: the spectrum and the XYZ computed from it,
 /// both in the calibration standard of the [`Measurement`].
@@ -53,7 +53,7 @@ impl PatchReading {
     /// The reading for a patch from the reflectance the instrument measured.
     ///
     /// The instrument is taken to measure to XRDI
-    /// ([`CalibrationStandard::INSTRUMENT`]); the spectrum is converted to
+    /// (`CalibrationStandard::INSTRUMENT`); the spectrum is converted to
     /// `standard` if that is another, and the XYZ is computed from the
     /// converted spectrum.
     #[must_use]
@@ -116,7 +116,7 @@ impl Measurement {
 
     /// The calibration standard the spectra and XYZ are in.
     #[must_use]
-    pub fn standard(&self) -> CalibrationStandard {
+    pub(crate) fn standard(&self) -> CalibrationStandard {
         self.standard
     }
 
@@ -198,12 +198,15 @@ impl Measurement {
     }
 
     /// The 0-based numbers of the complete sheets.
-    pub fn complete_sheets<'a>(&'a self, chart: &'a Chart) -> impl Iterator<Item = usize> + 'a {
+    pub(crate) fn complete_sheets<'a>(
+        &'a self,
+        chart: &'a Chart,
+    ) -> impl Iterator<Item = usize> + 'a {
         (0..chart.sheets().len()).filter(|&sheet| self.is_sheet_complete(chart, sheet))
     }
 
     /// Drops the readings of sheets that are not complete.
-    pub fn retain_complete_sheets(&mut self, chart: &Chart) {
+    pub(crate) fn retain_complete_sheets(&mut self, chart: &Chart) {
         let incomplete: Vec<usize> = (0..chart.sheets().len())
             .filter(|&sheet| !self.is_sheet_complete(chart, sheet))
             .flat_map(|sheet| chart.sheet_patch_indexes(sheet).iter().copied())
@@ -243,9 +246,9 @@ impl Measurement {
 /// Who wrote a result, when, and for which instrument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
-    /// `ORIGINATOR` of a `.ti3`; [`ORIGINATOR`] by default.
+    /// `ORIGINATOR` of a `.ti3`; `ORIGINATOR` by default.
     pub originator: String,
-    /// `TARGET_INSTRUMENT`; [`TARGET_INSTRUMENT`] by default.
+    /// `TARGET_INSTRUMENT`; `TARGET_INSTRUMENT` by default.
     pub instrument: String,
     /// `CREATED`: when the file is written.
     pub created: Timestamp,
@@ -290,16 +293,16 @@ pub enum OutputFormat {
     /// The CGATS `.ti3` of `chartread` ([`ti3`]).
     #[default]
     Ti3,
-    /// One JSON document ([`json`]).
+    /// One JSON document (`json`).
     Json,
-    /// One CSV table ([`csv_text`]).
+    /// One CSV table (`csv_text`).
     Csv,
 }
 
 impl OutputFormat {
     /// The usual file name extension, without the dot.
     #[must_use]
-    pub const fn extension(self) -> &'static str {
+    pub(crate) const fn extension(self) -> &'static str {
         match self {
             Self::Ti3 => "ti3",
             Self::Json => "json",
@@ -336,7 +339,7 @@ impl fmt::Display for OutputFormat {
 /// A format name that is none of ti3, json, csv.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("unknown output format {0:?}: use ti3, json or csv")]
-pub struct UnknownOutputFormat(pub String);
+pub struct UnknownOutputFormat(pub(crate) String);
 
 impl FromStr for OutputFormat {
     type Err = UnknownOutputFormat;

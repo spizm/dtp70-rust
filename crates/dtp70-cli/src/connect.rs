@@ -2,7 +2,7 @@
 //!
 //! [`Connect`] is the one place the command opens anything: it lists the
 //! instruments and starts a session with one. The real implementation,
-//! [`UsbConnect`], talks USB. A test, or `--simulate`, supplies
+//! `UsbConnect`, talks USB. A test, or `--simulate`, supplies
 //! [`SimConnect`] (feature `simulate`), which starts a session on the
 //! simulated instrument; the flows in [`crate::read`] and the other commands
 //! are generic over `Connect`, so they run unchanged against either.
@@ -51,7 +51,7 @@ pub trait Connect {
 
 /// The real instrument, over USB.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct UsbConnect;
+pub(crate) struct UsbConnect;
 
 impl Connect for UsbConnect {
     type Transport = UsbTransport;

@@ -1,20 +1,20 @@
 //! Where a chart lies on its paper.
 //!
 //! A sheet is fed top edge first and read row by row across the feed, each
-//! row found by the alignment bars beside the grid. [`PageLayout`] places the
+//! row found by the alignment bars beside the grid. `PageLayout` places the
 //! largest grid of square, gapless patches the paper takes:
 //!
-//! - **along the feed**: a leader of at least [`LEADER_MM`] with nothing
+//! - **along the feed**: a leader of at least `LEADER_MM` with nothing
 //!   printed in it, the rows, then a trailer that holds the pass letters and
 //!   the page label. Paper left over is split
 //!   between the leader and the trailer;
-//! - **across the feed**: a lane of clear paper of at least [`MIN_LANE_MM`]
+//! - **across the feed**: a lane of clear paper of at least `MIN_LANE_MM`
 //!   outside each bar, a bar one patch wide on each side, and between them
 //!   as many passes as fit. The grid is centred unless that puts the centre
-//!   of the right bar more than [`RIGHT_BAR_CENTRE_LIMIT_MM`] from the
+//!   of the right bar more than `RIGHT_BAR_CENTRE_LIMIT_MM` from the
 //!   sheet's centre line; it is then moved left, as far as the left lane
 //!   allows. If that still leaves the right bar's centre more than
-//!   [`MAX_RIGHT_BAR_CENTRE_MM`] out, where the head's reach ends, passes
+//!   `MAX_RIGHT_BAR_CENTRE_MM` out, where the head's reach ends, passes
 //!   are left out until it is not.
 //!
 //! Lengths are mm in the device frame: x from the centre line of the sheet as
@@ -29,29 +29,29 @@ use dtp70::chart::{MAX_HALF_WIDTH_MM, MAX_PITCH_MM, MAX_SHEET_LENGTH_MM, MIN_PIT
 use thiserror::Error;
 
 /// Narrowest sheet the instrument takes, mm (the vendor's figure).
-pub const MIN_SHEET_WIDTH_MM: f64 = 88.9;
+pub(crate) const MIN_SHEET_WIDTH_MM: f64 = 88.9;
 
 /// Widest sheet the instrument takes, mm (the vendor's figure).
-pub const MAX_SHEET_WIDTH_MM: f64 = 2.0 * MAX_HALF_WIDTH_MM;
+pub(crate) const MAX_SHEET_WIDTH_MM: f64 = 2.0 * MAX_HALF_WIDTH_MM;
 
 /// Shortest sheet the instrument takes, mm (the vendor's figure).
-pub const MIN_SHEET_LENGTH_MM: f64 = 139.7;
+pub(crate) const MIN_SHEET_LENGTH_MM: f64 = 139.7;
 
 /// Paper left clear above the grid, mm, at least. The head grips the sheet
 /// about 29 mm down the page and the first edge scan starts 10 mm above the
 /// grid, so 40 mm gives that scan clean paper. The driver itself accepts
 /// 30.5 mm.
-pub const LEADER_MM: f64 = 40.0;
+pub(crate) const LEADER_MM: f64 = 40.0;
 
 /// Clear paper outside each alignment bar, mm, at least. A layout rule: the
 /// vendor asks for 6.35 mm.
-pub const MIN_LANE_MM: f64 = 10.0;
+pub(crate) const MIN_LANE_MM: f64 = 10.0;
 
 /// Farthest the centre of the right bar is put from the centre line when the
 /// left lane leaves a choice, mm. The head stops about 105 mm right of the
 /// centre line and a row runs 15 mm past the bar's centre, and a sheet can
 /// lie several mm off centre in the feeder.
-pub const RIGHT_BAR_CENTRE_LIMIT_MM: f64 = 80.0;
+pub(crate) const RIGHT_BAR_CENTRE_LIMIT_MM: f64 = 80.0;
 
 /// Farthest the centre of the right bar may be from the centre line, mm. A
 /// row runs 15.26 mm past that centre and must end about 104.9 mm right of
@@ -59,25 +59,25 @@ pub const RIGHT_BAR_CENTRE_LIMIT_MM: f64 = 80.0;
 /// run, and it refuses a row whose bar it cannot reach. At 90 mm a sheet may
 /// lie almost 15 mm to the right of where it should before that happens. A
 /// layout rule: passes are left out to keep it.
-pub const MAX_RIGHT_BAR_CENTRE_MM: f64 = 90.0;
+pub(crate) const MAX_RIGHT_BAR_CENTRE_MM: f64 = 90.0;
 
 /// Height of a line of labels below the grid (the pass letters, and the page
 /// label under them), mm.
-pub const LABEL_LINE_MM: f64 = 4.0;
+pub(crate) const LABEL_LINE_MM: f64 = 4.0;
 
 /// Shortest trailer below the grid, mm. The driver counts on 6.5 mm of paper
 /// after the last row.
-pub const MIN_TRAILER_MM: f64 = 7.0;
+pub(crate) const MIN_TRAILER_MM: f64 = 7.0;
 
 /// The default patch size, mm: the size the instrument's users report the
 /// best results with.
-pub const DEFAULT_PATCH_MM: f64 = 10.0;
+pub(crate) const DEFAULT_PATCH_MM: f64 = 10.0;
 
 /// The default margin, mm: what a printer is taken not to print on.
-pub const DEFAULT_MARGIN_MM: f64 = 6.0;
+pub(crate) const DEFAULT_MARGIN_MM: f64 = 6.0;
 
 /// Largest margin accepted, mm.
-pub const MAX_MARGIN_MM: f64 = 50.0;
+pub(crate) const MAX_MARGIN_MM: f64 = 50.0;
 
 /// Slack when counting how many patches fit, in patches, so that rounding
 /// cannot lose a row or a pass that fits exactly.
@@ -94,13 +94,13 @@ pub struct Paper {
 
 impl Paper {
     /// ISO A4, 210 x 297 mm.
-    pub const A4: Self = Self { width_mm: 210.0, length_mm: 297.0 };
+    pub(crate) const A4: Self = Self { width_mm: 210.0, length_mm: 297.0 };
     /// ISO A5, 148 x 210 mm.
-    pub const A5: Self = Self { width_mm: 148.0, length_mm: 210.0 };
+    pub(crate) const A5: Self = Self { width_mm: 148.0, length_mm: 210.0 };
     /// US Letter, 8.5 x 11 in.
     pub const LETTER: Self = Self { width_mm: 215.9, length_mm: 279.4 };
     /// US Legal, 8.5 x 14 in.
-    pub const LEGAL: Self = Self { width_mm: 215.9, length_mm: 355.6 };
+    pub(crate) const LEGAL: Self = Self { width_mm: 215.9, length_mm: 355.6 };
 }
 
 impl fmt::Display for Paper {
@@ -138,7 +138,7 @@ impl FromStr for Paper {
 /// A paper, patch size or margin no chart can be laid out with.
 #[derive(Debug, Clone, Copy, PartialEq, Error)]
 #[non_exhaustive]
-pub enum LayoutError {
+pub(crate) enum LayoutError {
     /// The instrument does not take a sheet of this size.
     #[error(
         "paper of {paper} cannot be used: the DTP70 takes sheets {MIN_SHEET_WIDTH_MM} to \
@@ -188,7 +188,7 @@ fn patches_in(space_mm: f64, patch_mm: f64) -> usize {
 
 /// The grid of a full sheet and where it lies on the paper.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PageLayout {
+pub(crate) struct PageLayout {
     paper: Paper,
     patch_mm: f64,
     lane_mm: f64,
@@ -208,7 +208,7 @@ impl PageLayout {
     ///
     /// A [`LayoutError`] if the instrument does not take the paper, the patch
     /// size or margin is out of range, or no pass fits between the bars.
-    pub fn new(paper: Paper, patch_mm: f64, margin_mm: f64) -> Result<Self, LayoutError> {
+    pub(crate) fn new(paper: Paper, patch_mm: f64, margin_mm: f64) -> Result<Self, LayoutError> {
         if !(MIN_SHEET_WIDTH_MM..=MAX_SHEET_WIDTH_MM).contains(&paper.width_mm)
             || !(MIN_SHEET_LENGTH_MM..=MAX_SHEET_LENGTH_MM).contains(&paper.length_mm)
         {
@@ -274,64 +274,64 @@ impl PageLayout {
 
     /// The paper.
     #[must_use]
-    pub const fn paper(&self) -> Paper {
+    pub(crate) const fn paper(&self) -> Paper {
         self.paper
     }
 
     /// The side of a patch, the pitch of the grid on both axes and the width
     /// of a bar, mm.
     #[must_use]
-    pub const fn patch_mm(&self) -> f64 {
+    pub(crate) const fn patch_mm(&self) -> f64 {
         self.patch_mm
     }
 
     /// The clear paper kept outside each bar, mm: the margin, or
     /// [`MIN_LANE_MM`] if that is more.
     #[must_use]
-    pub const fn lane_mm(&self) -> f64 {
+    pub(crate) const fn lane_mm(&self) -> f64 {
         self.lane_mm
     }
 
     /// Passes (columns) on a full sheet.
     #[must_use]
-    pub const fn passes(&self) -> usize {
+    pub(crate) const fn passes(&self) -> usize {
         self.passes
     }
 
     /// Steps (rows) in every pass.
     #[must_use]
-    pub const fn steps(&self) -> usize {
+    pub(crate) const fn steps(&self) -> usize {
         self.steps
     }
 
     /// The grid's left edge, x: where the left bar ends. The same on every
     /// sheet, a short last sheet included.
     #[must_use]
-    pub const fn grid_left_mm(&self) -> f64 {
+    pub(crate) const fn grid_left_mm(&self) -> f64 {
         self.grid_left_mm
     }
 
     /// The grid's bottom edge, y: where the labels start.
     #[must_use]
-    pub fn grid_bottom_mm(&self) -> f64 {
+    pub(crate) fn grid_bottom_mm(&self) -> f64 {
         self.grid_top_mm + self.steps as f64 * self.patch_mm
     }
 
     /// The centre of the first patch (pass 0, step 0): `XY_ORIGIN`.
     #[must_use]
-    pub fn origin_mm(&self) -> (f64, f64) {
+    pub(crate) fn origin_mm(&self) -> (f64, f64) {
         (self.grid_left_mm + 0.5 * self.patch_mm, self.grid_top_mm + 0.5 * self.patch_mm)
     }
 
     /// The left edge of a pass, x.
     #[must_use]
-    pub fn pass_left_mm(&self, pass: usize) -> f64 {
+    pub(crate) fn pass_left_mm(&self, pass: usize) -> f64 {
         self.grid_left_mm + pass as f64 * self.patch_mm
     }
 
     /// The top edge of a step, y.
     #[must_use]
-    pub fn step_top_mm(&self, step: usize) -> f64 {
+    pub(crate) fn step_top_mm(&self, step: usize) -> f64 {
         self.grid_top_mm + step as f64 * self.patch_mm
     }
 }

@@ -18,7 +18,7 @@
 //! 4. The result is written: `OUTPUT` if every sheet is in hand, else the
 //!    complete sheets to `OUTPUT.partial`. If `OUTPUT` cannot be written the
 //!    readings go to `OUTPUT.partial`, and if that cannot be written either,
-//!    to a new file in the rescue directory ([`ReadPlan::rescue_dir`]).
+//!    to a new file in the rescue directory (`ReadPlan::rescue_dir`).
 
 mod prompts;
 mod session;
@@ -42,16 +42,16 @@ use crate::output::{Measurement, OutputFormat, Provenance, Timestamp, partial};
 
 /// The environment variable that gives the calibration standard, as in
 /// `ArgyllCMS`.
-pub const STANDARD_VARIABLE: &str = "ARGYLL_XCALSTD";
+pub(crate) const STANDARD_VARIABLE: &str = "ARGYLL_XCALSTD";
 
 /// Everything a read needs to know, from the command line and the
 /// environment.
 #[derive(Debug, Clone)]
 pub struct ReadPlan {
     /// The `.ti2`.
-    pub chart: PathBuf,
+    pub(crate) chart: PathBuf,
     /// The result file.
-    pub output: PathBuf,
+    pub(crate) output: PathBuf,
     /// How the result is written.
     pub format: OutputFormat,
     /// The calibration standard of the result.
@@ -59,17 +59,17 @@ pub struct ReadPlan {
     /// The 1-based sheet to start at, if given.
     pub first_sheet: Option<usize>,
     /// Whether to take the sheets in `OUTPUT.partial`.
-    pub resume: bool,
+    pub(crate) resume: bool,
     /// Whether to delete an existing `OUTPUT.partial` instead of refusing
     /// to start.
-    pub discard_partial: bool,
+    pub(crate) discard_partial: bool,
     /// Where the readings go when neither `OUTPUT` nor `OUTPUT.partial` can
     /// be written.
-    pub rescue_dir: PathBuf,
+    pub(crate) rescue_dir: PathBuf,
     /// The driver's options.
     pub options: Options,
     /// Which instrument.
-    pub selector: DeviceSelector,
+    pub(crate) selector: DeviceSelector,
 }
 
 impl ReadPlan {
@@ -121,7 +121,7 @@ impl ReadPlan {
 
     /// The partial file of this read.
     #[must_use]
-    pub fn partial_path(&self) -> PathBuf {
+    pub(crate) fn partial_path(&self) -> PathBuf {
         files::partial_path(&self.output)
     }
 }
@@ -244,7 +244,7 @@ fn discard_partial<K: Console>(plan: &ReadPlan, console: &mut K) -> Result<(), I
 /// [`CliError::Internal`] if a sheet's readings do not fit the chart;
 /// [`CliError::Output`] if the result or the partial file cannot be
 /// written.
-pub fn read<C: Connect, K: Console>(
+pub(crate) fn read<C: Connect, K: Console>(
     plan: &ReadPlan,
     connect: &mut C,
     console: &mut K,

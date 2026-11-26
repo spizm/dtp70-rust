@@ -3,8 +3,8 @@
 //! Every flow of the command talks to a [`Console`], never to the terminal
 //! directly, so that a test can answer the prompts from a script
 //! ([`ScriptedConsole`], feature `simulate`) and the real one
-//! ([`crate::terminal::TerminalConsole`]) can own the raw terminal mode.
-//! [`ConsoleOperator`] adapts a console to the driver's [`Operator`]: while
+//! (`crate::terminal::TerminalConsole`) can own the raw terminal mode.
+//! `ConsoleOperator` adapts a console to the driver's [`Operator`]: while
 //! the driver waits for a sheet to start, Return or space starts it; while it
 //! reads, `q` or Esc abort.
 //!
@@ -39,19 +39,19 @@ impl Key {
     /// Whether the key gives up: `q`, `Q`, Esc, Ctrl-C, Ctrl-\\, or the end
     /// of input.
     #[must_use]
-    pub fn is_abort(self) -> bool {
+    pub(crate) fn is_abort(self) -> bool {
         matches!(self, Self::Char('q' | 'Q') | Self::Escape | Self::Interrupt | Self::EndOfInput)
     }
 
     /// Whether the key starts a sheet: Return or space.
     #[must_use]
-    pub fn is_trigger(self) -> bool {
+    pub(crate) fn is_trigger(self) -> bool {
         matches!(self, Self::Enter | Self::Space)
     }
 
     /// Whether the key is the given letter, in either case.
     #[must_use]
-    pub fn is_letter(self, letter: char) -> bool {
+    pub(crate) fn is_letter(self, letter: char) -> bool {
         matches!(self, Self::Char(c) if c.eq_ignore_ascii_case(&letter))
     }
 }
@@ -109,13 +109,13 @@ pub trait Console {
 ///
 /// Any other key the console gives is dropped.
 #[derive(Debug)]
-pub struct ConsoleOperator<'a, K: Console + ?Sized> {
+pub(crate) struct ConsoleOperator<'a, K: Console + ?Sized> {
     console: &'a mut K,
 }
 
 impl<'a, K: Console + ?Sized> ConsoleOperator<'a, K> {
     /// An operator that reads its keys from `console`.
-    pub fn new(console: &'a mut K) -> Self {
+    pub(crate) fn new(console: &'a mut K) -> Self {
         Self { console }
     }
 }

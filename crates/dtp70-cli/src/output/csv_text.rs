@@ -26,7 +26,7 @@ use crate::colorimetry::SpectrumExt;
 ///
 /// [`OutputError::ChartMismatch`] if the measurement is of another chart;
 /// [`OutputError::Csv`] if the text cannot be produced.
-pub fn render(chart: &Chart, measurement: &Measurement) -> Result<String, OutputError> {
+pub(crate) fn render(chart: &Chart, measurement: &Measurement) -> Result<String, OutputError> {
     measurement.check_writable(chart)?;
     let mut writer =
         csv::WriterBuilder::new().terminator(csv::Terminator::Any(b'\n')).from_writer(vec![]);

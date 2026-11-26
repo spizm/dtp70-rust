@@ -406,7 +406,7 @@ fn status_of(error: &Error) -> ExitStatus {
     clippy::match_same_arms,
     reason = "the named hardware codes are listed apart from the wildcard of later codes"
 )]
-pub fn instrument_status_class(status: dtp70::InstrumentStatus) -> &'static str {
+pub(crate) fn instrument_status_class(status: dtp70::InstrumentStatus) -> &'static str {
     use dtp70::InstrumentStatus as S;
     match status {
         S::UserAbort | S::ScanCancelled => "User hit Abort Key",
@@ -479,7 +479,7 @@ pub fn instrument_status_class(status: dtp70::InstrumentStatus) -> &'static str 
 /// Argyll's name for the class of an error, as `chartread` shows it in "Got
 /// 'class' (message) error."
 #[must_use]
-pub fn error_class(error: &Error) -> &'static str {
+pub(crate) fn error_class(error: &Error) -> &'static str {
     match error {
         Error::Transport(_) | Error::SessionDead(_) => "Communications failure",
         Error::Protocol(_) => "Communication protocol breakdown",

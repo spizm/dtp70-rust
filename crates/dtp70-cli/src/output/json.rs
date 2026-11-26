@@ -66,10 +66,10 @@ use crate::chart::Chart;
 use crate::colorimetry::{SpectrumExt, band_wavelengths_nm};
 
 /// Value of `schema`.
-pub const SCHEMA: &str = "dtp70-measurement";
+pub(crate) const SCHEMA: &str = "dtp70-measurement";
 
 /// Value of `schema_version`.
-pub const SCHEMA_VERSION: u32 = 1;
+pub(crate) const SCHEMA_VERSION: u32 = 1;
 
 /// What `xyz` is, for a reader of the file.
 const XYZ_UNIT: &str = "percent, D50, CIE 1931 2 degree observer, Y = 100 for a perfect diffuser";
@@ -157,7 +157,7 @@ impl Serialize for Device<'_> {
 ///
 /// [`OutputError::ChartMismatch`] if the measurement is of another chart;
 /// [`OutputError::Json`] for a value JSON cannot hold (NaN, infinity).
-pub fn render(
+pub(crate) fn render(
     chart: &Chart,
     measurement: &Measurement,
     provenance: &Provenance,

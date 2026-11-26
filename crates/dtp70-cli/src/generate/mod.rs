@@ -25,8 +25,8 @@
 //! No instrument is involved: nothing here opens USB.
 
 pub mod layout;
-pub mod patches;
-pub mod pdf;
+pub(crate) mod patches;
+pub(crate) mod pdf;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -55,11 +55,11 @@ const PASS_LETTERS: usize = 26;
 
 /// Most passes a chart may have: what the pass names (`A` to `Z`, then `AA`
 /// to `ZZ`) can spell.
-pub const MAX_PASSES: usize = PASS_LETTERS * (PASS_LETTERS + 1);
+pub(crate) const MAX_PASSES: usize = PASS_LETTERS * (PASS_LETTERS + 1);
 
 /// Largest number a random order is made from: `RANDOM_START` is read as a
 /// signed 32-bit number by `ArgyllCMS`.
-pub const MAX_SEED: u32 = i32::MAX.cast_unsigned();
+pub(crate) const MAX_SEED: u32 = i32::MAX.cast_unsigned();
 
 /// Size of the labels' type, mm.
 const LABEL_SIZE_MM: f64 = 3.0;
@@ -75,16 +75,16 @@ const LABEL_BASELINE_MM: f64 = 3.2;
 )]
 pub struct TooManyPasses {
     /// Patches of the `.ti1`.
-    pub patches: usize,
+    pub(crate) patches: usize,
     /// Passes they need.
-    pub passes: usize,
+    pub(crate) passes: usize,
     /// Steps in a pass.
-    pub steps: usize,
+    pub(crate) steps: usize,
 }
 
 /// A chart that could not be made.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum GenerateError {
+pub(crate) enum GenerateError {
     /// The patches do not fit a chart: for the user to change.
     #[error(transparent)]
     TooManyPasses(#[from] TooManyPasses),
@@ -95,7 +95,7 @@ pub enum GenerateError {
 
 /// The order the patches are placed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatchOrder {
+pub(crate) enum PatchOrder {
     /// The order of the `.ti1`: its first patch is `A1`.
     AsListed,
     /// A random order made from this number: the same number gives the same
@@ -108,13 +108,13 @@ pub enum PatchOrder {
 
 /// A chart, made: the texts of its two files and what it holds.
 #[derive(Debug, Clone, PartialEq)]
-pub struct GeneratedChart {
+pub(crate) struct GeneratedChart {
     /// The text of the `.ti2`.
-    pub ti2: String,
+    pub(crate) ti2: String,
     /// The bytes of the PDF.
-    pub pdf: Vec<u8>,
+    pub(crate) pdf: Vec<u8>,
     /// The chart as a read derives it from the `.ti2`.
-    pub chart: Chart,
+    pub(crate) chart: Chart,
 }
 
 /// A sequence of numbers that depends only on its seed (`SplitMix64`), for a
@@ -335,7 +335,7 @@ fn pages(
 /// be named; [`GenerateError::Unreadable`] if the chart made does not read
 /// back as it was laid out, or a sheet's grid fails the driver's checks (a
 /// fault of this program: nothing should be written).
-pub fn generate(
+pub(crate) fn generate(
     set: &PatchSet,
     layout: &PageLayout,
     order: PatchOrder,
@@ -443,7 +443,7 @@ fn summary(
 /// [`CliError::NotWritten`] if a file
 /// cannot be written; [`CliError::Internal`] if the chart made fails its own
 /// check.
-pub fn chart<K: Console>(
+pub(crate) fn chart<K: Console>(
     args: &ChartArgs,
     console: &mut K,
     now: fn() -> Timestamp,
