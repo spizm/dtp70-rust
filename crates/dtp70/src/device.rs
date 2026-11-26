@@ -142,13 +142,9 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// [`SheetError::EjectFailed`] if a sheet may still be gripped because every `EP`
     /// failed (hold the instrument's button to eject it).
     pub fn close(mut self) -> Result<(T, C), Error> {
-        if let Some(cause) = self.instrument.link().death() {
-            return Err(Error::SessionDead(cause.clone()));
-        }
+        self.instrument.ensure_alive()?;
         close_session(&mut self.instrument, &self.options, SessionStage::Initialised);
-        if let Some(cause) = self.instrument.link().death() {
-            return Err(Error::from(cause.clone()));
-        }
+        self.instrument.ensure_survived()?;
         if self.instrument.mechanism().sheet().is_held() {
             return Err(SheetError::EjectFailed.into());
         }
@@ -248,9 +244,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
             debug!("sheet hold refused: the operator trigger, but the operator cannot trigger");
             return Err(OptionError::OperatorCannotTrigger.into());
         }
-        if let Some(cause) = self.instrument.link().death() {
-            return Err(Error::SessionDead(cause.clone()));
-        }
+        self.instrument.ensure_alive()?;
         if self.instrument.mechanism().cleaning_position() == CleaningPosition::MayBeThere {
             let refusal = Refusal::HeadAtCleaningPosition { command: Mnemonic::Gp };
             debug!("sheet hold refused: {refusal}");
@@ -299,9 +293,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// if a sheet is or may be gripped (an eject failed); the `ML` error (the head is then
     /// still treated as at the cleaning position if it may have been there).
     pub fn park_head(&mut self) -> Result<(), Error> {
-        if let Some(cause) = self.instrument.link().death() {
-            return Err(Error::SessionDead(cause.clone()));
-        }
+        self.instrument.ensure_alive()?;
         if self.instrument.mechanism().sheet().is_held() {
             let refusal =
                 Refusal::MoveWhileBusy { location: Location::Park, reason: Busy::SheetHeld };
@@ -365,9 +357,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
             Ok(constants) => constants,
             Err(error) => return Err(self.refuse_read(error.into())),
         };
-        if let Some(cause) = self.instrument.link().death() {
-            return Err(Error::SessionDead(cause.clone()));
-        }
+        self.instrument.ensure_alive()?;
         eject_again_after_failed_eject(&mut self.instrument)?;
         if !self.instrument.mechanism().sheet().is_held() {
             info!(" No sheet held: gripping it");
