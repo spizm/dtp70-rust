@@ -51,7 +51,7 @@ fn read_within(sim: &mut SimulatedInstrument, timeout: Duration) -> Vec<(u8, u8,
             Err(error) => panic!("{error}"),
         }
         while let Some(frame) = reassembler.next_frame().unwrap() {
-            frames.push((frame.reply_id, frame.status, frame.payload));
+            frames.push((frame.kind.byte(), frame.status.byte(), frame.payload));
         }
     }
     assert_eq!(reassembler.buffered(), 0);

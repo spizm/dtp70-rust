@@ -11,6 +11,7 @@
 //! can span many packets.
 
 use super::command::{MAX_REQUEST_PAYLOAD, Request};
+use super::status::{InstrumentStatus, STATUS_EVENT, STATUS_OK};
 
 /// Reply id of a command and its reply.
 pub(crate) const COMMAND_ID: u8 = 0x02;
@@ -79,14 +80,91 @@ pub fn encode(request: &Request) -> EncodedFrame {
     EncodedFrame { bytes, length }
 }
 
+/// The id a received frame is addressed to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameKind {
+    /// 0x02: a command's reply.
+    Reply,
+    /// 0x06: a measurement stream's token or data frame.
+    Stream,
+    /// 0xFF: an instrument event.
+    Event,
+    /// Any other id: a frame the driver does not expect (the unit answers a lone 0x0D
+    /// on id 0x0D).
+    Other(u8),
+}
+
+impl FrameKind {
+    /// The kind of a reply id byte.
+    #[must_use]
+    pub const fn from_byte(byte: u8) -> Self {
+        match byte {
+            COMMAND_ID => Self::Reply,
+            STREAM_ID => Self::Stream,
+            EVENT_ID => Self::Event,
+            other => Self::Other(other),
+        }
+    }
+
+    /// The reply id byte.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Reply => COMMAND_ID,
+            Self::Stream => STREAM_ID,
+            Self::Event => EVENT_ID,
+            Self::Other(byte) => byte,
+        }
+    }
+}
+
+/// The status byte of a received frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameStatus {
+    /// 0x00: success.
+    Ok,
+    /// 0x7F: the frame is an event or a stream token.
+    Event,
+    /// Any other byte: an error code. A byte without a documented meaning, 0x80 and
+    /// above included, is [`InstrumentStatus::Unlisted`].
+    Error(InstrumentStatus),
+}
+
+impl FrameStatus {
+    /// The status of a status byte.
+    #[must_use]
+    pub fn from_byte(byte: u8) -> Self {
+        match byte {
+            STATUS_OK => Self::Ok,
+            STATUS_EVENT => Self::Event,
+            code => Self::Error(InstrumentStatus::from_code(code)),
+        }
+    }
+
+    /// The status byte.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Ok => STATUS_OK,
+            Self::Event => STATUS_EVENT,
+            Self::Error(status) => status.code(),
+        }
+    }
+
+    /// Whether it is status 0x14, "aborted by user".
+    #[must_use]
+    pub const fn is_user_abort(self) -> bool {
+        matches!(self, Self::Error(InstrumentStatus::UserAbort))
+    }
+}
+
 /// A complete frame from the instrument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedFrame {
-    /// The id it is addressed to: 0x02 for a reply, 0x06 for a stream, 0xFF for an
-    /// event, anything for a frame the driver does not expect.
-    pub reply_id: u8,
-    /// The status byte: 0x00 OK, 0x7F event, else an error code.
-    pub status: u8,
+    /// The id it is addressed to.
+    pub kind: FrameKind,
+    /// Its status.
+    pub status: FrameStatus,
     /// The payload.
     pub payload: Vec<u8>,
 }
@@ -148,7 +226,11 @@ impl Reassembler {
         let Some(payload) = rest.get(..length) else {
             return Ok(None);
         };
-        let frame = ReceivedFrame { reply_id, status, payload: payload.to_vec() };
+        let frame = ReceivedFrame {
+            kind: FrameKind::from_byte(reply_id),
+            status: FrameStatus::from_byte(status),
+            payload: payload.to_vec(),
+        };
         self.buffer.drain(..REPLY_HEADER_BYTES + length);
         Ok(Some(frame))
     }
@@ -213,11 +295,11 @@ mod tests {
         reassembler.push(&[0xFF, 0, 0, 0, 1, 0x7F, 6, 0x02, 0, 0, 0, 4, 0, 0, 0, 1, 0x12]);
         let event = reassembler.next_frame().unwrap().unwrap();
         assert_eq!(
-            (event.reply_id, event.status, event.payload.as_slice()),
-            (0xFF, 0x7F, &[6][..])
+            (event.kind, event.status, event.payload.as_slice()),
+            (FrameKind::Event, FrameStatus::Event, &[6][..])
         );
         let reply = reassembler.next_frame().unwrap().unwrap();
-        assert_eq!((reply.reply_id, reply.status), (0x02, 0x00));
+        assert_eq!((reply.kind, reply.status), (FrameKind::Reply, FrameStatus::Ok));
         assert_eq!(reply.payload, [0, 0, 1, 0x12]);
         assert_eq!(reassembler.next_frame().unwrap(), None);
         assert_eq!(reassembler.buffered(), 0);
@@ -249,6 +331,22 @@ mod tests {
         reassembler.push(&[9, 0xFF]);
         assert_eq!(reassembler.next_frame().unwrap().unwrap().payload, [9]);
         assert_eq!(reassembler.buffered(), 1);
+    }
+
+    #[test]
+    fn header_bytes_round_trip() {
+        for byte in 0..=u8::MAX {
+            assert_eq!(FrameKind::from_byte(byte).byte(), byte);
+            assert_eq!(FrameStatus::from_byte(byte).byte(), byte);
+        }
+        assert_eq!(FrameKind::from_byte(0x0D), FrameKind::Other(0x0D));
+        assert_eq!(FrameStatus::from_byte(0x14), FrameStatus::Error(InstrumentStatus::UserAbort));
+        assert_eq!(
+            FrameStatus::from_byte(0x93),
+            FrameStatus::Error(InstrumentStatus::Unlisted(0x93))
+        );
+        assert!(FrameStatus::from_byte(0x14).is_user_abort());
+        assert!(!FrameStatus::from_byte(0x94).is_user_abort());
     }
 
     #[test]

@@ -17,7 +17,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use dtp70::protocol::frame::{Reassembler, ReceivedFrame};
+use dtp70::protocol::frame::{FrameKind, FrameStatus, Reassembler, ReceivedFrame};
 use dtp70::sim::{Rollers, SimulatedInstrument};
 use dtp70::{Clock, Transport};
 
@@ -99,9 +99,11 @@ fn exchange(sim: &mut SimulatedInstrument, frame: &[u8], stream: bool) -> Vec<Re
         reassembler.push(&packet[..length]);
         while let Some(frame) = reassembler.next_frame().unwrap() {
             let last = if stream {
-                frame.reply_id == 0x06 && frame.status != 0 && frame.payload != [1]
+                frame.kind == FrameKind::Stream
+                    && frame.status != FrameStatus::Ok
+                    && frame.payload != [1]
             } else {
-                frame.reply_id == 0x02
+                frame.kind == FrameKind::Reply
             };
             frames.push(frame);
             if last {
@@ -118,7 +120,7 @@ fn exchange(sim: &mut SimulatedInstrument, frame: &[u8], stream: bool) -> Vec<Re
 fn hash(frames: &[ReceivedFrame]) -> u64 {
     let mut text = String::new();
     for frame in frames {
-        write!(text, " {:02x}/{:02x}/", frame.reply_id, frame.status).unwrap();
+        write!(text, " {:02x}/{:02x}/", frame.kind.byte(), frame.status.byte()).unwrap();
         for byte in &frame.payload {
             write!(text, "{byte:02x}").unwrap();
         }
@@ -139,7 +141,9 @@ fn replay() -> (Vec<String>, SimulatedInstrument) {
             Line::Command { number, mnemonic, frame, stream } => {
                 let frames = exchange(&mut sim, &frame, stream);
                 assert!(
-                    frames.iter().all(|frame| frame.status == 0 || frame.status == 0x7F),
+                    frames
+                        .iter()
+                        .all(|frame| matches!(frame.status, FrameStatus::Ok | FrameStatus::Event)),
                     "{number} {mnemonic}: {frames:?}"
                 );
                 let clock_ns = sim.now().as_nanos();

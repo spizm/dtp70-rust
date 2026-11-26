@@ -5,7 +5,7 @@
 //! the frames of a reply or a stream. Events are never acknowledged. Tokens 0x20 and above
 //! are documented as events of host software; none is expected from the instrument.
 
-use super::frame::EVENT_ID;
+use super::frame::FrameKind;
 
 /// The token of an event frame (its one payload byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,8 +84,8 @@ pub enum Event {
 impl Event {
     /// The event an event frame carries, if it is one the driver acts on.
     #[must_use]
-    pub fn from_frame(reply_id: u8, token: Option<Token>) -> Option<Self> {
-        if reply_id != EVENT_ID {
+    pub fn from_frame(kind: FrameKind, token: Option<Token>) -> Option<Self> {
+        if kind != FrameKind::Event {
             return None;
         }
         match token? {
@@ -112,12 +112,16 @@ mod tests {
 
     #[test]
     fn only_tokens_3_to_5_on_the_event_id_are_acted_on() {
-        assert_eq!(Event::from_frame(0xFF, Some(Token::ButtonPressed)), Some(Event::ButtonPressed));
-        assert_eq!(Event::from_frame(0xFF, Some(Token::ButtonHeld)), Some(Event::ButtonHeld));
-        assert_eq!(Event::from_frame(0xFF, Some(Token::LampOff)), Some(Event::LampOff));
-        assert_eq!(Event::from_frame(0xFF, Some(Token::AfterReply)), None);
-        assert_eq!(Event::from_frame(0xFF, None), None);
-        assert_eq!(Event::from_frame(0x06, Some(Token::ButtonHeld)), None);
-        assert_eq!(Event::from_frame(0x02, Some(Token::ButtonPressed)), None);
+        let event = FrameKind::Event;
+        assert_eq!(
+            Event::from_frame(event, Some(Token::ButtonPressed)),
+            Some(Event::ButtonPressed)
+        );
+        assert_eq!(Event::from_frame(event, Some(Token::ButtonHeld)), Some(Event::ButtonHeld));
+        assert_eq!(Event::from_frame(event, Some(Token::LampOff)), Some(Event::LampOff));
+        assert_eq!(Event::from_frame(event, Some(Token::AfterReply)), None);
+        assert_eq!(Event::from_frame(event, None), None);
+        assert_eq!(Event::from_frame(FrameKind::Stream, Some(Token::ButtonHeld)), None);
+        assert_eq!(Event::from_frame(FrameKind::Reply, Some(Token::ButtonPressed)), None);
     }
 }
