@@ -26,6 +26,8 @@ test-hooks = []
 log.workspace = true
 thiserror.workspace = true
 nusb = { version = "0.2", optional = true }
+# The 16 x 16 linear solve of the spectral conversion (LU with partial pivoting).
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 dtp70 = { path = ".", features = ["sim", "test-hooks"] }

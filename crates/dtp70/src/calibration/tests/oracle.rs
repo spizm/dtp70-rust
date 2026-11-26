@@ -1,10 +1,10 @@
-//! The calibration and the conversion on the streams saved from the unit, bit for bit
-//! against the C driver's (`tests/fixtures/numeric-oracle.txt`, made by
-//! `numeric_oracle.c`; see [`crate::test_support::oracle`]): the factory constants, the
-//! stream averages, the whites, the lamp model (`q` and `LC`), the plaque reference
-//! `acw`, the dark reference and UV filter checks, every band of every sample of a row
-//! and of a drift scan and of the first, middle and last samples of the others, and the
-//! drift scans' means.
+//! The calibration and the conversion on the streams saved from the unit against the C
+//! driver's (`tests/fixtures/numeric-oracle.txt`, made by `numeric_oracle.c`; see
+//! [`crate::test_support::oracle`]). Bit for bit: the factory constants, the stream
+//! averages, the whites, the lamp model (`q` and `LC`), the dark reference and UV filter
+//! checks. Within a tolerance, since they go through the 16 x 16 solve: the plaque reference
+//! `acw`, every band of every sample of a row and of a drift scan and of the first, middle
+//! and last samples of the others, and the drift scans' means.
 
 use super::constants::unit_loaded;
 use super::replay::queue_saved_full_calibration;
@@ -16,11 +16,16 @@ use crate::spectral::{
     DarkReference, LampIndicator, LampTimer, Sample, ScanAverage, ScanCalibration,
     SpectralConstants, Spectrum, UvDetection, UvReferences,
 };
-use crate::test_support::oracle::{ORACLE, assert_bits, load, records, saved_letter};
+use crate::test_support::oracle::{ORACLE, assert_bits, assert_close, load, records, saved_letter};
 use crate::units::{Band, HeadSpeed};
 
 fn check(name: &str, rust: &[f64]) {
     assert_bits(name, rust, &ORACLE.values(name));
+}
+
+/// The same for a value computed through the 16 x 16 solve: within its tolerance.
+fn check_after_solve(name: &str, rust: &[f64]) {
+    assert_close(name, rust, &ORACLE.values(name));
 }
 
 fn check_average(prefix: &str, average: &ScanAverage) {
@@ -37,7 +42,7 @@ fn check_state(prefix: &str, state: &ScanCalibration, spectral: &SpectralConstan
     check(&format!("{prefix}.white1.counts"), state.whites().newest().counts.as_array());
     check(&format!("{prefix}.q"), &[state.lamp_model().ratio()]);
     check(&format!("{prefix}.lc"), state.lamp_model().compensation().as_array());
-    check(&format!("{prefix}.acw"), spectral.plaque_channel_reference().as_array());
+    check_after_solve(&format!("{prefix}.acw"), spectral.plaque_channel_reference().as_array());
 }
 
 fn check_dark_reference(prefix: &str, dark: DarkReference) {
@@ -67,7 +72,7 @@ fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample)
     for (index, sample) in samples.iter().enumerate() {
         let name = format!("{prefix}.{index}");
         if ORACLE.has(&name) {
-            check(&name, reflectance(sample).as_array());
+            check_after_solve(&name, reflectance(sample).as_array());
             compared += 1;
         }
     }
@@ -114,7 +119,7 @@ fn the_factory_constants_are_the_c_drivers() {
     let references = loaded.uv_references.unwrap();
     assert_eq!(references, uv_references());
     check("constants.ur", &[references.zero, references.one]);
-    check("letter.acw", spectral.plaque_channel_reference().as_array());
+    check_after_solve("letter.acw", spectral.plaque_channel_reference().as_array());
 }
 
 #[test]
@@ -204,7 +209,7 @@ fn the_drift_calibration_is_the_c_drivers() {
     for (scan, bytes) in DRIFT_SCANS {
         let samples = load(bytes, &mut timer).1;
         let reflectance = |sample: &Sample| state.reflectance(&spectral, sample);
-        check(
+        check_after_solve(
             &format!("drift.scan{scan:02}.middle_mean_560"),
             &[middle_mean_560(&samples, reflectance)],
         );
@@ -241,7 +246,7 @@ fn the_drift_calibration_through_the_driver_is_the_c_drivers() {
             .scan_stationary(&mut instrument, &mut operator, ReadingCount::new(readings).unwrap())
             .unwrap();
         let reflectance = |sample: &Sample| calibration.reflectance(sample);
-        check(
+        check_after_solve(
             &format!("drift.scan{scan:02}.middle_mean_560"),
             &[middle_mean_560(&stream.samples, reflectance)],
         );
