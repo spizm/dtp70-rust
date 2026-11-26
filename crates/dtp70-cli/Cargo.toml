@@ -43,4 +43,3 @@ workspace = true
 [dev-dependencies]
 # The simulated connection, for the flow tests.
 dtp70-cli = { path = ".", features = ["simulate"] }
-dtp70 = { workspace = true, features = ["sim"] }

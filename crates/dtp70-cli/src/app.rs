@@ -90,7 +90,7 @@ pub fn execute(cli: &Cli) -> ExitStatus {
         );
     }
     #[cfg(feature = "simulate")]
-    if cli.simulate() {
+    if cli.simulate {
         return execute_with(cli, crate::connect::SimConnect::printing_the_chart());
     }
     execute_with(cli, UsbConnect)
