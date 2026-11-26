@@ -33,17 +33,14 @@ mod cut;
 mod reading;
 mod row;
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
+#[expect(
     clippy::float_cmp,
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
     clippy::cast_lossless,
-    clippy::panic,
-    reason = "tests"
+    reason = "test data and expectations: exact float comparisons and casts of small, known values"
 )]
 mod tests;
 
@@ -135,7 +132,7 @@ pub(crate) fn read_page<T: Transport, C: Clock>(
 
         info.calibration = calibration.finish(instrument);
         result.map_err(|error| {
-            debug!("dtp70: read failed ({error}), cleaning up");
+            debug!("read failed ({error}), cleaning up");
             abandon_page(instrument, request.options, error, frames_sent_at_start)
         })
     });
@@ -195,13 +192,13 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.instrument.set_head_speed(HeadSpeed::BASE)?;
 
         // The nominal origin, AF.
-        info!("dtp70: nominal origin: ML 01, XY");
+        info!("nominal origin: ML 01, XY");
         let nominal = nominal_mapping(self.instrument, self.scale)?;
         self.info.nominal_offset_x = Some(nominal.offset().x);
         let divisor = if let Some(divisor) = *divisor_cache {
             divisor
         } else {
-            info!("dtp70: AF? (once per session)");
+            info!("AF? (once per session)");
             let divisor = read_alignment_divisor(self.instrument)?;
             *divisor_cache = Some(divisor);
             divisor
@@ -250,7 +247,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.check_abort()?;
         self.info.row_info.push(RowInfo::default());
         info!(" Row 1 of {}", chart.rows());
-        info!("dtp70: row 0 (L->R): ML 00, full calibration, move to the start, MS");
+        info!("row 0 (L->R): ML 00, full calibration, move to the start, MS");
         self.instrument.move_to_location(Location::Park)?;
         let mut calibration =
             self.calibration.calibrate_full(self.instrument, self.operator, head_speed)?;
@@ -281,7 +278,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// `HS v` for the rows, by the head speed rule for `ExpectedReads` readings, with the
     /// sample rate in force. Returns the head speed and the sample rate. Nothing moves.
     fn set_row_head_speed(&mut self) -> Result<(HeadSpeed, u16), Error> {
-        info!("dtp70: rows: row head speed: HS v");
+        info!("rows: row head speed: HS v");
         let sample_rate = self.instrument.sample_rate()?.readings_per_second();
         let tolerances = &self.options.tolerances;
         let rule = row_head_speed(
@@ -293,7 +290,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             self.options.max_head_speed,
         )?;
         let speed = settable_head_speed(truncated_speed(rule))?;
-        debug!("dtp70: row head speed {rule:.1} ticks/s");
+        debug!("row head speed {rule:.1} ticks/s");
         self.instrument.set_head_speed(speed)?;
         self.info.head_speed = Some(speed);
         Ok((speed, sample_rate))
@@ -318,7 +315,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             self.chart,
             state.row,
             ChartPoint::new(state.start_x_mm, state.centre_y_mm),
-            Millimetres(state.next_edge_y_mm),
+            Millimetres::new(state.next_edge_y_mm),
         );
         // Recorded also when the alignment failed: an offset beyond its limit is kept.
         self.record_row(|row| {
@@ -357,7 +354,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             self.record_row(|row| row.runup_shortened = shortened);
             let fit = fit.map_err(|no_fit| {
                 debug!(
-                    "dtp70: row doesn't fit in X: {} .. {} ticks",
+                    "row doesn't fit in X: {} .. {} ticks",
                     no_fit.start_x.get(),
                     no_fit.end_x.get()
                 );
@@ -415,17 +412,17 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         forward_offset_mm: f64,
         label: &str,
     ) -> Result<ScannedRow, Error> {
-        let (dx, dy) =
-            mapping.chart_offset_to_instrument(Millimetres(state.length_mm), Millimetres(0.0))?;
+        let (dx, dy) = mapping
+            .chart_offset_to_instrument(Millimetres::new(state.length_mm), Millimetres::new(0.0))?;
         let (start_x, start_y) = self.head_position()?;
         let start_y_mm = f64::from(start_y.get()) * self.scale.y_mm_per_tick();
-        self.record_row(|row| row.scan_start_y = Some(Millimetres(start_y_mm)));
+        self.record_row(|row| row.scan_start_y = Some(Millimetres::new(start_y_mm)));
 
         // The MS guard's own X check, so that the row is refused as a chart that does not
         // fit.
         let end_x = XTicks::new(start_x.get().saturating_add(dx.get()));
         if self.instrument.mechanism().x_outside_travel_limits(end_x) {
-            debug!("dtp70: row end X {} outside the travel", end_x.get());
+            debug!("row end X {} outside the travel", end_x.get());
             return Err(ChartError::RowOutsideHeadTravel { start_x, end_x }.into());
         }
         let scan = RowScan::with_reported_speed(dx, dy, state.head_speed)?;
@@ -471,7 +468,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         let patches = cut_row(&windows, &samples);
         for (column, patch) in patches.iter().enumerate() {
             if patch.is_none() {
-                debug!("dtp70: no samples in the window of column {column}");
+                debug!("no samples in the window of column {column}");
             }
         }
 
@@ -479,7 +476,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         for gap in &gaps.gaps {
             let x_of = |index: usize| samples.get(index).map_or(f64::NAN, |sample| sample.x_mm);
             debug!(
-                "dtp70: row {}{label}: about {} readings missing between readings {} and {} \
+                "row {}{label}: about {} readings missing between readings {} and {} \
                  (chart x {:.1} to {:.1} mm)",
                 state.row,
                 gap.missing,
@@ -490,7 +487,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             );
         }
         debug!(
-            "dtp70: row {}{label}: {} readings, step {:.2} ticks expected, largest {}; {} \
+            "row {}{label}: {} readings, step {:.2} ticks expected, largest {}; {} \
              missing in {} gaps",
             state.row,
             stream.samples.len(),
@@ -592,7 +589,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         };
         self.record_row(|row| row.rescan = Some(rescan));
         debug!(
-            "dtp70: row {} rescanned at HS {rescan_head_speed}: {taken} of {} patches taken \
+            "row {} rescanned at HS {rescan_head_speed}: {taken} of {} patches taken \
              from it",
             state.row,
             patches.len()
@@ -617,7 +614,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             let used = patch.map_or(0, |patch| patch.used);
             if used == 0 {
                 debug!(
-                    "dtp70: no samples in the window of patch column {column}, row {}{}",
+                    "no samples in the window of patch column {column}, row {}{}",
                     state.row,
                     if state.readings_missing > 0 {
                         " (the instrument skipped readings in the row)"
@@ -633,7 +630,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             }
             if used < min_reads {
                 debug!(
-                    "dtp70: patch column {column}, row {}: {used} readings, MinReads {min_reads}",
+                    "patch column {column}, row {}: {used} readings, MinReads {min_reads}",
                     state.row
                 );
                 return Err(MeasurementError::TooFewReadings);
@@ -656,7 +653,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         // A button press during the row is acted on before a recalibration.
         self.check_abort()?;
         if RecalibrationSchedule::checks_after_row(state.row, self.chart.rows()) {
-            debug!("dtp70: after row {}: recalibration check", state.row - 1);
+            debug!("after row {}: recalibration check", state.row - 1);
             let row_speed = settable_head_speed(i64::from(state.head_speed))?;
             self.calibration.update_if_due(
                 self.instrument,

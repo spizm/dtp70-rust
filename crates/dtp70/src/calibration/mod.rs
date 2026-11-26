@@ -38,7 +38,7 @@ pub(crate) use update::RecalibrationSchedule;
 use std::time::Duration;
 
 use crate::instrument::Instrument;
-use crate::options::{Options, RequiredDetection};
+use crate::options::{Options, RequiredDetection, Tolerance};
 use crate::spectral::{LampTimer, Sample, ScanCalibration, SpectralConstants, Spectrum};
 use crate::transport::{Clock, Transport};
 
@@ -81,8 +81,8 @@ impl PageCalibration {
         Self {
             spectral: *constants.spectral(),
             required: options.required,
-            initial_interval_s: options.tolerances.init_recal_time_s(),
-            max_interval_s: options.tolerances.recal_time_s(),
+            initial_interval_s: options.tolerances.get(Tolerance::InitRecalTime),
+            max_interval_s: options.tolerances.get(Tolerance::RecalTime),
             timer,
             info: CalibrationInfo::default(),
         }

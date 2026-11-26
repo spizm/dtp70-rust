@@ -15,9 +15,8 @@ use crate::spectral::ScanCalibration;
 use crate::transport::{Clock, Transport};
 use crate::units::HeadSpeed;
 
-/// The recalibration interval grows by this much after every update, up to `RecalTime`,
-/// seconds.
-const RECALIBRATION_INTERVAL_STEP_S: f64 = 3.0;
+/// The recalibration interval grows by this much after every update, up to `RecalTime`.
+const RECALIBRATION_INTERVAL_STEP: Duration = Duration::from_secs(3);
 
 /// Whether an update is due is checked after every this many rows.
 const RECALIBRATION_CHECK_ROWS: usize = 2;
@@ -107,14 +106,12 @@ impl RecalibrationSchedule {
     }
 
     /// Records an update that ended at `now`: the next interval runs from then, and grows
-    /// by [`RECALIBRATION_INTERVAL_STEP_S`] up to the cap.
+    /// by [`RECALIBRATION_INTERVAL_STEP`] up to the cap.
     pub(crate) fn updated(&mut self, now: Duration) {
         self.last_calibration_ms = whole_ms(now);
         if self.max_interval_s > self.interval_s {
-            self.interval_s += RECALIBRATION_INTERVAL_STEP_S;
-            if self.interval_s > self.max_interval_s {
-                self.interval_s = self.max_interval_s;
-            }
+            self.interval_s = (self.interval_s + RECALIBRATION_INTERVAL_STEP.as_secs_f64())
+                .min(self.max_interval_s);
         }
     }
 }
@@ -153,7 +150,7 @@ impl PageCalibration {
         let now = instrument.now();
         let schedule = calibration.schedule;
         debug!(
-            "dtp70: recal check: {:.2} s since the last, interval {:.1} s",
+            "recal check: {:.2} s since the last, interval {:.1} s",
             schedule.since_last_s(now),
             schedule.interval_s()
         );
@@ -172,7 +169,7 @@ impl PageCalibration {
         operator: &mut impl Operator,
         current: &ScanCalibration,
     ) -> Result<ScanCalibration, Error> {
-        info!("dtp70: calibrating (update): MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?");
+        info!("calibrating (update): MR; ML 02 CS 25; ML 01 SR 100 CS 25; SS?, GG 00?");
         instrument.reset()?;
         let mut state = current.clone();
         state.retire_full_calibration_white();

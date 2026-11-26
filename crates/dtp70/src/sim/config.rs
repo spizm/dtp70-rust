@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use crate::spectral::PerBand;
 use crate::units::Band;
 
 /// The factory data and identity the unit reports. Every field is the payload of a
@@ -109,9 +110,9 @@ impl Default for Constants {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Optics {
     /// Counts of each channel on the plaque with a fresh lamp (the unit's white).
-    pub white_counts: [f64; Band::COUNT],
+    pub white_counts: PerBand<f64>,
     /// The plaque's true reflectance per band (the `LW` default / 1e8).
-    pub plaque: [f64; Band::COUNT],
+    pub plaque: PerBand<f64>,
     /// Counts of a reading with no light.
     pub dark_counts: f64,
     /// The dark offsets of a stream's header record (those of five streams on the unit).
@@ -134,12 +135,12 @@ pub struct Optics {
 impl Default for Optics {
     fn default() -> Self {
         Self {
-            white_counts: [
+            white_counts: PerBand::new([
                 2193.0, 9193.0, 10410.0, 13207.0, 16091.0, 14401.0, 16527.0, 18022.0, 13781.0,
                 17593.0, 17259.0, 18103.0, 21681.0, 17982.0, 15288.0, 16759.0,
-            ],
-            plaque: std::array::from_fn(|band| {
-                (78_450_000.0 + band as f64 * 20.0 * 40_000.0) / 1e8
+            ]),
+            plaque: PerBand::from_fn(|band| {
+                (78_450_000.0 + band.index() as f64 * 20.0 * 40_000.0) / 1e8
             }),
             dark_counts: 150.0,
             header_dark_offsets: [-48, -35, -2, -6, -15, -9, 0, 0, 0, -1, 6, -1, -3, 0, -1, -15],

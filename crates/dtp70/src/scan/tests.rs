@@ -288,7 +288,7 @@ fn zero_over_zero_counts_as_the_same() {
 
 fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result<f64, ChartError> {
     row_head_speed(
-        Millimetres(pitch),
+        Millimetres::new(pitch),
         tolerances,
         expected,
         100,
@@ -337,7 +337,7 @@ fn the_head_speed_rule() {
     tolerances.set(Tolerance::PatchExclusion, 5.0).unwrap();
     assert!(matches!(speed(&tolerances, 10.0, 3.0, 659), Err(ChartError::NoPatchWindow { .. })));
     let no_rate = row_head_speed(
-        Millimetres(10.0),
+        Millimetres::new(10.0),
         &Tolerances::default(),
         3.0,
         0,
@@ -365,8 +365,8 @@ fn the_run_up_fits_or_is_shortened() {
     let start = mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin_mm, 165.0)).unwrap();
     let (dx, _) = mapping
         .chart_offset_to_instrument(
-            Millimetres(190.0 + fit.runin_mm + fit.runout_mm),
-            Millimetres(0.0),
+            Millimetres::new(190.0 + fit.runin_mm + fit.runout_mm),
+            Millimetres::new(0.0),
         )
         .unwrap();
     assert!(start.x.get() + dx.get() <= 939);

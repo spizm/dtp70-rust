@@ -129,15 +129,6 @@ impl MeasurementStream {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::manual_midpoint,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
     use crate::spectral::test_data::{HEADER_RECORD, READING_RECORD};
@@ -168,7 +159,7 @@ mod tests {
         let offsets: Vec<i16> = header.dark_offsets.values().copied().collect();
         assert_eq!(offsets, [-48, -35, -2, -6, -15, -9, 0, 0, 0, -1, 6, -1, -3, 0, -1, -15]);
         // 481 x 0.0625 = 30.0625 C
-        assert_eq!(header.lamp_temperature, Celsius(30.0625));
+        assert_eq!(header.lamp_temperature, Celsius::new(30.0625));
         assert_eq!((header.head_x, header.head_y), (XTicks::new(32), YTicks::new(274)));
     }
 
@@ -191,7 +182,7 @@ mod tests {
         assert_eq!(extreme.counts[Band::ALL[15]], i16::MAX);
         assert_eq!(extreme.head_x, XTicks::new(-32768));
         let header = StreamHeader::from_record(&[0xFF; 40]);
-        assert_eq!(header.lamp_temperature, Celsius(65535.0 * 0.0625));
+        assert_eq!(header.lamp_temperature, Celsius::new(65535.0 * 0.0625));
     }
 
     #[test]

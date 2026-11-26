@@ -18,7 +18,7 @@ use crate::protocol::command::ReadingCount;
 use crate::spectral::bands::{PerBand, Spectrum};
 use crate::spectral::constants::{SpectralConstants, nominal_wavelengths};
 use crate::spectral::interpolate::{self, Row};
-use crate::spectral::lamp_timer::{LampTime, Sample};
+use crate::spectral::lamp_timer::{LampTime, MS_PER_UNIT, Sample};
 use crate::units::Band;
 
 /// A difference or divisor whose magnitude is not above this is not divided by.
@@ -53,9 +53,6 @@ const WARMUP_FREE_MS: i32 = 1_000;
 
 /// One reading at the 100 readings/s sample rate, ms.
 const READING_MS: i32 = 10;
-
-/// Milliseconds per lamp timer unit, as an integer for the warm-up formula.
-const WARMUP_MS_PER_UNIT: i32 = 5;
 
 /// The mean of the readings of a stream (the header excluded): per channel counts, side
 /// sensor and unwrapped lamp time. No dark subtraction unless noted.
@@ -491,9 +488,10 @@ impl ScanCalibration {
 /// `None` if that is zero or negative. Never more than 500, the largest `CS` count.
 #[must_use]
 pub fn warmup_reading_count(timer_start: u16, timer_plaque: u16) -> Option<ReadingCount> {
-    let credited_ms = (WARMUP_MS_PER_UNIT * i32::from(timer_start) - WARMUP_FREE_MS).max(0);
-    let readings = (WARMUP_TARGET_MS - WARMUP_MS_PER_UNIT * i32::from(timer_plaque) - credited_ms)
-        / READING_MS;
+    let ms_per_unit = i32::from(MS_PER_UNIT);
+    let credited_ms = (ms_per_unit * i32::from(timer_start) - WARMUP_FREE_MS).max(0);
+    let readings =
+        (WARMUP_TARGET_MS - ms_per_unit * i32::from(timer_plaque) - credited_ms) / READING_MS;
     ReadingCount::new(u16::try_from(readings).ok()?).ok()
 }
 

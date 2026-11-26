@@ -132,7 +132,7 @@ fn the_letter_page_sends_the_letter_sequence() {
         &chart,
         1,
         ChartPoint::new(75.0, 165.0),
-        Millimetres(170.0),
+        Millimetres::new(170.0),
     );
     alignment.result.unwrap();
     let offsets = alignment.offsets;
@@ -152,7 +152,7 @@ fn the_letter_page_sends_the_letter_sequence() {
         &chart,
         2,
         ChartPoint::new(-75.0, 175.0),
-        Millimetres(180.0),
+        Millimetres::new(180.0),
     );
     alignment.result.unwrap();
     let offsets = alignment.offsets;
@@ -180,8 +180,9 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) =
-            mapping.chart_offset_to_instrument(Millimetres(150.0), Millimetres(0.0)).unwrap();
+        let (dx, dy) = mapping
+            .chart_offset_to_instrument(Millimetres::new(150.0), Millimetres::new(0.0))
+            .unwrap();
         assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
     }
 }
@@ -305,7 +306,7 @@ fn the_run_out_is_shortened_at_the_x_limit() {
         .placed(placement);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut grid = letter_grid();
-    grid.origin.x = Millimetres(12.5 - 112.5 + 5.0);
+    grid.origin.x = Millimetres::new(12.5 - 112.5 + 5.0);
     let (mut instrument, chart) = page(&sim, &grid);
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
     assert!(location.forward_offset.runout.get() < RUNUP_TICKS, "{location:?}");
@@ -369,11 +370,13 @@ fn the_head_must_stop_where_the_scan_ends() {
 fn records_must_fit_the_scan() {
     let divisor = divisor();
     let sample = |x: i16, y: i16| AlignmentSample { counts: 1000, x, y };
+    let at = |x: i32, y: i32| Position { x: XTicks::new(x), y: YTicks::new(y) };
+    let (start, stop) = (at(600, 360), at(600, 549));
     // First at the start, last at the stop (record 188 of 189 steps of 8).
-    assert!(records_fit_scan(&[sample(0, 8), sample(0, 1512)], divisor, (600, 360), (600, 549)));
+    assert!(records_fit_scan(&[sample(0, 8), sample(0, 1512)], divisor, start, stop));
     // Record units of whole ticks would put the last record far beyond the stop.
-    assert!(!records_fit_scan(&[sample(0, 1), sample(0, 189)], divisor, (600, 360), (600, 549)));
-    assert!(records_fit_scan(&[], divisor, (0, 0), (0, 0)));
+    assert!(!records_fit_scan(&[sample(0, 1), sample(0, 189)], divisor, start, stop));
+    assert!(records_fit_scan(&[], divisor, at(0, 0), at(0, 0)));
 }
 
 #[test]
@@ -392,7 +395,7 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
         &chart,
         1,
         ChartPoint::new(75.0, 165.0),
-        Millimetres(170.0),
+        Millimetres::new(170.0),
     );
     // The offset beyond the limit is kept for the read's diagnostics.
     let measured = alignment.offsets.y.unwrap();
@@ -418,7 +421,7 @@ fn a_zero_length_check_is_refused_by_the_allow_list() {
         &mut instrument,
         &mut mapping,
         divisor(),
-        RowCheck::Y { length: Millimetres(0.05), expected_y: Millimetres(170.0) },
+        RowCheck::Y { length: Millimetres::new(0.05), expected_y: Millimetres::new(170.0) },
     )
     .unwrap_err();
     assert!(matches!(error, Error::Refused(Refusal::Form(_))), "{error:?}");
@@ -480,9 +483,9 @@ fn windows_outside_the_limits_send_nothing() {
         &mut NoOperator,
         divisor(),
         &mapping,
-        Millimetres(140.0),
-        Millimetres(100.0),
-        Millimetres(5.0),
+        Millimetres::new(140.0),
+        Millimetres::new(100.0),
+        Millimetres::new(5.0),
         &mut window_mm,
     );
     let error = result.unwrap_err();
@@ -542,7 +545,7 @@ fn window_plans() {
     let WindowPlan::Scan { start, steps, .. } = plan_window(&nominal, mechanism, high) else {
         panic!();
     };
-    let floor_y = nominal.chart_y_at_instrument_y(Millimetres(0.0), 275.0).get();
+    let floor_y = nominal.chart_y_at_instrument_y(Millimetres::new(0.0), 275.0).get();
     assert!((start.y.get() - floor_y).abs() < 1e-12 && floor_y > MIN_SCAN_Y_MM);
     assert_eq!(
         steps,

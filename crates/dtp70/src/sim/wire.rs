@@ -8,13 +8,11 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use crate::protocol::frame::TERMINATOR;
 use crate::transport::PACKET_SIZE;
 
 /// Bytes of a received frame's header: id, size, mnemonic.
 const HEADER_BYTES: usize = 7;
-
-/// The last byte of every frame the host sends.
-const TERMINATOR: u8 = 0x0D;
 
 /// The largest payload the simulated firmware waits for, bytes. Every command's payload
 /// is at most 8 bytes; a larger declared size is taken as the firmware takes it: it keeps
@@ -173,8 +171,17 @@ impl Output {
     }
 }
 
+/// The big-endian u16 at byte `at` of a payload, if the payload holds it.
+pub(crate) fn u16_at(payload: &[u8], at: usize) -> Option<u16> {
+    payload.get(at..)?.first_chunk().copied().map(u16::from_be_bytes)
+}
+
+/// The big-endian i32 at byte `at` of a payload, if the payload holds it.
+pub(crate) fn i32_at(payload: &[u8], at: usize) -> Option<i32> {
+    payload.get(at..)?.first_chunk().copied().map(i32::from_be_bytes)
+}
+
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
 mod tests {
     use super::*;
 

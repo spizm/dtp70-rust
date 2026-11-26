@@ -130,26 +130,25 @@ pub const QUERY_TIMEOUT: Duration = Duration::from_secs(12);
 /// took a second.
 pub const MOVE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// `CS n` stream timeout: this base, plus [`STATIONARY_SCAN_SECONDS_PER_READING`] per
-/// reading, seconds.
-pub const STATIONARY_SCAN_BASE_SECONDS: f64 = 12.0;
+/// `CS n` stream timeout: this base, plus [`STATIONARY_SCAN_PER_READING`] per reading.
+pub const STATIONARY_SCAN_BASE: Duration = Duration::from_secs(12);
 
-/// `CS n` stream timeout added per reading, seconds.
-pub const STATIONARY_SCAN_SECONDS_PER_READING: f64 = 0.05;
+/// `CS n` stream timeout added per reading.
+pub const STATIONARY_SCAN_PER_READING: Duration = Duration::from_millis(50);
 
 /// `MS` stream timeout: this base, plus [`ROW_SCAN_TIMEOUT_FACTOR`] times the nominal
-/// travel time, seconds.
-pub const ROW_SCAN_BASE_SECONDS: f64 = 10.0;
+/// travel time.
+pub const ROW_SCAN_BASE: Duration = Duration::from_secs(10);
 
 /// `MS` stream timeout: the factor on the nominal travel time |dx| / head speed.
 pub const ROW_SCAN_TIMEOUT_FACTOR: f64 = 2.0;
 
-/// `AS n` stream timeout: this base, plus [`ALIGNMENT_SCAN_SECONDS_PER_STEP`] per step,
-/// seconds (the lamp may have to light, and the speed is not known).
-pub const ALIGNMENT_SCAN_BASE_SECONDS: f64 = 15.0;
+/// `AS n` stream timeout: this base, plus [`ALIGNMENT_SCAN_PER_STEP`] per step (the lamp
+/// may have to light, and the speed is not known).
+pub const ALIGNMENT_SCAN_BASE: Duration = Duration::from_secs(15);
 
-/// `AS n` stream timeout added per step, seconds.
-pub const ALIGNMENT_SCAN_SECONDS_PER_STEP: f64 = 0.1;
+/// `AS n` stream timeout added per step.
+pub const ALIGNMENT_SCAN_PER_STEP: Duration = Duration::from_millis(100);
 
 /// The reply timeout class of a command that is answered by one reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -223,6 +222,18 @@ pub enum VersionId {
     Application,
 }
 
+impl VersionId {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Boot => 0,
+            Self::Firmware => 1,
+            Self::Application => 2,
+        }
+    }
+}
+
 /// The serial number slot `SN` reads (read form only). The meaning of slots 1 to 3 is
 /// assumed, not verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -237,6 +248,19 @@ pub enum SerialSlot {
     Plaque,
 }
 
+impl SerialSlot {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Instrument => 0,
+            Self::DigitalBoard => 1,
+            Self::Optics => 2,
+            Self::Plaque => 3,
+        }
+    }
+}
+
 /// The UV ratio index `UR` reads (read form only): the factory white R400/R700 ratio for
 /// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
 /// index 0 "UV included" (lever on the left, the factory setting).
@@ -246,6 +270,17 @@ pub enum UvRatioIndex {
     Zero,
     /// `UR 01`: UV excluded.
     One,
+}
+
+impl UvRatioIndex {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::One => 1,
+        }
+    }
 }
 
 /// The LED colour `IS` sets. The instrument's indicator is documented as amber (yellow)
@@ -258,6 +293,18 @@ pub enum LedState {
     Ready,
     /// 2: error: red.
     Error,
+}
+
+impl LedState {
+    /// The value on the wire.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::Ready => 1,
+            Self::Error => 2,
+        }
+    }
 }
 
 /// The lamp mode `LM` sets.
@@ -497,7 +544,7 @@ impl ReadingCount {
             Err(FormError::OutOfRange(OutOfRange {
                 quantity: "stationary scan readings",
                 value: i64::from(readings),
-                range: "1..=500",
+                range: format!("1..={}", Self::MAX),
             }))
         }
     }
@@ -579,7 +626,11 @@ impl AlignmentScan {
             Err(FormError::OutOfRange(OutOfRange {
                 quantity: "alignment scan steps",
                 value: i64::from(steps),
-                range: "1..=240 across the feed, 1..=400 along it",
+                range: format!(
+                    "1..={} across the feed, 1..={} along it",
+                    Self::MAX_STEPS_ACROSS,
+                    Self::MAX_STEPS_ALONG
+                ),
             }))
         }
     }
@@ -1094,37 +1145,21 @@ impl Command {
             | Self::GripSheet(_)
             | Self::EjectSheet(_)
             | Self::Reset(_) => Payload::new([]),
-            Self::ReadVersion(ReadVersion(id)) => Payload::new([match id {
-                VersionId::Boot => 0,
-                VersionId::Firmware => 1,
-                VersionId::Application => 2,
-            }]),
-            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([match slot {
-                SerialSlot::Instrument => 0,
-                SerialSlot::DigitalBoard => 1,
-                SerialSlot::Optics => 2,
-                SerialSlot::Plaque => 3,
-            }]),
+            Self::ReadVersion(ReadVersion(id)) => Payload::new([id.byte()]),
+            Self::ReadSerialNumber(ReadSerialNumber(slot)) => Payload::new([slot.byte()]),
             Self::ReadChannelWavelength(ReadChannelWavelength(band))
             | Self::ReadLampCompensation(ReadLampCompensation(band))
             | Self::ReadPlaqueReflectance(ReadPlaqueReflectance(band)) => {
                 Payload::new(band.wavelength_nm().to_be_bytes())
             }
-            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([match index {
-                UvRatioIndex::Zero => 0,
-                UvRatioIndex::One => 1,
-            }]),
+            Self::ReadUvRatio(ReadUvRatio(index)) => Payload::new([index.byte()]),
             Self::ReadBlob(ReadBlob { offset, length }) => {
                 let [offset_high, offset_low] = offset.to_be_bytes();
                 let [length_high, length_low] = length.to_be_bytes();
                 Payload::new([offset_high, offset_low, length_high, length_low])
             }
             Self::ReadLampUsage(_) | Self::SwitchLampOff(_) => Payload::new([0]),
-            Self::SetLed(SetLed(state)) => Payload::new([match state {
-                LedState::Idle => 0,
-                LedState::Ready => 1,
-                LedState::Error => 2,
-            }]),
+            Self::SetLed(SetLed(state)) => Payload::new([state.byte()]),
             Self::SetHeadSpeed(SetHeadSpeed(speed)) => {
                 Payload::new(speed.ticks_per_second().to_be_bytes())
             }
@@ -1265,22 +1300,23 @@ impl StreamCommand {
         }
     }
 
-    /// The timeout of the whole stream, from the moment it is sent.
+    /// The timeout of the whole stream, from the moment it is sent. It is summed in `f64`
+    /// seconds and rounded to the nanosecond once.
     #[must_use]
     pub fn timeout(&self) -> Duration {
         let seconds = match *self {
             Self::Stationary(count) => {
-                STATIONARY_SCAN_BASE_SECONDS
-                    + f64::from(count.get()) * STATIONARY_SCAN_SECONDS_PER_READING
+                STATIONARY_SCAN_BASE.as_secs_f64()
+                    + f64::from(count.get()) * STATIONARY_SCAN_PER_READING.as_secs_f64()
             }
             Self::Moving(scan) => {
-                ROW_SCAN_BASE_SECONDS
+                ROW_SCAN_BASE.as_secs_f64()
                     + ROW_SCAN_TIMEOUT_FACTOR * f64::from(scan.dx.unsigned_abs())
                         / f64::from(scan.timeout_speed)
             }
             Self::Alignment(scan) => {
-                ALIGNMENT_SCAN_BASE_SECONDS
-                    + ALIGNMENT_SCAN_SECONDS_PER_STEP * f64::from(scan.steps)
+                ALIGNMENT_SCAN_BASE.as_secs_f64()
+                    + ALIGNMENT_SCAN_PER_STEP.as_secs_f64() * f64::from(scan.steps)
             }
         };
         Duration::from_secs_f64(seconds)
@@ -1355,7 +1391,6 @@ impl fmt::Display for Request {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 

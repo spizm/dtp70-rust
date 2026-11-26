@@ -14,6 +14,8 @@ use crate::protocol::frame::STREAM_ID;
 use crate::transport::TransportError;
 use crate::units::{XTicks, YTicks};
 
+use super::wire::{i32_at, u16_at};
+
 /// A well-formed frame the instrument received.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedCommand {
@@ -58,24 +60,16 @@ impl ReceivedCommand {
     #[must_use]
     pub fn text(&self) -> String {
         let mnemonic = self.mnemonic_text();
-        let u16_at = |at: usize| {
-            let bytes =
-                self.payload.get(at..at + 2).and_then(|bytes| <[u8; 2]>::try_from(bytes).ok());
-            bytes.map_or(0, u16::from_be_bytes)
-        };
-        let i32_at = |at: usize| {
-            let bytes =
-                self.payload.get(at..at + 4).and_then(|bytes| <[u8; 4]>::try_from(bytes).ok());
-            bytes.map_or(0, i32::from_be_bytes)
-        };
+        let word = |at: usize| u16_at(&self.payload, at).unwrap_or(0);
+        let long = |at: usize| i32_at(&self.payload, at).unwrap_or(0);
         let byte_at = |at: usize| self.payload.get(at).copied().unwrap_or(0);
         let mut text = match self.payload.len() {
             0 => mnemonic,
             1 => format!("{mnemonic} {}", byte_at(0)),
-            2 => format!("{mnemonic} {}", u16_at(0)),
-            4 => format!("{mnemonic} {} {}", u16_at(0), u16_at(2)),
-            6 => format!("{mnemonic} {} {} {} {}", u16_at(0), u16_at(2), byte_at(4), byte_at(5)),
-            8 => format!("{mnemonic} {} {}", i32_at(0), i32_at(4)),
+            2 => format!("{mnemonic} {}", word(0)),
+            4 => format!("{mnemonic} {} {}", word(0), word(2)),
+            6 => format!("{mnemonic} {} {} {} {}", word(0), word(2), byte_at(4), byte_at(5)),
+            8 => format!("{mnemonic} {} {}", long(0), long(4)),
             length => format!("{mnemonic} ({length} bytes)"),
         };
         if self.is_stream() {
@@ -216,7 +210,6 @@ pub struct Violation {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 
