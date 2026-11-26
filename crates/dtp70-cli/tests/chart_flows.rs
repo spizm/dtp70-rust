@@ -69,7 +69,7 @@ fn the_test_patch_set_is_laid_out_on_letter() {
     }
 
     let pdf = std::fs::read(work.path("c.pdf")).unwrap();
-    assert!(pdf.starts_with(b"%PDF-1.6\n") && pdf.ends_with(b"%%EOF\n"));
+    assert!(pdf.starts_with(b"%PDF-1.6\n") && pdf.ends_with(b"%%EOF"));
     let said = run.said();
     for line in [
         "400 patches (iRGB, printed as DeviceRGB) on paper of 215.9 x 279.4 mm:\n",
@@ -228,8 +228,8 @@ fn a_patch_set_without_expected_xyz_is_made_with_a_warning() {
     assert!(!made.has_expected_xyz());
     let pdf = String::from_utf8_lossy(&std::fs::read(work.path("k.pdf")).unwrap()).into_owned();
     // No ink, half, full: white, mid grey, black.
-    for grey in ["1.00000 g\n", "0.50000 g\n", "0.00000 g\n"] {
-        assert!(pdf.contains(grey), "{grey:?}");
+    for grey in ["1 g", "0.5 g", "0 g"] {
+        assert!(pdf.lines().any(|line| line == grey), "{grey:?}");
     }
 }
 
