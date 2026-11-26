@@ -2,7 +2,7 @@
 //!
 //! The resampling picks its points and orders its operands as the vendor chain does: the
 //! reflectance depends on the choice of points to several decimals. The solve is
-//! `nalgebra`'s LU decomposition, whose rounding differs from the C driver's by a few ulp.
+//! `nalgebra`'s LU decomposition, which rounds differently from the C driver's.
 
 use nalgebra::{SMatrix, SVector};
 
@@ -75,13 +75,11 @@ pub(crate) fn interpolate(x: &Row, y: &Row, xv: f64) -> f64 {
 /// (`nalgebra`).
 ///
 /// Returns `None` if a pivot (a diagonal entry of U) is below 1e-12 in magnitude (a
-/// singular matrix). The result agrees with the C driver's Gaussian elimination to a few
-/// ulp: the two add the same products in a different order.
+/// singular matrix).
 pub(crate) fn solve(matrix: &Matrix, rhs: &Row) -> Option<Row> {
-    let lu = SMatrix::<f64, { Band::COUNT }, { Band::COUNT }>::from_row_iterator(
-        matrix.iter().flatten().copied(),
-    )
-    .lu();
+    let lu =
+        SMatrix::<f64, { Band::COUNT }, { Band::COUNT }>::from_row_slice(matrix.as_flattened())
+            .lu();
     if lu.u().diagonal().iter().any(|pivot| pivot.abs() < MIN_PIVOT) {
         return None;
     }

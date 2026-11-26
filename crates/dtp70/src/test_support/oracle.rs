@@ -1,5 +1,5 @@
 //! The C driver's numerics on the streams saved from the unit, for comparison bit for bit
-//! or, after the 16 x 16 solve, within [`SOLVE_ULPS`].
+//! or, after the 16 x 16 solve, within [`SOLVE_EPSILONS`].
 //!
 //! `tests/fixtures/numeric-oracle.txt` is the output of `tests/fixtures/numeric_oracle.c`
 //! (its header says how to build and run it): the C driver's sources run, device-free, on
@@ -16,8 +16,8 @@
 //! The one place the Rust rounds differently on purpose is the solve of the conversion
 //! (`spectral::interpolate::solve`, `nalgebra`'s LU decomposition): its result, the plaque
 //! reference `acw`, and every reflectance made with it are compared with
-//! [`assert_close`]. On these streams they move by at most 4 ulp. Everything before the
-//! solve, and the geometry of the cut, is still compared with [`assert_bits`].
+//! [`assert_close`]. Everything before the solve, and the geometry of the cut, is still
+//! compared with [`assert_bits`].
 
 #![allow(
     clippy::unwrap_used,
@@ -137,36 +137,34 @@ pub(crate) fn ulps(a: f64, b: f64) -> u64 {
     ordered(a).abs_diff(ordered(b))
 }
 
-/// How far, in ulp, a value computed through the solve may be from the C's: four times
-/// the most seen on the saved streams.
-pub(crate) const SOLVE_ULPS: u64 = 16;
+/// How far a value computed through the solve may be from the C's, in machine epsilons of
+/// its scale: its magnitude, or 1 for a smaller one, since a reflectance near 0 carries the
+/// rounding of the fractions it was summed from. The most seen on the saved streams is 1.5.
+pub(crate) const SOLVE_EPSILONS: f64 = 8.0;
 
-/// Asserts that every value of `rust` is within [`SOLVE_ULPS`] of the C's, listing every
-/// one that is not.
+/// Asserts that every value of `rust` is within [`SOLVE_EPSILONS`] of the C's, listing
+/// every one that is not.
 pub(crate) fn assert_close(name: &str, rust: &[f64], c: &[f64]) {
-    assert_eq!(rust.len(), c.len(), "{name}: {} values against the C's {}", rust.len(), c.len());
-    let mut report = String::new();
-    for (index, (&r, &c)) in rust.iter().zip(c).enumerate() {
-        if ulps(r, c) > SOLVE_ULPS {
-            let _ = writeln!(report, "  [{index}] rust {r:e} c {c:e}: {} ulp", ulps(r, c));
-        }
-    }
-    assert!(
-        report.is_empty(),
-        "{name} differs from the C by more than {SOLVE_ULPS} ulp:\n{report}"
-    );
+    let close = |r: f64, c: f64| (r - c).abs() <= SOLVE_EPSILONS * f64::EPSILON * c.abs().max(1.0);
+    assert_each(name, rust, c, close, &format!(" by more than {SOLVE_EPSILONS} epsilon"));
 }
 
 /// Asserts that `rust` has the bits of `c`, value by value, listing every difference.
 pub(crate) fn assert_bits(name: &str, rust: &[f64], c: &[f64]) {
+    assert_each(name, rust, c, |r, c| r.to_bits() == c.to_bits(), "");
+}
+
+/// Asserts that `agrees` holds for every value of `rust` and the C's, listing every one
+/// for which it does not; `how` ends the message.
+fn assert_each(name: &str, rust: &[f64], c: &[f64], agrees: impl Fn(f64, f64) -> bool, how: &str) {
     assert_eq!(rust.len(), c.len(), "{name}: {} values against the C's {}", rust.len(), c.len());
     let mut report = String::new();
     for (index, (&r, &c)) in rust.iter().zip(c).enumerate() {
-        if r.to_bits() != c.to_bits() {
+        if !agrees(r, c) {
             let _ = writeln!(report, "  [{index}] rust {r:e} c {c:e}: {} ulp", ulps(r, c));
         }
     }
-    assert!(report.is_empty(), "{name} differs from the C:\n{report}");
+    assert!(report.is_empty(), "{name} differs from the C{how}:\n{report}");
 }
 
 /// The records of a saved file.

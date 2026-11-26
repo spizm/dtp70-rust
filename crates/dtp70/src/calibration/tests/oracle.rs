@@ -2,7 +2,7 @@
 //! driver's (`tests/fixtures/numeric-oracle.txt`, made by `numeric_oracle.c`; see
 //! [`crate::test_support::oracle`]). Bit for bit: the factory constants, the stream
 //! averages, the whites, the lamp model (`q` and `LC`), the dark reference and UV filter
-//! checks. Within a few ulp, since they go through the 16 x 16 solve: the plaque reference
+//! checks. Within a tolerance, since they go through the 16 x 16 solve: the plaque reference
 //! `acw`, every band of every sample of a row and of a drift scan and of the first, middle
 //! and last samples of the others, and the drift scans' means.
 
@@ -23,7 +23,7 @@ fn check(name: &str, rust: &[f64]) {
     assert_bits(name, rust, &ORACLE.values(name));
 }
 
-/// The same for a value computed through the 16 x 16 solve: within a few ulp.
+/// The same for a value computed through the 16 x 16 solve: within its tolerance.
 fn check_after_solve(name: &str, rust: &[f64]) {
     assert_close(name, rust, &ORACLE.values(name));
 }

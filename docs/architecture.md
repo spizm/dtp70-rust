@@ -24,9 +24,9 @@ Kept, because the instrument sees it or the measurement depends on it:
   cutting, health checks, in `f64`, in the same order of operations where the
   result depends on it. The results need to be accurate, not identical to the
   C's bits: the 16 x 16 solve of the conversion is `nalgebra`'s LU
-  decomposition, which rounds differently from the C's Gaussian elimination by
-  a few ulp (at most 4 on the saved streams). The oracle tests compare what
-  comes out of the solve within 16 ulp and everything else bit for bit;
+  decomposition, which rounds differently from the C's Gaussian elimination.
+  The oracle tests compare what comes out of the solve within a tolerance and
+  everything else bit for bit;
 - user-visible behaviour of a read as `../dtp70/docs/standalone.md` describes
   it, unless this document says otherwise.
 

@@ -1,6 +1,6 @@
 //! The patch cut against the C driver's (`tests/fixtures/numeric-oracle.txt`, made by
 //! `numeric_oracle.c`; see [`crate::test_support::oracle`]), bit for bit except the patch
-//! spectra, which go through the 16 x 16 solve and are compared within a few ulp: the six
+//! spectra, which go through the 16 x 16 solve and are compared within its tolerance: the six
 //! rows of the Letter calibration sheet read, converted and cut as `test_dtp70.c`
 //! `test_real()` cuts them, and the windows of the cut for a list of row geometries. The
 //! C's windows were found by bisection on its `find_patch_windows()`; the Rust's are found
