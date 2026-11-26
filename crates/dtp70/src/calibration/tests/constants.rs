@@ -2,6 +2,7 @@
 //! a constant fails softly.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use super::wire;
 use crate::calibration::{LoadedConstants, load_constants};
@@ -146,7 +147,7 @@ fn the_unit_s_replies_load_in_the_letter_sequence() {
     let uv = loaded.uv_references.unwrap();
     assert!((uv.zero - 0.361_606_9).abs() < 1e-12 && (uv.one - 0.221_972_4).abs() < 1e-12);
     assert!((loaded.lamp_temperature.unwrap().get() - 29.5625).abs() < 1e-12);
-    assert_eq!(loaded.lamp_usage, Some(4_562));
+    assert_eq!(loaded.lamp_usage, Some(Duration::from_secs(4_562)));
     // The factory LC at 560 nm in frame-06.log, to four decimals.
     let lamp_compensation = loaded.lamp_compensation.unwrap();
     assert!((lamp_compensation[Band::WHITE_BASELINE] - 0.9938).abs() < 5e-5);

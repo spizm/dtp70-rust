@@ -27,8 +27,8 @@ use std::sync::LazyLock;
 
 use crate::protocol::command::{MEASUREMENT_RECORD_BYTES, MeasurementRecord};
 use crate::spectral::{
-    ChannelWavelengths, CrossTalk, LampTime, LampTimer, MeasurementStream, PlaqueReflectance,
-    Sample, ScanAverage, ScanCalibration, SpectralConstants, StreamHeader,
+    ChannelWavelengths, CrossTalk, LampTime, LampTimer, MeasurementStream, PerBand,
+    PlaqueReflectance, Sample, ScanAverage, ScanCalibration, SpectralConstants, StreamHeader,
 };
 
 /// The golden values, by name.
@@ -80,10 +80,14 @@ impl Golden {
         let lw = self.integers("constants.lw_raw");
         let ct = self.integers("constants.ct_raw");
         SpectralConstants::new(
-            ChannelWavelengths::from_raw(std::array::from_fn(|i| u32::try_from(fs[i]).unwrap()))
-                .unwrap(),
-            PlaqueReflectance::from_raw(std::array::from_fn(|i| i32::try_from(lw[i]).unwrap()))
-                .unwrap(),
+            ChannelWavelengths::from_raw(PerBand::from_fn(|band| {
+                u32::try_from(fs[band.index()]).unwrap()
+            }))
+            .unwrap(),
+            PlaqueReflectance::from_raw(PerBand::from_fn(|band| {
+                i32::try_from(lw[band.index()]).unwrap()
+            }))
+            .unwrap(),
             CrossTalk::from_raw(std::array::from_fn(|i| {
                 std::array::from_fn(|j| i32::try_from(ct[16 * i + j]).unwrap())
             }))

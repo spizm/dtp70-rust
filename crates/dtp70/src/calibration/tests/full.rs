@@ -131,7 +131,7 @@ fn a_low_channel_fails_the_health_check() {
     let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut page = page(&mut instrument, &Options::default());
     let mut unit = FakeUnit::default();
-    unit.white_overrides.push((3, 10 + 450));
+    unit.white_overrides.push((Band::ALL[3], 10 + 450));
     unit.queue_full_calibration_until(&script, Step::Health);
     let error = page
         .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())
@@ -143,7 +143,7 @@ fn a_low_channel_fails_the_health_check() {
     let (script, mut instrument) = start(SheetAtStart::NotGripped);
     let mut worn = super::page(&mut instrument, &Options::default());
     let mut unit = FakeUnit { lamp_usage: 360 * 3_600 + 1, ..FakeUnit::default() };
-    unit.white_overrides.push((3, 10 + 450));
+    unit.white_overrides.push((Band::ALL[3], 10 + 450));
     unit.queue_full_calibration_until(&script, Step::Health);
     let error = worn
         .calibrate_full(&mut instrument, &mut ScriptedOperator::default(), row_speed())

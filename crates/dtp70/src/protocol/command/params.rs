@@ -227,8 +227,27 @@ impl fmt::Display for Location {
     }
 }
 
+/// A displacement of the head and the paper in whole ticks: a move, a row's travel, a
+/// scan's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TickOffset {
+    /// Head X.
+    pub x: XTicks,
+    /// Paper Y.
+    pub y: YTicks,
+}
+
+impl TickOffset {
+    /// The offset (`x`, `y`).
+    #[must_use]
+    pub const fn new(x: XTicks, y: YTicks) -> Self {
+        Self { x, y }
+    }
+}
+
 /// Checks the magnitude of a move, the guards' first rule, before any arithmetic on it.
-fn check_magnitude(dx: XTicks, dy: YTicks) -> Result<(), FormError> {
+fn check_magnitude(offset: TickOffset) -> Result<(), FormError> {
+    let TickOffset { x: dx, y: dy } = offset;
     if dx.unsigned_abs() > MAX_MOVE_TICKS || dy.unsigned_abs() > MAX_MOVE_TICKS {
         Err(FormError::MoveTooLarge { dx, dy })
     } else {
@@ -241,40 +260,33 @@ fn check_magnitude(dx: XTicks, dy: YTicks) -> Result<(), FormError> {
 /// the paper forward, negative dy backwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HeadMove {
-    dx: XTicks,
-    dy: YTicks,
+    offset: TickOffset,
 }
 
 impl HeadMove {
-    /// A move by dx, dy.
+    /// A move by `offset`.
     ///
     /// # Errors
     ///
     /// [`FormError::MoveTooLarge`] (checked first), then [`FormError::NullMove`].
-    pub fn new(dx: XTicks, dy: YTicks) -> Result<Self, FormError> {
-        check_magnitude(dx, dy)?;
-        if dx.is_zero() && dy.is_zero() {
+    pub fn new(offset: TickOffset) -> Result<Self, FormError> {
+        check_magnitude(offset)?;
+        if offset.x.is_zero() && offset.y.is_zero() {
             return Err(FormError::NullMove);
         }
-        Ok(Self { dx, dy })
+        Ok(Self { offset })
     }
 
-    /// The head move.
+    /// The head move (x) and the paper feed (y).
     #[must_use]
-    pub const fn dx(self) -> XTicks {
-        self.dx
-    }
-
-    /// The paper feed.
-    #[must_use]
-    pub const fn dy(self) -> YTicks {
-        self.dy
+    pub const fn offset(self) -> TickOffset {
+        self.offset
     }
 
     /// Whether both axes move: such a move can end a tick off in X or Y.
     #[must_use]
     pub const fn is_diagonal(self) -> bool {
-        !self.dx.is_zero() && !self.dy.is_zero()
+        !self.offset.x.is_zero() && !self.offset.y.is_zero()
     }
 }
 
@@ -283,22 +295,21 @@ impl HeadMove {
 /// row runs at (set with `HS` before): it is not sent, but sets the stream's timeout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RowScan {
-    dx: XTicks,
-    dy: YTicks,
+    travel: TickOffset,
     timeout_speed: u16,
 }
 
 impl RowScan {
-    /// A row scan by dx, dy at `speed`.
+    /// A row scan by `travel` at `speed`.
     ///
     /// # Errors
     ///
     /// [`FormError::MoveTooLarge`] (checked first), then [`FormError::ScanWithoutX`].
-    pub fn new(dx: XTicks, dy: YTicks, speed: HeadSpeed) -> Result<Self, FormError> {
-        Self::with_reported_speed(dx, dy, speed.ticks_per_second())
+    pub fn new(travel: TickOffset, speed: HeadSpeed) -> Result<Self, FormError> {
+        Self::with_reported_speed(travel, speed.ticks_per_second())
     }
 
-    /// A row scan by dx, dy at the head speed the instrument reported for `HS`, in
+    /// A row scan by `travel` at the head speed the instrument reported for `HS`, in
     /// ticks/s, which may lie outside the speeds the driver sets; 0 times the scan as the
     /// slowest speed the driver sets, 50 ticks/s.
     ///
@@ -306,29 +317,34 @@ impl RowScan {
     ///
     /// As [`Self::new`].
     pub fn with_reported_speed(
-        dx: XTicks,
-        dy: YTicks,
+        travel: TickOffset,
         ticks_per_second: u16,
     ) -> Result<Self, FormError> {
-        check_magnitude(dx, dy)?;
-        if dx.is_zero() {
+        check_magnitude(travel)?;
+        if travel.x.is_zero() {
             return Err(FormError::ScanWithoutX);
         }
         let timeout_speed =
             if ticks_per_second > 0 { ticks_per_second } else { HeadSpeed::MIN.ticks_per_second() };
-        Ok(Self { dx, dy, timeout_speed })
+        Ok(Self { travel, timeout_speed })
+    }
+
+    /// The head travel (x) and the paper feed (y).
+    #[must_use]
+    pub const fn travel(self) -> TickOffset {
+        self.travel
     }
 
     /// The head travel.
     #[must_use]
     pub const fn dx(self) -> XTicks {
-        self.dx
+        self.travel.x
     }
 
     /// The paper feed.
     #[must_use]
     pub const fn dy(self) -> YTicks {
-        self.dy
+        self.travel.y
     }
 
     /// The head speed the timeout is computed from, ticks/s (never 0).
@@ -406,6 +422,20 @@ impl ScanDirection {
             Self::Forward | Self::Backward => AlignmentScan::MAX_STEPS_ALONG,
         }
     }
+
+    /// The travel of `steps` ticks in this direction: one tick per step on its axis, none
+    /// on the other.
+    #[must_use]
+    pub fn travel(self, steps: u16) -> TickOffset {
+        let steps = i32::from(steps);
+        let (x, y) = match self {
+            Self::Right => (steps, 0),
+            Self::Left => (-steps, 0),
+            Self::Forward => (0, steps),
+            Self::Backward => (0, -steps),
+        };
+        TickOffset { x: XTicks::new(x), y: YTicks::new(y) }
+    }
 }
 
 /// An alignment scan, `AS wl n dir step`: sample the 540 nm channel at each of `steps`
@@ -460,25 +490,9 @@ impl AlignmentScan {
         self.steps
     }
 
-    /// The head's travel in X, ticks: one per step for the X directions, else 0.
+    /// The head's and the paper's travel over the scan: [`ScanDirection::travel`].
     #[must_use]
-    pub fn dx(self) -> XTicks {
-        let steps = i32::from(self.steps);
-        match self.direction {
-            ScanDirection::Right => XTicks::new(steps),
-            ScanDirection::Left => XTicks::new(-steps),
-            ScanDirection::Forward | ScanDirection::Backward => XTicks::ZERO,
-        }
-    }
-
-    /// The paper's travel in Y, ticks: one per step for the Y directions, else 0.
-    #[must_use]
-    pub fn dy(self) -> YTicks {
-        let steps = i32::from(self.steps);
-        match self.direction {
-            ScanDirection::Forward => YTicks::new(steps),
-            ScanDirection::Backward => YTicks::new(-steps),
-            ScanDirection::Right | ScanDirection::Left => YTicks::ZERO,
-        }
+    pub fn travel(self) -> TickOffset {
+        self.direction.travel(self.steps)
     }
 }

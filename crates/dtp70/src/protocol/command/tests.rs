@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::protocol::frame::encode;
+use crate::units::{XTicks, YTicks};
 
 /// The allow list, written out: mnemonic, payload bytes, stream, and the parameter
 /// values allowed (for one-byte and two-byte parameters), or `None` where a guard, not a
@@ -71,7 +72,7 @@ fn command_witnesses() -> Vec<Command> {
         EjectSheet.into(),
         Reset.into(),
         MoveToLocation(Location::Park).into(),
-        MoveHead(HeadMove::new(XTicks::new(1), YTicks::new(-1)).unwrap()).into(),
+        MoveHead(HeadMove::new(TickOffset::new(XTicks::new(1), YTicks::new(-1))).unwrap()).into(),
     ]
 }
 
@@ -141,7 +142,8 @@ fn every_value_of_form(witness: Command) -> Vec<Command> {
         .to_vec(),
         Command::MoveHead(_) => MOVES
             .map(|(dx, dy)| {
-                MoveHead(HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()).into()
+                MoveHead(HeadMove::new(TickOffset::new(XTicks::new(dx), YTicks::new(dy))).unwrap())
+                    .into()
             })
             .to_vec(),
     }
@@ -157,7 +159,11 @@ fn every_value_of_stream_form(witness: StreamCommand) -> Vec<StreamCommand> {
             .collect(),
         StreamCommand::Moving(_) => MOVES
             .map(|(dx, dy)| {
-                let scan = RowScan::new(XTicks::new(dx), YTicks::new(dy), HeadSpeed::BASE).unwrap();
+                let scan = RowScan::new(
+                    TickOffset::new(XTicks::new(dx), YTicks::new(dy)),
+                    HeadSpeed::BASE,
+                )
+                .unwrap();
                 StreamCommand::Moving(scan)
             })
             .to_vec(),
@@ -186,7 +192,7 @@ fn every_encodable_request() -> Vec<Request> {
     let stream_witnesses = [
         StreamCommand::Stationary(ReadingCount::new(1).unwrap()),
         StreamCommand::Moving(
-            RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::BASE).unwrap(),
+            RowScan::new(TickOffset::new(XTicks::new(600), YTicks::ZERO), HeadSpeed::BASE).unwrap(),
         ),
         StreamCommand::Alignment(AlignmentScan::new(ScanDirection::Right, 1).unwrap()),
     ];
@@ -206,9 +212,11 @@ fn the_fixed_fields_and_layouts_of_the_move_and_scan_payloads() {
         let payload = request.payload().to_vec();
         match request {
             Request::Command(Command::MoveHead(MoveHead(head_move))) => {
-                let expected =
-                    [head_move.dx().get().to_be_bytes(), head_move.dy().get().to_be_bytes()]
-                        .concat();
+                let expected = [
+                    head_move.offset().x.get().to_be_bytes(),
+                    head_move.offset().y.get().to_be_bytes(),
+                ]
+                .concat();
                 assert_eq!(payload, expected, "{request}");
             }
             Request::Stream(StreamCommand::Moving(scan)) => {
@@ -228,7 +236,7 @@ fn the_fixed_fields_and_layouts_of_the_move_and_scan_payloads() {
         }
     }
     // The layout with the sign bits spelled out.
-    let back = HeadMove::new(XTicks::new(-2), YTicks::new(189)).unwrap();
+    let back = HeadMove::new(TickOffset::new(XTicks::new(-2), YTicks::new(189))).unwrap();
     assert_eq!(
         Command::from(MoveHead(back)).payload().as_slice(),
         [0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 0xBD]
@@ -270,22 +278,28 @@ fn every_encodable_command_is_on_the_allow_list() {
 #[test]
 fn forms_never_sent_cannot_be_built() {
     // MH 0 0 and an MS with dx 0 were never sent to the instrument.
-    assert_eq!(HeadMove::new(XTicks::ZERO, YTicks::ZERO), Err(FormError::NullMove));
     assert_eq!(
-        RowScan::new(XTicks::ZERO, YTicks::new(5), HeadSpeed::BASE),
+        HeadMove::new(TickOffset::new(XTicks::ZERO, YTicks::ZERO)),
+        Err(FormError::NullMove)
+    );
+    assert_eq!(
+        RowScan::new(TickOffset::new(XTicks::ZERO, YTicks::new(5)), HeadSpeed::BASE),
         Err(FormError::ScanWithoutX)
     );
     assert_eq!(
-        RowScan::new(XTicks::ZERO, YTicks::ZERO, HeadSpeed::BASE),
+        RowScan::new(TickOffset::new(XTicks::ZERO, YTicks::ZERO), HeadSpeed::BASE),
         Err(FormError::ScanWithoutX)
     );
     // The magnitude rule comes first, and is a position guard's refusal.
-    let too_far = HeadMove::new(XTicks::ZERO, YTicks::new(-100_001)).unwrap_err();
+    let too_far = HeadMove::new(TickOffset::new(XTicks::ZERO, YTicks::new(-100_001))).unwrap_err();
     assert!(matches!(too_far, FormError::MoveTooLarge { .. }));
     assert!(too_far.is_position_guard());
     assert!(!FormError::NullMove.is_position_guard());
-    assert!(HeadMove::new(XTicks::new(100_000), YTicks::new(-100_000)).is_ok());
-    assert!(RowScan::new(XTicks::new(i32::MIN), YTicks::ZERO, HeadSpeed::BASE).is_err());
+    assert!(HeadMove::new(TickOffset::new(XTicks::new(100_000), YTicks::new(-100_000))).is_ok());
+    assert!(
+        RowScan::new(TickOffset::new(XTicks::new(i32::MIN), YTicks::ZERO), HeadSpeed::BASE)
+            .is_err()
+    );
     // AS: 240 steps across, 400 along.
     assert!(AlignmentScan::new(ScanDirection::Right, 240).is_ok());
     assert!(AlignmentScan::new(ScanDirection::Left, 241).is_err());
@@ -341,13 +355,18 @@ fn timeouts() {
     let scan = AlignmentScan::new(ScanDirection::Forward, 189).unwrap();
     assert_eq!(stream(StreamCommand::Alignment(scan)), Duration::from_secs_f64(15.0 + 0.1 * 189.0));
     // 10 s + 2 x |dx| / speed
-    let row =
-        RowScan::new(XTicks::new(-600), YTicks::new(3), HeadSpeed::new(200).unwrap()).unwrap();
+    let row = RowScan::new(
+        TickOffset::new(XTicks::new(-600), YTicks::new(3)),
+        HeadSpeed::new(200).unwrap(),
+    )
+    .unwrap();
     assert_eq!(stream(StreamCommand::Moving(row)), Duration::from_secs(16));
     // A speed the instrument reported outside 50..=1000 times the scan as it is; a
     // reported 0 times it as the slowest speed, 50 ticks/s.
     let reported = |speed| {
-        let row = RowScan::with_reported_speed(XTicks::new(600), YTicks::ZERO, speed).unwrap();
+        let row =
+            RowScan::with_reported_speed(TickOffset::new(XTicks::new(600), YTicks::ZERO), speed)
+                .unwrap();
         stream(StreamCommand::Moving(row))
     };
     assert_eq!(reported(1200), Duration::from_secs(11));
@@ -408,5 +427,6 @@ fn records_split_into_whole_records_only() {
     assert_eq!(split_records::<MEASUREMENT_RECORD_BYTES>(&data[..119]), Err(119));
     assert_eq!(split_records::<ALIGNMENT_RECORD_BYTES>(&[]).unwrap().len(), 0);
     let scan = AlignmentScan::new(ScanDirection::Left, 10).unwrap();
-    assert_eq!((scan.dx(), scan.dy()), (XTicks::new(-10), YTicks::ZERO));
+    assert_eq!(scan.travel(), TickOffset::new(XTicks::new(-10), YTicks::ZERO));
+    assert_eq!(ScanDirection::Backward.travel(5), TickOffset::new(XTicks::ZERO, YTicks::new(-5)));
 }

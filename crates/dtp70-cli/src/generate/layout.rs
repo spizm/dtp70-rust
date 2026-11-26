@@ -25,14 +25,14 @@
 use std::fmt;
 use std::str::FromStr;
 
-use dtp70::chart::{MAX_HALF_WIDTH_MM, MAX_PITCH_MM, MAX_SHEET_LENGTH_MM, MIN_PITCH_MM};
+use dtp70::chart::{MAX_HALF_WIDTH, MAX_PITCH, MAX_SHEET_LENGTH, MIN_PITCH};
 use thiserror::Error;
 
 /// Narrowest sheet the instrument takes, mm (the vendor's figure).
 pub(crate) const MIN_SHEET_WIDTH_MM: f64 = 88.9;
 
 /// Widest sheet the instrument takes, mm (the vendor's figure).
-pub(crate) const MAX_SHEET_WIDTH_MM: f64 = 2.0 * MAX_HALF_WIDTH_MM;
+pub(crate) const MAX_SHEET_WIDTH_MM: f64 = 2.0 * MAX_HALF_WIDTH.get();
 
 /// Shortest sheet the instrument takes, mm (the vendor's figure).
 pub(crate) const MIN_SHEET_LENGTH_MM: f64 = 139.7;
@@ -142,15 +142,20 @@ pub(crate) enum LayoutError {
     /// The instrument does not take a sheet of this size.
     #[error(
         "paper of {paper} cannot be used: the DTP70 takes sheets {MIN_SHEET_WIDTH_MM} to \
-         {MAX_SHEET_WIDTH_MM} mm wide and {MIN_SHEET_LENGTH_MM} to {MAX_SHEET_LENGTH_MM} mm long, \
-         fed short edge first (trim a larger sheet)"
+         {MAX_SHEET_WIDTH_MM} mm wide and {MIN_SHEET_LENGTH_MM} to {max_length} mm long, \
+         fed short edge first (trim a larger sheet)",
+        max_length = MAX_SHEET_LENGTH.get()
     )]
     PaperSize {
         /// The paper asked for.
         paper: Paper,
     },
     /// The patch size is outside what the driver reads.
-    #[error("a patch size of {patch_mm} mm is out of range ({MIN_PITCH_MM} to {MAX_PITCH_MM} mm)")]
+    #[error(
+        "a patch size of {patch_mm} mm is out of range ({min} to {max} mm)",
+        min = MIN_PITCH.get(),
+        max = MAX_PITCH.get()
+    )]
     PatchSize {
         /// The size asked for.
         patch_mm: f64,
@@ -210,11 +215,11 @@ impl PageLayout {
     /// size or margin is out of range, or no pass fits between the bars.
     pub(crate) fn new(paper: Paper, patch_mm: f64, margin_mm: f64) -> Result<Self, LayoutError> {
         if !(MIN_SHEET_WIDTH_MM..=MAX_SHEET_WIDTH_MM).contains(&paper.width_mm)
-            || !(MIN_SHEET_LENGTH_MM..=MAX_SHEET_LENGTH_MM).contains(&paper.length_mm)
+            || !(MIN_SHEET_LENGTH_MM..=MAX_SHEET_LENGTH.get()).contains(&paper.length_mm)
         {
             return Err(LayoutError::PaperSize { paper });
         }
-        if !(MIN_PITCH_MM..=MAX_PITCH_MM).contains(&patch_mm) {
+        if !(MIN_PITCH.get()..=MAX_PITCH.get()).contains(&patch_mm) {
             return Err(LayoutError::PatchSize { patch_mm });
         }
         if !(0.0..=MAX_MARGIN_MM).contains(&margin_mm) {
@@ -255,7 +260,7 @@ impl PageLayout {
         const {
             assert!(
                 MIN_SHEET_LENGTH_MM - LEADER_MM - (MAX_MARGIN_MM + 2.0 * LABEL_LINE_MM)
-                    >= 2.0 * MAX_PITCH_MM
+                    >= 2.0 * MAX_PITCH.get()
             );
         }
         let steps = patches_in(room_mm, patch_mm);
@@ -386,7 +391,7 @@ mod tests {
             Paper::LETTER,
             Paper::LEGAL,
             Paper { width_mm: MIN_SHEET_WIDTH_MM, length_mm: MIN_SHEET_LENGTH_MM },
-            Paper { width_mm: MAX_SHEET_WIDTH_MM, length_mm: MAX_SHEET_LENGTH_MM },
+            Paper { width_mm: MAX_SHEET_WIDTH_MM, length_mm: MAX_SHEET_LENGTH.get() },
         ];
         for paper in papers {
             for patch in [6.0, 7.3, 10.0, 13.0, 20.0] {
@@ -453,7 +458,7 @@ mod tests {
         assert!(matches!(new(narrow, 10.0, 30.0), LayoutError::TooNarrow { .. }));
         // The shortest paper with the largest patch and margin still takes two rows.
         let short = Paper { width_mm: 200.0, length_mm: MIN_SHEET_LENGTH_MM };
-        assert_eq!(PageLayout::new(short, MAX_PITCH_MM, MAX_MARGIN_MM).unwrap().steps(), 2);
+        assert_eq!(PageLayout::new(short, MAX_PITCH.get(), MAX_MARGIN_MM).unwrap().steps(), 2);
     }
 
     #[test]

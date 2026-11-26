@@ -101,7 +101,7 @@ pub(crate) struct ConstantsReport {
     /// The lamp temperature at the start, if read, degrees Celsius.
     pub(crate) lamp_temperature_c: Option<f64>,
     /// The lamp's on time in seconds (`GG 00`), if read.
-    pub(crate) lamp_usage: Option<u32>,
+    pub(crate) lamp_usage: Option<u64>,
     /// The lamp's on time in hours: `lamp_usage` over 3600.
     pub(crate) lamp_on_hours: Option<f64>,
 }
@@ -114,10 +114,8 @@ impl ConstantsReport {
             plaque_reflectance: ConstantStatus::of(&constants.plaque),
             cross_talk: ConstantStatus::of(&constants.cross_talk),
             lamp_temperature_c: constants.lamp_temperature.map(dtp70::Celsius::get),
-            lamp_usage: constants.lamp_usage,
-            lamp_on_hours: constants
-                .lamp_usage
-                .map(|seconds| f64::from(seconds) / SECONDS_PER_HOUR),
+            lamp_usage: constants.lamp_usage.map(|usage| usage.as_secs()),
+            lamp_on_hours: constants.lamp_usage.map(|usage| usage.as_secs_f64() / SECONDS_PER_HOUR),
         }
     }
 }

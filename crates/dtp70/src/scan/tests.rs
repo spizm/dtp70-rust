@@ -14,11 +14,12 @@ use super::row::{
     RowLine, RowTravel, RunUpFit, check_row_samples, find_row_gaps, fit_row_runup, row_head_speed,
     settable_head_speed, truncated_speed,
 };
-use crate::align::{ChartMapping, RUNUP_TICKS};
+use crate::align::{ChartMapping, RUNUP};
 use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
+use crate::mechanism::Setting;
 use crate::options::{Tolerance, Tolerances};
-use crate::protocol::command::FormError;
+use crate::protocol::command::{FormError, Position, SampleRate, TickOffset};
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
 use crate::test_support::unit_scale;
 use crate::units::{Band, HeadSpeed, Millimetres, XTicks, YTicks};
@@ -109,7 +110,7 @@ fn uniform_patches_are_read_back_exactly_from_their_windows() {
                 Some(CutPatch { spectrum, used, trimmed }) => {
                     assert_eq!((*used + *trimmed) as usize, inside, "case {case} column {column}");
                     let level = row.levels[column];
-                    for value in spectrum.as_array() {
+                    for (_, value) in spectrum.by_band() {
                         assert!((value - level).abs() <= 1e-12 * level, "case {case}: {value}");
                     }
                 }
@@ -129,10 +130,8 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
         let left_to_right = rng.below(2) == 0;
         let mut row = generated_row(&mut rng, case % geometries, left_to_right);
         for sample in &mut row.samples {
-            let noisy: [f64; Band::COUNT] = std::array::from_fn(|band| {
-                sample.reflectance[Band::from_index(band).unwrap()] * rng.range(0.85, 1.15)
-            });
-            sample.reflectance = Spectrum::new(noisy);
+            let noisy = PerBand::from_fn(|band| sample.reflectance[band] * rng.range(0.85, 1.15));
+            sample.reflectance = Spectrum::from(noisy);
         }
         // Empty one column's window now and then.
         let emptied = (rng.below(3) == 0).then(|| rng.below(row.windows.columns));
@@ -183,7 +182,7 @@ fn the_direction_does_not_matter_without_a_forward_offset() {
                 (None, None) => {}
                 (Some(a), Some(b)) => {
                     assert_eq!((a.used, a.trimmed), (b.used, b.trimmed));
-                    for (x, y) in a.spectrum.as_array().iter().zip(b.spectrum.as_array()) {
+                    for ((_, x), (_, y)) in a.spectrum.by_band().zip(b.spectrum.by_band()) {
                         assert!((x - y).abs() <= 1e-12);
                     }
                 }
@@ -266,14 +265,15 @@ fn a_run_where_no_two_agree_keeps_its_middle_sample() {
         .collect();
     let patch = cut_row(&windows, &samples)[0].unwrap();
     assert_eq!((patch.used, patch.trimmed), (1, 4));
-    for (value, middle) in patch.spectrum.as_array().iter().zip(samples[2].reflectance.as_array()) {
+    for ((_, value), (_, middle)) in patch.spectrum.by_band().zip(samples[2].reflectance.by_band())
+    {
         assert!((value - middle).abs() < 1e-15);
     }
 }
 
 #[test]
 fn zero_over_zero_counts_as_the_same() {
-    let zero = Spectrum::new([0.0; Band::COUNT]);
+    let zero = flat(0.0);
     assert!(!samples_differ(&zero, &zero));
     assert!(samples_differ(&flat(1.0), &flat(1.0 / (SAMPLE_RATIO_MAX + 0.01))));
     assert!(!samples_differ(&flat(1.0), &flat(1.0 / (SAMPLE_RATIO_MAX - 0.01))));
@@ -292,12 +292,20 @@ fn zero_over_zero_counts_as_the_same() {
 // ---------------------------------------------------------------------------------------
 // The head speed rule
 
+/// `SR 100`, the rate the driver sets.
+const SR_100: Setting<SampleRate> = Setting::Known(SampleRate::PerSecond100);
+
+/// `HS ticks_per_second` in force.
+fn hs(ticks_per_second: u16) -> Setting<HeadSpeed> {
+    Setting::Known(HeadSpeed::new(ticks_per_second).unwrap())
+}
+
 fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result<f64, ChartError> {
     row_head_speed(
         Millimetres::new(pitch),
         tolerances,
         expected,
-        100,
+        SR_100,
         &unit_scale(),
         HeadSpeed::new(cap).unwrap(),
     )
@@ -346,7 +354,7 @@ fn the_head_speed_rule() {
         Millimetres::new(10.0),
         &Tolerances::default(),
         3.0,
-        0,
+        Setting::OutOfRange(0),
         &unit_scale(),
         HeadSpeed::DEFAULT_ROW_MAX,
     );
@@ -370,18 +378,19 @@ fn the_run_up_fits_or_is_shortened() {
         outside @ RunUpFit::Outside { .. } => panic!("{outside:?}"),
     };
     let fit = fits(line(-75.0, 150.0));
-    let runup = unit_scale().to_mm(XTicks::new(RUNUP_TICKS));
+    let runup = unit_scale().to_mm(RUNUP);
     assert_eq!((fit.runin, fit.runout, fit.shortened), (runup, runup, false));
     // 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let fit = fits(line(-95.0, 190.0));
     assert!(fit.shortened && fit.runin == runup && fit.runout < runup);
     let start = mapping.to_instrument(ChartPoint::new(-95.0 - fit.runin.get(), 165.0)).unwrap();
-    let (dx, _) = mapping
+    let dx = mapping
         .chart_offset_to_instrument(ChartOffset::new(
             190.0 + fit.runin.get() + fit.runout.get(),
             0.0,
         ))
-        .unwrap();
+        .unwrap()
+        .x;
     assert!(start.x.get() + dx.get() <= 939);
     // A row longer than the travel does not fit at all.
     let no_fit = fit_row_runup(&mapping, line(-110.0, 240.0)).unwrap();
@@ -398,8 +407,7 @@ fn sample(x: i32, y: i32, side_sensor: u16) -> Sample {
             counts: PerBand::new([1000; Band::COUNT]),
             side_sensor,
             lamp_timer: 0,
-            head_x: XTicks::new(x),
-            head_y: YTicks::new(y),
+            head: Position { x: XTicks::new(x), y: YTicks::new(y) },
         },
         lamp_time: LampTime::from_units(0.0),
     }
@@ -408,10 +416,8 @@ fn sample(x: i32, y: i32, side_sensor: u16) -> Sample {
 #[test]
 fn row_samples_must_be_lit_and_on_the_line() {
     let travel = RowTravel {
-        start_x: XTicks::new(150),
-        start_y: YTicks::new(1000),
-        dx: XTicks::new(-100),
-        dy: YTicks::new(3),
+        start: Position { x: XTicks::new(150), y: YTicks::new(1000) },
+        travel: TickOffset::new(XTicks::new(-100), YTicks::new(3)),
     };
     let on_line = [sample(150, 1000, 53_400), sample(48, 1005, 53_400)];
     assert_eq!(check_row_samples(&on_line, travel, 0), Ok(()));
@@ -436,7 +442,7 @@ fn gaps_in_the_readings() {
     // HS 599, SR 100: 5.99 ticks per reading; a step above 8.985 ticks is a gap.
     let xs = [100, 106, 112, 118, 136, 142, 151, 157];
     let samples: Vec<Sample> = xs.iter().map(|&x| sample(x, 0, 53_400)).collect();
-    let gaps = find_row_gaps(&samples, 599, 100);
+    let gaps = find_row_gaps(&samples, hs(599), SR_100);
     // 18 ticks: about 2 missing; 9 ticks: 1.
     assert_eq!(
         gaps.gaps.iter().map(|gap| (gap.after, gap.missing)).collect::<Vec<_>>(),
@@ -445,8 +451,8 @@ fn gaps_in_the_readings() {
     assert_eq!((gaps.missing, gaps.largest_step_ticks), (3, 18));
     // Slow rows: the limit is at least one step plus 2 ticks.
     let samples: Vec<Sample> = [0, 1, 3, 4].iter().map(|&x| sample(x, 0, 53_400)).collect();
-    assert_eq!(find_row_gaps(&samples, 100, 100).missing, 0);
+    assert_eq!(find_row_gaps(&samples, hs(100), SR_100).missing, 0);
     let samples: Vec<Sample> = [0, 1, 5].iter().map(|&x| sample(x, 0, 53_400)).collect();
-    assert_eq!(find_row_gaps(&samples, 100, 100).missing, 3);
-    assert_eq!(find_row_gaps(&samples, 100, 0).missing, 0);
+    assert_eq!(find_row_gaps(&samples, hs(100), SR_100).missing, 3);
+    assert_eq!(find_row_gaps(&samples, hs(100), Setting::OutOfRange(0)).missing, 0);
 }

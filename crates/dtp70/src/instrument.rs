@@ -790,7 +790,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 mod tests {
     use super::*;
     use crate::mechanism::{HeadPosition, Lamp, Refusal, Sheet, TrackedSettings, YFloor};
-    use crate::protocol::command::ScanDirection;
+    use crate::protocol::command::{ScanDirection, TickOffset};
     use crate::protocol::status::InstrumentStatus;
     use crate::test_support::{Script, TestInstrument, event, frame, position, reply, start};
     use crate::transport::TransportError;
@@ -808,7 +808,7 @@ mod tests {
     }
 
     fn head_move(dx: i32, dy: i32) -> HeadMove {
-        HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()
+        HeadMove::new(TickOffset::new(XTicks::new(dx), YTicks::new(dy))).unwrap()
     }
 
     #[test]
@@ -1050,7 +1050,11 @@ mod tests {
             instrument.scan_alignment(right),
             Err(Error::Refused(Refusal::PositionUnknown { .. }))
         ));
-        let row = RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::DEFAULT_ROW_MAX).unwrap();
+        let row = RowScan::new(
+            TickOffset::new(XTicks::new(600), YTicks::ZERO),
+            HeadSpeed::DEFAULT_ROW_MAX,
+        )
+        .unwrap();
         assert!(instrument.scan_moving(row).is_err());
         assert_eq!(script.writes().len(), sent);
         script.ok(&position(189, 274));

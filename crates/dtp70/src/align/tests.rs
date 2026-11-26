@@ -3,22 +3,24 @@
 //! sent. One check of an alignment scan's end runs against a scripted reply instead: the
 //! simulated instrument always stops a scan where it was sent.
 
-use super::edge::AlignmentSample;
+use super::edge::decode_records;
+use super::mapping::SubTickPosition;
 use super::page::{AlignmentProgress, ChartLocation, ChartSearch, TopEdgeSearch};
 use super::row::{RowCheck, correct_row_offset};
-use super::scan::{ScanRecords, alignment_scan, records_fit_scan};
+use super::scan::{AxisLength, ScanRecords, alignment_scan, records_fit_scan};
 use super::window::{
     EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
 };
 use super::*;
-use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE_MM};
+use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE};
 use crate::error::{AbortSource, AlignmentAxis, AlignmentError, CalibrationError, Error};
+use crate::geometry::Point;
 use crate::instrument::Instrument;
 use crate::mechanism::{Refusal, SheetAtStart};
 use crate::operator::{NoOperator, Operator};
 use crate::options::Tolerances;
 use crate::protocol::command::{
-    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection,
+    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection, TickOffset,
 };
 use crate::sim::{
     DiagonalMoves, Injection, Matcher, Mechanics, Placement, PrintedChart, Sheet,
@@ -31,7 +33,10 @@ type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
 
 /// The Letter calibration sheet placed at carriage (`x_mm`, `y_mm`), rotated.
 fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
-    Sheet::letter_calibration().placed(Placement { x_mm, y_mm, rotation_deg })
+    Sheet::letter_calibration().placed(Placement {
+        corner: Point::new(x_mm, y_mm),
+        rotation: Angle::from_degrees(rotation_deg),
+    })
 }
 
 /// A page as the read prepares it: the sheet gripped, the scale and the chart's Y
@@ -95,19 +100,19 @@ fn divisor() -> AlignmentDivisor {
 /// Moves the head by `dx` ticks across: where a row scan would have left it.
 fn move_head_to_x(instrument: &mut SimInstrument, x: i32) {
     let here = instrument.head_position().unwrap();
-    let head_move = HeadMove::new(XTicks::new(x - here.x.get()), YTicks::ZERO).unwrap();
+    let head_move =
+        HeadMove::new(TickOffset::new(XTicks::new(x - here.x.get()), YTicks::ZERO)).unwrap();
     instrument.move_head_by(head_move).unwrap();
 }
 
 /// The true mapping offset of a placed sheet: the chart point at instrument (0, 0), x
 /// from the sheet's centre line, for a sheet rotated about the grid's centre.
 fn true_offset(placement: Placement, sheet_width_mm: f64, chart_left_mm: f64) -> (f64, f64) {
-    let rotation = placement.rotation_deg.to_radians();
-    let (sin, cos) = rotation.sin_cos();
+    let (sin, cos) = placement.rotation.radians().sin_cos();
     // The rotation's centre: the grid's centre, mm from the sheet's left and top edges.
     let centre_x = sheet_width_mm / 2.0 + chart_left_mm + 14.0 * 10.0 / 2.0;
     let centre_y = 160.0 + 6.0 * 10.0 / 2.0;
-    let (ox, oy) = (placement.x_mm + centre_x, placement.y_mm + centre_y);
+    let (ox, oy) = (placement.corner.x.get() + centre_x, placement.corner.y.get() + centre_y);
     (centre_x - (cos * ox - sin * oy) - sheet_width_mm / 2.0, centre_y - (sin * ox + cos * oy))
 }
 
@@ -129,7 +134,7 @@ fn the_letter_page_sends_the_letter_sequence() {
     assert!(mapping.rotation().degrees().abs() < 0.05);
     assert!(location.forward_offset.get().abs() < 0.3);
     assert_eq!(search.progress.top_edge_scans, [1, 1]);
-    assert_eq!(search.progress.forward_offset_runout, Some(XTicks::new(RUNUP_TICKS)));
+    assert_eq!(search.progress.forward_offset_runout, Some(RUNUP));
 
     // The alignment before row 1 (lines 117-121) from where row 0 ended (MS 721 0 from
     // X 154), and the move to row 1's start (122-123).
@@ -178,7 +183,10 @@ fn a_rotated_sheet() {
     // 0.5 degrees, X +1.5 mm, Y +0.7 mm; also with a diagonal MH that ends one X tick
     // short.
     for diagonal_moves in [DiagonalMoves::Exact, DiagonalMoves::XOneShort] {
-        let placement = Placement { x_mm: 21.2 + 1.5, y_mm: 1.4 + 0.7, rotation_deg: 0.5 };
+        let placement = Placement {
+            corner: Point::new(21.2 + 1.5, 1.4 + 0.7),
+            rotation: Angle::from_degrees(0.5),
+        };
         let sim = SimulatedInstrument::builder()
             .sheet(Sheet::letter_calibration().placed(placement))
             .mechanics(Mechanics { diagonal_moves, ..Mechanics::default() })
@@ -191,8 +199,8 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
-        assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
+        let row = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
+        assert!(row.x.get() > 0 && row.y.get() < 0 && row.y.get() >= -20);
     }
 }
 
@@ -276,7 +284,7 @@ fn an_implausible_forward_offset_fails() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Matcher::Alignment(ScanDirection::Right)),
-        Injection::ShiftAlignmentScan(12),
+        Injection::ShiftAlignmentScan(XTicks::new(12)),
     );
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
@@ -310,9 +318,9 @@ fn no_outer_edge_is_a_mark_not_found() {
 fn the_run_out_is_shortened_at_the_x_limit() {
     // On a 225 mm sheet, the left bar's edge 110 mm left of the centre line, the sheet
     // 8 mm left of nominal.
-    let placement = Placement { x_mm: 8.65, y_mm: 1.4, rotation_deg: 0.0 };
-    let sheet = Sheet::new(225.0, 279.4)
-        .with_chart(PrintedChart::letter_calibration().top_left_mm(-100.0, 160.0))
+    let placement = Placement { corner: Point::new(8.65, 1.4), rotation: Angle::ZERO };
+    let sheet = Sheet::new(Millimetres::new(225.0), Millimetres::new(279.4))
+        .with_chart(PrintedChart::letter_calibration().top_left_at(ChartPoint::new(-100.0, 160.0)))
         .placed(placement);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut grid = letter_grid();
@@ -321,7 +329,7 @@ fn the_run_out_is_shortened_at_the_x_limit() {
     let search = search(&mut instrument, &chart, &mut NoOperator);
     let location = search.location.unwrap();
     let runout = search.progress.forward_offset_runout.unwrap();
-    assert!(runout.get() < RUNUP_TICKS, "{runout:?}");
+    assert!(runout < RUNUP, "{runout:?}");
     assert!(location.forward_offset.get().abs() < 1.0);
     assert!(sim.extremes().min_x.is_some_and(|x| x.get() >= -10));
     let (true_x, _) = true_offset(placement, 225.0, -100.0);
@@ -380,15 +388,21 @@ fn the_head_must_stop_where_the_scan_ends() {
 
 #[test]
 fn records_must_fit_the_scan() {
-    let divisor = divisor();
-    let sample = |x: i16, y: i16| AlignmentSample { counts: 1000, x, y };
+    // Records sent with positions in 1/AF tick, AF 8.
+    let records = |positions: [(i16, i16); 2]| {
+        let records = positions.map(|(x, y)| {
+            let ([x0, x1], [y0, y1]) = (x.to_be_bytes(), y.to_be_bytes());
+            [0x03, 0xE8, x0, x1, y0, y1]
+        });
+        decode_records(&records, divisor())
+    };
     let at = |x: i32, y: i32| Position { x: XTicks::new(x), y: YTicks::new(y) };
     let (start, stop) = (at(600, 360), at(600, 549));
     // First at the start, last at the stop (record 188 of 189 steps of 8).
-    assert!(records_fit_scan(&[sample(0, 8), sample(0, 1512)], divisor, start, stop));
+    assert!(records_fit_scan(&records([(0, 8), (0, 1512)]), start, stop));
     // Record units of whole ticks would put the last record far beyond the stop.
-    assert!(!records_fit_scan(&[sample(0, 1), sample(0, 189)], divisor, start, stop));
-    assert!(records_fit_scan(&[], divisor, at(0, 0), at(0, 0)));
+    assert!(!records_fit_scan(&records([(0, 1), (0, 189)]), start, stop));
+    assert!(records_fit_scan(&[], at(0, 0), at(0, 0)));
 }
 
 #[test]
@@ -398,7 +412,7 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
     move_head_to_x(&mut instrument, 875);
-    assert!(sim.update_gripped_sheet(|sheet| sheet.slip(4.0)));
+    assert!(sim.update_gripped_sheet(|sheet| sheet.slip(Millimetres::new(4.0))));
     let mut mapping = location.mapping;
     let alignment = align_before_row(
         &mut instrument,
@@ -443,7 +457,7 @@ fn a_zero_length_check_is_refused_by_the_allow_list() {
 /// A sheet gripped and the head at (x, y): the guards' floor where `GP` leaves the
 /// sheet, 274 unless `floor`.
 fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstrument) {
-    let grip_y = floor.unwrap_or(Mechanics::default().grip_y);
+    let grip_y = floor.map_or(Mechanics::default().grip_y, YTicks::new);
     let sim = SimulatedInstrument::builder()
         .mechanics(Mechanics { grip_y, ..Mechanics::default() })
         .build();
@@ -453,7 +467,7 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
     instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
-    let head_move = HeadMove::new(XTicks::new(x), YTicks::new(y - grip_y));
+    let head_move = HeadMove::new(TickOffset::new(XTicks::new(x), YTicks::new(y - grip_y.get())));
     if let Ok(head_move) = head_move {
         instrument.move_head_by(head_move).unwrap();
     }
@@ -473,8 +487,7 @@ fn windows_outside_the_limits_send_nothing() {
     let before = sent(&sim).len();
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(20.0),
+        length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
     };
     // X 944 ticks.
@@ -522,8 +535,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
     let before = sent(&sim).len();
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(4.0),
+        length: AxisLength::Y(Millimetres::new(4.0)),
         forward_offset_pair: false,
     };
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
@@ -540,8 +552,7 @@ fn window_plans() {
     // The Letter top-edge window of the left mark: 189 steps forward from (-75, 150).
     let top = EdgeWindow {
         centre: ChartPoint::new(-75.0, 160.0),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(20.0),
+        length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
     };
     assert_eq!(
@@ -568,8 +579,7 @@ fn window_plans() {
     // The outer edge of the left mark: the pair, 79 ticks right to left from -70 mm.
     let outer = EdgeWindow {
         centre: ChartPoint::new(-80.0, 165.0),
-        dx: Millimetres::new(-20.0),
-        dy: Millimetres::new(0.0),
+        length: AxisLength::X(Millimetres::new(-20.0)),
         forward_offset_pair: true,
     };
     assert_eq!(
@@ -582,14 +592,14 @@ fn window_plans() {
         }
     );
     // The pair's limit counts its run-ups: 118 steps + 122 fit 240, 119 do not.
-    let wide = |dx_mm: f64| EdgeWindow { dx: Millimetres::new(dx_mm), ..outer };
+    let wide = |dx_mm: f64| EdgeWindow { length: AxisLength::X(Millimetres::new(dx_mm)), ..outer };
     assert!(matches!(plan_window(&nominal, mechanism, wide(-29.6)), WindowPlan::Scan { .. }));
     assert_eq!(plan_window(&nominal, mechanism, wide(-29.8)), WindowPlan::NoEdge);
     // As one scan the same window fits.
     let single = EdgeWindow { forward_offset_pair: false, ..wide(-29.8) };
     assert!(matches!(plan_window(&nominal, mechanism, single), WindowPlan::Scan { .. }));
     // An empty window.
-    let empty = EdgeWindow { dx: Millimetres::new(0.1), ..single };
+    let empty = EdgeWindow { length: AxisLength::X(Millimetres::new(0.1)), ..single };
     assert_eq!(plan_window(&nominal, mechanism, empty), WindowPlan::NoEdge);
     // The pair's run-up on the right counts: a window starting at 939 - 61 ticks fits,
     // one tick further right does not.
@@ -606,7 +616,7 @@ fn window_plans() {
 
 /// The nominal centre line, instrument mm.
 fn nominal_offset() -> f64 {
-    32.0 * unit_scale().x_mm_per_tick() + PLAQUE_TO_CENTRE_MM
+    32.0 * unit_scale().x_mm_per_tick() + PLAQUE_TO_CENTRE.get()
 }
 
 #[test]
@@ -626,7 +636,7 @@ fn long_reverse_feeds_are_split() {
     assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
     // No move is sent when none is needed.
     let before = sent(&sim).len();
-    let here = nominal.to_chart(InstrumentPoint {
+    let here = nominal.to_chart(SubTickPosition {
         x: XSubTicks::new(f64::from(ticks.x.get()) + 0.5),
         y: YSubTicks::new(f64::from(ticks.y.get()) + 0.5),
     });

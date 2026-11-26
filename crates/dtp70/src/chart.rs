@@ -5,13 +5,11 @@
 //! give it. [`Chart`] is the geometry once it has passed the eleven checks; it can be
 //! made in no other way.
 //!
-//! All lengths are mm in the device frame: the sheet printed side up and fed top edge
-//! first; x from the sheet's centre line, positive to the right (a chart's left half is
-//! negative); y from the leading (top) edge, positive into the sheet. A pass is a column
-//! of patches along the feed, a step a row across it.
+//! All lengths are mm in [`ChartFrame`]. A pass is a column of patches along the feed, a
+//! step a row across it.
 //!
-//! The layout: a gapless grid of `cols` x `rows` patches, `pitch_x` wide and `pitch_y`
-//! high; an alignment bar one patch wide touching the grid on each side and spanning
+//! The layout: a gapless grid of `cols` x `rows` patches, each the pitch's x wide and its
+//! y high; an alignment bar one patch wide touching the grid on each side and spanning
 //! every row, black beside even rows (0, 2, ...) and plain paper beside odd rows; a
 //! leader of at least 30.5 mm above the grid and a trailer of at least 6.5 mm below it.
 //! The first (black) segment of each bar is the mark the alignment looks for. The bars
@@ -21,11 +19,10 @@
 //! Pure: no I/O.
 
 use crate::error::ChartError;
+use crate::geometry::{ChartFrame, Offset, Point};
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
 use crate::protocol::command::PLAQUE_NOMINAL_X;
-use std::ops::{Add, Sub};
-
 use crate::units::{AxisY, Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
 
 /// Most rows (steps) of a chart.
@@ -40,21 +37,21 @@ const _: () = assert!(MAX_ROWS == MAX_COLS);
 /// Smallest patch pitch on either axis, mm: the vendor's minimum patch width and height.
 /// The vendor also asks for 10 mm patches to scan without per-row alignment marks; this
 /// driver always aligns each row on the patch alignment columns, so 6 mm is accepted.
-pub const MIN_PITCH_MM: f64 = 6.0;
+pub const MIN_PITCH: Millimetres = Millimetres::new(6.0);
 
 /// Largest patch pitch on either axis, mm. A driver rule: the vendor documents no
 /// largest patch size, and nothing in the driver's numerics depends on 20 mm.
-pub const MAX_PITCH_MM: f64 = 20.0;
+pub const MAX_PITCH: Millimetres = Millimetres::new(20.0);
 
 /// Smallest grid top y, the leader, mm: the vendor's minimum top margin (it recommends
 /// 32 mm). The instrument keeps its grip on the sheet only while the paper reaches this
 /// far, which the first row's scan needs.
-pub const MIN_LEADER_MM: f64 = 30.5;
+pub const MIN_LEADER: Millimetres = Millimetres::new(30.5);
 
 /// Paper the layout guarantees after the last row, mm. The Y ceiling of a read is the
 /// grid bottom plus this. A driver rule: the vendor documents a bottom margin of 6.35 mm,
 /// and this is 0.15 mm more.
-pub const MIN_TRAILER_MM: f64 = 6.5;
+pub const MIN_TRAILER: Millimetres = Millimetres::new(6.5);
 
 /// Farthest from the leading edge the grid bottom plus the trailer may be, mm: the
 /// longest sheet the instrument is documented to take (sheets are 139.7 to 381 mm long;
@@ -63,75 +60,30 @@ pub const MIN_TRAILER_MM: f64 = 6.5;
 /// length is not known to the driver, and without a limit a mistyped origin would make it
 /// feed paper far beyond any sheet. Sheets longer than A4 (297 mm) have not been read on
 /// the unit by this driver.
-pub const MAX_SHEET_LENGTH_MM: f64 = 381.0;
+pub const MAX_SHEET_LENGTH: Millimetres = Millimetres::new(381.0);
 
 /// Farthest a bar's outer edge may be from the centre line, mm: half the widest sheet
 /// the instrument takes, 225 mm (the vendor's maximum sheet width; the minimum is
 /// 88.9 mm). The sheet's real width is not known to the driver.
-pub const MAX_HALF_WIDTH_MM: f64 = 112.5;
+pub const MAX_HALF_WIDTH: Millimetres = Millimetres::new(112.5);
 
 /// Tolerance of the zero and unit tests on the grid's arguments, mm.
-const GEOMETRY_EPSILON_MM: f64 = 1e-3;
+const GEOMETRY_EPSILON: Millimetres = Millimetres::new(1e-3);
 
 /// The measuring aperture, mm: a reading averages a spot this wide. The value the
 /// driver's numerics use (patch windows, edge scans); the vendor specifies a spot of
 /// 3.2 mm diameter.
-pub(crate) const APERTURE_MM: f64 = 3.4;
+pub(crate) const APERTURE: Millimetres = Millimetres::new(3.4);
 
 /// How far right of the white plaque the centre line of a sheet lies, mm (the instrument
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
-pub(crate) const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
+pub(crate) const PLAQUE_TO_CENTRE: Millimetres = Millimetres::new(122.0);
 
-/// A point on the chart: mm in the device frame.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ChartPoint {
-    /// Across the feed, from the sheet's centre line, positive to the right.
-    pub x: Millimetres,
-    /// Along the feed, from the leading edge, positive into the sheet.
-    pub y: Millimetres,
-}
+/// A point in [`ChartFrame`].
+pub type ChartPoint = Point<ChartFrame>;
 
-impl ChartPoint {
-    /// The point (x, y), mm.
-    #[must_use]
-    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
-        Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
-    }
-}
-
-/// A displacement on the chart, from one point to another: mm in the device frame.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ChartOffset {
-    /// Across the feed, positive to the right.
-    pub x: Millimetres,
-    /// Along the feed, positive into the sheet.
-    pub y: Millimetres,
-}
-
-impl ChartOffset {
-    /// The offset (x, y), mm.
-    #[must_use]
-    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
-        Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
-    }
-}
-
-impl Add<ChartOffset> for ChartPoint {
-    type Output = Self;
-
-    fn add(self, offset: ChartOffset) -> Self {
-        Self { x: self.x + offset.x, y: self.y + offset.y }
-    }
-}
-
-/// The offset from `other` to `self`.
-impl Sub for ChartPoint {
-    type Output = ChartOffset;
-
-    fn sub(self, other: Self) -> ChartOffset {
-        ChartOffset { x: self.x - other.x, y: self.y - other.y }
-    }
-}
+/// A displacement in [`ChartFrame`], from one point to another.
+pub type ChartOffset = Offset<ChartFrame>;
 
 /// The chart of a sheet as a caller describes it (the short names the check messages use
 /// in brackets). Nothing is checked until [`Chart::check`].
@@ -158,11 +110,12 @@ pub struct ChartGrid {
 impl ChartGrid {
     /// Whether this is the unit grid, the placeholder for a chart without DTP70 geometry:
     /// origin (0, 0), pass increment (1, 0) and step increment (0, 1), each within
-    /// [`GEOMETRY_EPSILON_MM`].
+    /// [`GEOMETRY_EPSILON`].
     #[must_use]
     fn is_unit_grid(&self) -> bool {
-        let near =
-            |value: Millimetres, target: f64| (value.get() - target).abs() < GEOMETRY_EPSILON_MM;
+        let near = |value: Millimetres, target: f64| {
+            (value - Millimetres::new(target)).abs() < GEOMETRY_EPSILON
+        };
         near(self.origin.x, 0.0)
             && near(self.origin.y, 0.0)
             && near(self.pass_increment.x, 1.0)
@@ -177,22 +130,19 @@ impl ChartGrid {
 /// cannot be read (check 11), and the row head speed is set from it.
 #[must_use]
 pub(crate) fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
-    patch_width
-        - Millimetres::new(APERTURE_MM)
-        - tolerances.head_slowdown()
-        - tolerances.patch_exclusion()
+    patch_width - APERTURE - tolerances.head_slowdown() - tolerances.patch_exclusion()
 }
 
 /// The error for a patch width that leaves no window for the readings.
 pub(crate) const fn no_patch_window(patch_width: Millimetres, window: Millimetres) -> ChartError {
-    ChartError::NoPatchWindow { patch_width, window, aperture: Millimetres::new(APERTURE_MM) }
+    ChartError::NoPatchWindow { patch_width, window, aperture: APERTURE }
 }
 
 /// The nominal x of the sheet's centre line in instrument mm: the white plaque's head X
-/// plus [`PLAQUE_TO_CENTRE_MM`].
+/// plus [`PLAQUE_TO_CENTRE`].
 #[must_use]
 pub(crate) fn nominal_centre_line_x(plaque_x: XTicks, scale: &ScaleFactors) -> Millimetres {
-    scale.to_mm(plaque_x) + Millimetres::new(PLAQUE_TO_CENTRE_MM)
+    scale.to_mm(plaque_x) + PLAQUE_TO_CENTRE
 }
 
 /// The cells of a chart's grid and which of them are real patches: `rows` x `cols`
@@ -255,14 +205,14 @@ impl PatchGrid {
 /// A chart geometry that passed the checks.
 ///
 /// The layout has no gaps, so a patch is as wide as the pass pitch, and each alignment
-/// bar is as wide as a patch: `pitch_x` is the bar width too.
+/// bar is as wide as a patch: the pitch's x is the bar width too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chart {
     grid: PatchGrid,
-    pitch_x: Millimetres,
-    pitch_y: Millimetres,
-    left_x: Millimetres,
-    top_y: Millimetres,
+    /// The pitch across the feed (x) and along it (y).
+    pitch: ChartOffset,
+    /// The grid's top-left corner.
+    top_left: ChartPoint,
 }
 
 impl Chart {
@@ -305,10 +255,11 @@ impl Chart {
         }
         let chart = Self {
             grid: PatchGrid { rows: grid.steps, cols: grid.passes, patch_count: grid.patch_count },
-            pitch_x: grid.pass_increment.x,
-            pitch_y: grid.step_increment.y,
-            left_x: grid.origin.x - grid.pass_increment.x / 2.0,
-            top_y: grid.origin.y - grid.step_increment.y / 2.0,
+            pitch: ChartOffset::from_xy(grid.pass_increment.x, grid.step_increment.y),
+            top_left: ChartPoint::from_xy(
+                grid.origin.x - grid.pass_increment.x / 2.0,
+                grid.origin.y - grid.step_increment.y / 2.0,
+            ),
         };
 
         // 1. Every length finite.
@@ -327,7 +278,7 @@ impl Chart {
         }
 
         // 2. No rotation, no staggered (hexagonal) grid.
-        let off_zero = |length: Millimetres| length.get().abs() > GEOMETRY_EPSILON_MM;
+        let off_zero = |length: Millimetres| length.abs() > GEOMETRY_EPSILON;
         if off_zero(grid.pass_increment.y)
             || off_zero(grid.step_increment.x)
             || off_zero(grid.pass_offset.x)
@@ -352,38 +303,42 @@ impl Chart {
         }
 
         // 5. and 6. Patch pitch across and along the feed.
-        let (min, max) = (Millimetres::new(MIN_PITCH_MM), Millimetres::new(MAX_PITCH_MM));
-        let pitch_in_range = |pitch: Millimetres| (min..=max).contains(&pitch);
+        let pitch_in_range = |pitch: Millimetres| (MIN_PITCH..=MAX_PITCH).contains(&pitch);
         if !pitch_in_range(grid.pass_increment.x) {
-            return Err(ChartError::PassPitch { pitch: grid.pass_increment.x, min, max });
+            return Err(ChartError::PassPitch {
+                pitch: grid.pass_increment.x,
+                min: MIN_PITCH,
+                max: MAX_PITCH,
+            });
         }
         if !pitch_in_range(grid.step_increment.y) {
-            return Err(ChartError::StepPitch { pitch: grid.step_increment.y, min, max });
+            return Err(ChartError::StepPitch {
+                pitch: grid.step_increment.y,
+                min: MIN_PITCH,
+                max: MAX_PITCH,
+            });
         }
 
         // 7. Leader.
-        let min_leader = Millimetres::new(MIN_LEADER_MM);
-        if chart.top_y < min_leader {
-            return Err(ChartError::LeaderTooShort { top: chart.top_y, min: min_leader });
+        if chart.top_y() < MIN_LEADER {
+            return Err(ChartError::LeaderTooShort { top: chart.top_y(), min: MIN_LEADER });
         }
 
         // 8. Grid bottom plus trailer within the longest sheet (the sum the Y ceiling is
         // taken from).
-        let max_length = Millimetres::new(MAX_SHEET_LENGTH_MM);
-        if chart.bottom_with_trailer() > max_length {
+        if chart.bottom_with_trailer() > MAX_SHEET_LENGTH {
             return Err(ChartError::LongerThanSheet {
                 end: chart.bottom_with_trailer(),
-                trailer: Millimetres::new(MIN_TRAILER_MM),
-                max: max_length,
+                trailer: MIN_TRAILER,
+                max: MAX_SHEET_LENGTH,
             });
         }
 
         // 9. Both bars' outer edges within half the widest sheet.
         let left = chart.left_bar_outer_x_from(Millimetres::new(0.0));
         let right = chart.right_bar_outer_x_from(Millimetres::new(0.0));
-        let max_half_width = Millimetres::new(MAX_HALF_WIDTH_MM);
-        if left < -max_half_width || right > max_half_width {
-            return Err(ChartError::WiderThanSheet { left, right, max: max_half_width });
+        if left < -MAX_HALF_WIDTH || right > MAX_HALF_WIDTH {
+            return Err(ChartError::WiderThanSheet { left, right, max: MAX_HALF_WIDTH });
         }
 
         // 10. and 11.
@@ -420,9 +375,9 @@ impl Chart {
         }
 
         // 11. The patch leaves a window for the readings.
-        let window = patch_window(self.pitch_x, tolerances);
+        let window = patch_window(self.pitch_x(), tolerances);
         if window.get() <= 0.0 {
-            return Err(no_patch_window(self.pitch_x, window));
+            return Err(no_patch_window(self.pitch_x(), window));
         }
         Ok(())
     }
@@ -451,28 +406,41 @@ impl Chart {
         self.grid.patch_count
     }
 
+    /// The pitch: x across the feed (the patch width and the bar width), y along it (the
+    /// patch height).
+    #[must_use]
+    pub const fn pitch(&self) -> ChartOffset {
+        self.pitch
+    }
+
     /// Pitch across the feed: the patch width and the bar width.
     #[must_use]
     pub const fn pitch_x(&self) -> Millimetres {
-        self.pitch_x
+        self.pitch.x
     }
 
     /// Pitch along the feed: the patch height.
     #[must_use]
     pub const fn pitch_y(&self) -> Millimetres {
-        self.pitch_y
+        self.pitch.y
+    }
+
+    /// The grid's top-left corner: x its left edge, y its top edge.
+    #[must_use]
+    pub const fn top_left(&self) -> ChartPoint {
+        self.top_left
     }
 
     /// The grid's left edge, x.
     #[must_use]
     pub const fn left_x(&self) -> Millimetres {
-        self.left_x
+        self.top_left.x
     }
 
     /// The grid's top edge, y: where both marks start.
     #[must_use]
     pub const fn top_y(&self) -> Millimetres {
-        self.top_y
+        self.top_left.y
     }
 
     // The bar layout across the feed. Each bar is one pitch wide and touches the grid.
@@ -481,15 +449,15 @@ impl Chart {
     // that the checks and the page read compute the same values.
 
     fn left_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        origin_x + self.left_x - self.pitch_x
+        origin_x + self.left_x() - self.pitch_x()
     }
 
     fn right_bar_inner_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        origin_x + self.left_x + self.pitch_x * self.grid.cols as f64
+        origin_x + self.left_x() + self.pitch_x() * self.grid.cols as f64
     }
 
     fn right_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        self.right_bar_inner_x_from(origin_x) + self.pitch_x
+        self.right_bar_inner_x_from(origin_x) + self.pitch_x()
     }
 
     /// The left bar's outer (left) edge: the left mark's left edge.
@@ -508,20 +476,20 @@ impl Chart {
     /// The left bar's centre, where row 0 starts.
     #[must_use]
     pub fn left_bar_centre_x(&self) -> Millimetres {
-        self.left_x - self.pitch_x / 2.0
+        self.left_x() - self.pitch_x() / 2.0
     }
 
     /// From the left bar's centre to the right bar's: a row's length.
     #[must_use]
     pub fn bar_centre_spacing(&self) -> Millimetres {
-        self.pitch_x * self.grid.cols as f64 + self.pitch_x
+        self.pitch_x() * self.grid.cols as f64 + self.pitch_x()
     }
 
     /// How far from the leading edge the chart's paper must reach: the grid bottom plus
-    /// the [`MIN_TRAILER_MM`] trailer. At most [`MAX_SHEET_LENGTH_MM`] (check 8).
+    /// the [`MIN_TRAILER`] trailer. At most [`MAX_SHEET_LENGTH`] (check 8).
     #[must_use]
     pub fn bottom_with_trailer(&self) -> Millimetres {
-        self.top_y + self.pitch_y * self.grid.rows as f64 + Millimetres::new(MIN_TRAILER_MM)
+        self.top_y() + self.pitch_y() * self.grid.rows as f64 + MIN_TRAILER
     }
 
     /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
@@ -585,8 +553,8 @@ mod tests {
         // The geometry that follows from the grid.
         let chart = check(&letter_grid()).unwrap();
         assert_eq!((chart.cols(), chart.rows(), chart.patch_count()), (14, 6, 84));
-        assert_eq!(chart.left_x(), Millimetres::new(-70.0));
-        assert_eq!(chart.top_y(), Millimetres::new(160.0));
+        assert_eq!(chart.top_left(), ChartPoint::new(-70.0, 160.0));
+        assert_eq!(chart.pitch(), ChartOffset::new(10.0, 10.0));
         assert_eq!(chart.left_bar_outer_x(), Millimetres::new(-80.0));
         assert_eq!(chart.right_bar_inner_x(), Millimetres::new(70.0));
         assert_eq!(chart.right_bar_outer_x_from(Millimetres::new(0.0)), Millimetres::new(80.0));
@@ -640,14 +608,6 @@ mod tests {
         assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
         assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
         assert!((chart.right_bar_outer_x_from(Millimetres::new(0.0)).get() - 92.05).abs() < 1e-9);
-    }
-
-    #[test]
-    fn offsets_move_points() {
-        let from = ChartPoint::new(-75.0, 160.0);
-        let to = ChartPoint::new(75.0, 159.5);
-        assert_eq!(to - from, ChartOffset::new(150.0, -0.5));
-        assert_eq!(from + (to - from), to);
     }
 
     #[test]
@@ -913,7 +873,7 @@ mod tests {
             Err(ChartError::NoPatchWindow { .. })
         ));
         // With the defaults every pitch check 5 accepts leaves a window.
-        assert!(patch_window(Millimetres::new(MIN_PITCH_MM), &Tolerances::default()).get() > 0.0);
+        assert!(patch_window(MIN_PITCH, &Tolerances::default()).get() > 0.0);
     }
 
     #[test]

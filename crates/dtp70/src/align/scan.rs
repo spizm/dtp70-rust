@@ -4,13 +4,13 @@
 use log::debug;
 
 use super::edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
-use super::mapping::InstrumentPoint;
+use super::mapping::{NotFiniteTicks, SubTickPosition};
 use crate::error::{AlignmentError, CalibrationError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{HeadPosition, Refusal};
 use crate::protocol::command::{AlignmentScan, Mnemonic, Position, ScanDirection};
 use crate::transport::{Clock, Transport};
-use crate::units::{Axis, SubTicks, Ticks, XTicks, YTicks};
+use crate::units::{Axis, Millimetres, ScaleFactors, SubTicks, Ticks, XTicks, YTicks};
 
 /// After an `AS`, the head must have stopped this close to the scan's end, ticks.
 const END_TOLERANCE_TICKS: u32 = 2;
@@ -29,15 +29,10 @@ pub(super) struct ScanRecords {
     start: Position,
 }
 
-/// Whether a record's position on one axis, from the scan's start `start` there, lies
-/// within [`POSITION_TOLERANCE_TICKS`] of `expected`.
-fn record_near<A: Axis>(
-    divisor: AlignmentDivisor,
-    start: Ticks<A>,
-    record: i16,
-    expected: Ticks<A>,
-) -> bool {
-    (divisor.to_ticks(start, f64::from(record)) - SubTicks::from(expected)).get().abs()
+/// Whether a record's position on one axis, `record` from the scan's start `start` there,
+/// lies within [`POSITION_TOLERANCE_TICKS`] of `expected`.
+fn record_near<A: Axis>(start: Ticks<A>, record: SubTicks<A>, expected: Ticks<A>) -> bool {
+    (SubTicks::from(start) + record - SubTicks::from(expected)).get().abs()
         <= POSITION_TOLERANCE_TICKS
 }
 
@@ -45,17 +40,16 @@ fn record_near<A: Axis>(
 /// head stopped, which confirms the record units assumed: 1/`AF` tick from the start.
 pub(super) fn records_fit_scan(
     samples: &[AlignmentSample],
-    divisor: AlignmentDivisor,
     start: Position,
     stop: Position,
 ) -> bool {
     let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
         return true;
     };
-    record_near(divisor, start.x, first.x, start.x)
-        && record_near(divisor, start.y, first.y, start.y)
-        && record_near(divisor, start.x, last.x, stop.x)
-        && record_near(divisor, start.y, last.y, stop.y)
+    record_near(start.x, first.x, start.x)
+        && record_near(start.y, first.y, start.y)
+        && record_near(start.x, last.x, stop.x)
+        && record_near(start.y, last.y, stop.y)
 }
 
 /// `AS 540 n dir 0` from the current position, which must be known, then `XY`. **Moves
@@ -72,7 +66,7 @@ pub(super) fn alignment_scan<T: Transport, C: Clock>(
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
     let records = instrument.scan_alignment(scan)?;
-    let samples = decode_records(&records);
+    let samples = decode_records(&records, divisor);
     if samples.len() != usize::from(scan.steps()) {
         debug!(
             "AS n {} dir {} returned {} records",
@@ -91,7 +85,7 @@ pub(super) fn alignment_scan<T: Transport, C: Clock>(
         samples.len()
     );
 
-    let expected = Position { x: x.saturating_add(scan.dx()), y: y.saturating_add(scan.dy()) };
+    let expected = Position { x, y }.saturating_add(scan.travel());
     let stop = instrument.head_position()?;
     if stop.x.abs_diff(expected.x) > END_TOLERANCE_TICKS
         || stop.y.abs_diff(expected.y) > END_TOLERANCE_TICKS
@@ -106,13 +100,12 @@ pub(super) fn alignment_scan<T: Transport, C: Clock>(
         return Err(AlignmentError::PositionMismatch.into());
     }
 
-    let start =
-        Position { x: stop.x.saturating_sub(scan.dx()), y: stop.y.saturating_sub(scan.dy()) };
+    let start = stop.saturating_sub(scan.travel());
     if max_counts.is_some_and(|max| max < DARK_MAX_COUNTS) {
         debug!("every AS count below {DARK_MAX_COUNTS}: lamp off during AS?");
         return Err(CalibrationError::LampReset.into());
     }
-    if !records_fit_scan(&samples, divisor, start, stop) {
+    if !records_fit_scan(&samples, start, stop) {
         debug!(
             "AS record positions don't fit the scan {} {} .. {} {}: the record units \
              assumed are wrong",
@@ -137,43 +130,49 @@ pub(super) fn scan_for_edge<T: Transport, C: Clock>(
     trim_start: usize,
     trim_end: usize,
     kind: EdgeKind,
-) -> Result<Option<InstrumentPoint>, Error> {
+) -> Result<Option<SubTickPosition>, Error> {
     let records = alignment_scan(instrument, divisor, scan)?;
     let kept = records.samples.len().checked_sub(trim_start.saturating_add(trim_end));
     let edge = kept
         .filter(|&kept| kept > 0)
         .and_then(|kept| records.samples.get(trim_start..trim_start + kept))
-        .and_then(|samples| find_edge(samples, kind));
-    Ok(edge.map(|edge| InstrumentPoint {
-        x: divisor.to_ticks(records.start.x, edge.x),
-        y: divisor.to_ticks(records.start.y, edge.y),
-    }))
+        .and_then(|samples| find_edge(samples, records.start, kind));
+    Ok(edge.map(|edge| edge.position))
 }
 
-/// The direction and step count of a scan over a window with one component zero; X takes
-/// precedence. `None` for an empty window.
-pub(super) fn scan_direction(dx: XTicks, dy: YTicks) -> Option<(ScanDirection, u32)> {
-    let steps = dx.unsigned_abs().max(dy.unsigned_abs());
-    let direction = if dx.is_positive() {
-        ScanDirection::Right
-    } else if dx.is_negative() {
-        ScanDirection::Left
-    } else if dy.is_positive() {
-        ScanDirection::Forward
-    } else if dy.is_negative() {
-        ScanDirection::Backward
-    } else {
-        return None;
+/// A scan's length along one instrument axis, mm: an edge window's or a row check's
+/// chart length, which the mapping neither rotates nor translates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum AxisLength {
+    /// Across the feed; negative: right to left.
+    X(Millimetres),
+    /// Along the feed; positive: top to bottom.
+    Y(Millimetres),
+}
+
+/// The direction and step count of a scan over `length`, in whole ticks of `scale`
+/// truncated toward zero. `None` for a length under one tick.
+///
+/// # Errors
+///
+/// [`NotFiniteTicks`] if the length is not a finite number of ticks.
+pub(super) fn scan_direction(
+    length: AxisLength,
+    scale: &ScaleFactors,
+) -> Result<Option<(ScanDirection, u32)>, NotFiniteTicks> {
+    let (steps, direction) = match length {
+        AxisLength::X(length) => {
+            let dx: XTicks = scale.whole_ticks(length)?;
+            let direction =
+                if dx.is_negative() { ScanDirection::Left } else { ScanDirection::Right };
+            (dx.unsigned_abs(), direction)
+        }
+        AxisLength::Y(length) => {
+            let dy: YTicks = scale.whole_ticks(length)?;
+            let direction =
+                if dy.is_negative() { ScanDirection::Backward } else { ScanDirection::Forward };
+            (dy.unsigned_abs(), direction)
+        }
     };
-    Some((direction, steps))
-}
-
-/// The head's travel per step of a scan in `direction`: (X, Y) ticks.
-pub(super) const fn step_of(direction: ScanDirection) -> (i32, i32) {
-    match direction {
-        ScanDirection::Right => (1, 0),
-        ScanDirection::Left => (-1, 0),
-        ScanDirection::Forward => (0, 1),
-        ScanDirection::Backward => (0, -1),
-    }
+    Ok((steps > 0).then_some((direction, steps)))
 }

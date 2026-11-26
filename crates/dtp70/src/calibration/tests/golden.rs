@@ -88,7 +88,7 @@ fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample)
 /// The drift measure of the golden numerics: the mean 560 nm reflectance of the
 /// samples in the middle 80 % of the scan's X range, in time order.
 fn middle_mean_560(samples: &[Sample], reflectance: impl Fn(&Sample) -> Spectrum) -> f64 {
-    let x = |sample: &Sample| f64::from(sample.reading.head_x.get());
+    let x = |sample: &Sample| f64::from(sample.reading.head.x.get());
     let hi = samples.iter().map(x).fold(x(&samples[0]), f64::max);
     let lo = samples.iter().map(x).fold(x(&samples[0]), f64::min);
     let mut sum = 0.0;

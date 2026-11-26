@@ -1,35 +1,59 @@
 //! The printed sheet: paper, chart grid, alignment bars, and where it lies in the feeder.
 //!
-//! Chart geometry is in the driver's chart frame: x in mm from the sheet's centre line,
-//! positive to the right, y in mm from the leading (top) edge. Internally the rendering
-//! works in paper coordinates from the sheet's left edge, the frame the placement and the
-//! rotation are defined in.
+//! Chart geometry is given in the driver's [`ChartFrame`](crate::geometry::ChartFrame).
+//! The rendering works in [`PaperFrame`], which the placement maps
+//! [`InstrumentFrame`] into through [`PivotFrame`].
 
-use crate::units::Band;
+use crate::chart::{ChartOffset, ChartPoint};
+use crate::geometry::{Frame, InstrumentFrame, Offset, Point, Rigid, sealed};
+use crate::spectral::PerBand;
+use crate::units::{Angle, Band, Millimetres};
 
-/// A reflectance factor (0 to 1) per band, band `i` at 400 + 20 i nm.
-pub type Reflectance = [f64; Band::COUNT];
+/// A reflectance factor (0 to 1) per band.
+pub type Reflectance = PerBand<f64>;
+
+/// The simulated sheet's frame: x in mm from the sheet's left edge, y in mm from its
+/// leading edge, positive into the sheet. The chart frame moved by half the sheet's width
+/// ([`Sheet::chart_to_paper`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct PaperFrame;
+
+/// The frame a placement turns about: the instrument's axes in mm, its origin at the
+/// placement's pivot `c` ([`Placement`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct PivotFrame;
+
+impl sealed::Sealed for PaperFrame {}
+impl sealed::Sealed for PivotFrame {}
+
+impl Frame for PaperFrame {
+    const NAME: &'static str = "paper";
+}
+
+impl Frame for PivotFrame {
+    const NAME: &'static str = "pivot";
+}
 
 /// Reflectance of the black segments of the alignment bars, every band.
 const BAR_REFLECTANCE: f64 = 0.03;
 
-/// Width of US Letter paper, mm.
-const LETTER_WIDTH_MM: f64 = 215.9;
+/// Width of US Letter paper.
+const LETTER_WIDTH: Millimetres = Millimetres::new(215.9);
 
-/// Length of US Letter paper, mm.
-const LETTER_LENGTH_MM: f64 = 279.4;
+/// Length of US Letter paper.
+const LETTER_LENGTH: Millimetres = Millimetres::new(279.4);
 
-/// Width of A4 paper, mm.
-pub const A4_WIDTH_MM: f64 = 210.0;
+/// Width of A4 paper.
+pub const A4_WIDTH: Millimetres = Millimetres::new(210.0);
 
-/// Length of A4 paper, mm.
-const A4_LENGTH_MM: f64 = 297.0;
+/// Length of A4 paper.
+const A4_LENGTH: Millimetres = Millimetres::new(297.0);
 
 /// The paper colour of the default sheet: 0.82 x (0.95 + 0.1 band / 15), a slightly
 /// warm white.
 #[must_use]
 fn default_paper() -> Reflectance {
-    std::array::from_fn(|band| 0.82 * (0.95 + 0.1 * band as f64 / 15.0))
+    PerBand::from_fn(|band| 0.82 * (0.95 + 0.1 * band.index() as f64 / 15.0))
 }
 
 /// The synthetic patch at `row`, `column`: one of eleven grey levels 0.05 + 0.06 k,
@@ -44,31 +68,30 @@ pub fn synthetic_patch(row: usize, column: usize, shift: i64) -> Reflectance {
     let level =
         row.saturating_mul(5).saturating_add(column.saturating_mul(3)).saturating_add(shift) % 11;
     let base = 0.05 + 0.06 * level as f64;
-    std::array::from_fn(|band| base * (0.9 + 0.2 * band as f64 / 15.0))
+    PerBand::from_fn(|band| base * (0.9 + 0.2 * band.index() as f64 / 15.0))
 }
 
 /// Where a sheet lies in the instrument once gripped.
 ///
-/// A point of the instrument at (`ix`, `iy`) mm (head X and paper Y in ticks times the
-/// mm per tick) sees the paper point `R(rotation) . (i - offset - c) + c`, in paper mm
-/// from the sheet's left and leading edges, where `c` is the centre of the chart grid
-/// (the sheet's centre without a chart). So with no rotation the sheet's left edge is at
-/// carriage `x_mm` and its leading edge at instrument Y `y_mm`.
+/// The point `i` of [`InstrumentFrame`] sees the paper point
+/// `R(rotation) . ((i - corner) - c) + c`, in mm from the sheet's left and leading edges,
+/// where `c` is the centre of the chart grid (the sheet's centre without a chart) in the
+/// same mm. So with no rotation the sheet's left edge is at carriage `corner.x` and its leading edge at
+/// instrument Y `corner.y`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
-    /// Carriage position of the sheet's left edge, mm (X 0 is the park position).
-    pub x_mm: f64,
-    /// Instrument Y of the sheet's leading edge, mm.
-    pub y_mm: f64,
-    /// Rotation of the instrument frame into the paper frame, degrees, about the chart
-    /// centre.
-    pub rotation_deg: f64,
+    /// Where the sheet's left and leading edges would meet without the rotation: x the
+    /// carriage position of the left edge (X 0 is the park position), y the instrument Y
+    /// of the leading edge.
+    pub corner: Point<InstrumentFrame>,
+    /// Rotation of the instrument frame into the paper frame, about the chart centre.
+    pub rotation: Angle,
 }
 
 impl Placement {
     /// The placement of the reference read (`tests/fixtures/letter-sequence.txt`):
     /// the left edge at carriage 21.2 mm, the leading edge at instrument Y 1.4 mm, square.
-    const REFERENCE: Self = Self { x_mm: 21.2, y_mm: 1.4, rotation_deg: 0.0 };
+    const REFERENCE: Self = Self { corner: Point::new(21.2, 1.4), rotation: Angle::ZERO };
 }
 
 impl Default for Placement {
@@ -85,10 +108,8 @@ pub struct PrintedChart {
     columns: usize,
     rows: usize,
     patch_count: usize,
-    pitch_x_mm: f64,
-    pitch_y_mm: f64,
-    left_x_mm: f64,
-    top_y_mm: f64,
+    pitch: ChartOffset,
+    top_left: ChartPoint,
     bars: bool,
     /// Pass (column) major: patch `column * rows + row`.
     patches: Vec<Reflectance>,
@@ -103,10 +124,8 @@ impl PrintedChart {
             columns,
             rows,
             patch_count: columns.saturating_mul(rows),
-            pitch_x_mm: 10.0,
-            pitch_y_mm: 10.0,
-            left_x_mm: -70.0,
-            top_y_mm: 160.0,
+            pitch: ChartOffset::new(10.0, 10.0),
+            top_left: ChartPoint::new(-70.0, 160.0),
             bars: true,
             patches: Vec::new(),
         };
@@ -121,20 +140,18 @@ impl PrintedChart {
         Self::grid(14, 6)
     }
 
-    /// The patch pitch across (x) and along (y) the feed, mm. The bars are `x` wide.
+    /// The patch pitch across (x) and along (y) the feed. The bars are x wide.
     #[must_use]
-    pub fn pitch_mm(mut self, x: f64, y: f64) -> Self {
-        self.pitch_x_mm = x;
-        self.pitch_y_mm = y;
+    pub const fn pitch(mut self, pitch: ChartOffset) -> Self {
+        self.pitch = pitch;
         self
     }
 
-    /// The grid's left edge (x from the centre line) and top edge (y from the leading
-    /// edge), mm.
+    /// The grid's top-left corner on the chart: x its left edge from the centre line, y
+    /// its top edge from the leading edge.
     #[must_use]
-    pub const fn top_left_mm(mut self, left_x: f64, top_y: f64) -> Self {
-        self.left_x_mm = left_x;
-        self.top_y_mm = top_y;
+    pub const fn top_left_at(mut self, corner: ChartPoint) -> Self {
+        self.top_left = corner;
         self
     }
 
@@ -189,28 +206,23 @@ impl PrintedChart {
         self.rows
     }
 
-    /// Pitch across the feed, mm.
+    /// Pitch across the feed.
     #[must_use]
-    pub const fn pitch_x_mm(&self) -> f64 {
-        self.pitch_x_mm
+    pub const fn pitch_x(&self) -> Millimetres {
+        self.pitch.x
     }
 
-    /// Pitch along the feed, mm.
+    /// Pitch along the feed.
     #[must_use]
-    pub const fn pitch_y_mm(&self) -> f64 {
-        self.pitch_y_mm
+    pub const fn pitch_y(&self) -> Millimetres {
+        self.pitch.y
     }
 
-    /// The grid's left edge, mm from the centre line.
+    /// The grid's top-left corner on the chart: x its left edge from the centre line, y
+    /// its top edge from the leading edge.
     #[must_use]
-    pub const fn left_x_mm(&self) -> f64 {
-        self.left_x_mm
-    }
-
-    /// The grid's top edge, mm from the leading edge.
-    #[must_use]
-    pub const fn top_y_mm(&self) -> f64 {
-        self.top_y_mm
+    pub const fn top_left(&self) -> ChartPoint {
+        self.top_left
     }
 
     /// The printed spectrum of the cell at `row`, `column`: `None` outside the grid and
@@ -231,37 +243,31 @@ impl PrintedChart {
 /// A sheet of paper, with or without a printed chart, and where it lies in the feeder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
-    width_mm: f64,
-    length_mm: f64,
+    width: Millimetres,
+    length: Millimetres,
     paper: Reflectance,
     chart: Option<PrintedChart>,
     placement: Placement,
 }
 
 impl Sheet {
-    /// A blank sheet of `width_mm` by `length_mm` in the default paper colour, at the
-    /// reference placement.
+    /// A blank sheet of `width` by `length` in the default paper colour, at the reference
+    /// placement.
     #[must_use]
-    pub fn new(width_mm: f64, length_mm: f64) -> Self {
-        Self {
-            width_mm,
-            length_mm,
-            paper: default_paper(),
-            chart: None,
-            placement: Placement::REFERENCE,
-        }
+    pub fn new(width: Millimetres, length: Millimetres) -> Self {
+        Self { width, length, paper: default_paper(), chart: None, placement: Placement::REFERENCE }
     }
 
     /// A blank US Letter sheet.
     #[must_use]
     pub fn letter() -> Self {
-        Self::new(LETTER_WIDTH_MM, LETTER_LENGTH_MM)
+        Self::new(LETTER_WIDTH, LETTER_LENGTH)
     }
 
     /// A blank A4 sheet.
     #[must_use]
     pub fn a4() -> Self {
-        Self::new(A4_WIDTH_MM, A4_LENGTH_MM)
+        Self::new(A4_WIDTH, A4_LENGTH)
     }
 
     /// The Letter calibration sheet at the reference placement: the sheet of
@@ -285,16 +291,16 @@ impl Sheet {
         self
     }
 
-    /// Width, mm.
+    /// Width.
     #[must_use]
-    pub const fn width_mm(&self) -> f64 {
-        self.width_mm
+    pub const fn width(&self) -> Millimetres {
+        self.width
     }
 
-    /// Length, mm.
+    /// Length.
     #[must_use]
-    pub const fn length_mm(&self) -> f64 {
-        self.length_mm
+    pub const fn length(&self) -> Millimetres {
+        self.length
     }
 
     /// The paper colour.
@@ -315,26 +321,40 @@ impl Sheet {
         self.placement
     }
 
-    /// Moves the sheet along the feed by `mm` (a slip: positive moves the printed page
+    /// Moves the sheet along the feed by `by` (a slip: positive moves the printed page
     /// further back, so features are seen later).
-    pub(crate) fn slip(&mut self, mm: f64) {
-        self.placement.y_mm += mm;
+    pub(crate) fn slip(&mut self, by: Millimetres) {
+        self.placement.corner.y += by;
     }
 
-    /// The sheet as rendered: placement resolved into the rotation's sine, cosine and
-    /// centre.
+    /// A chart point on this sheet's paper: x plus half the sheet's width.
+    pub(crate) fn chart_to_paper(&self, point: ChartPoint) -> Point<PaperFrame> {
+        Point::from_xy(point.x + self.width / 2.0, point.y)
+    }
+
+    /// A paper point on this sheet's chart: x less half the sheet's width.
+    pub(crate) fn paper_to_chart(&self, point: Point<PaperFrame>) -> ChartPoint {
+        ChartPoint::from_xy(point.x - self.width / 2.0, point.y)
+    }
+
+    /// The sheet as rendered: the placement resolved into the centre it turns about and
+    /// the turn.
     pub(crate) fn view(&self) -> SheetView<'_> {
-        let theta = self.placement.rotation_deg.to_radians();
-        let (centre_x, centre_y) = match &self.chart {
-            Some(chart) => (
-                chart.left_x_mm
-                    + self.width_mm / 2.0
-                    + chart.columns as f64 * chart.pitch_x_mm / 2.0,
-                chart.top_y_mm + chart.rows as f64 * chart.pitch_y_mm / 2.0,
-            ),
-            None => (self.width_mm / 2.0, self.length_mm / 2.0),
+        let centre: Point<PaperFrame> = match &self.chart {
+            Some(chart) => {
+                self.chart_to_paper(chart.top_left)
+                    + Offset::from_xy(
+                        chart.pitch.x * chart.columns as f64 / 2.0,
+                        chart.pitch.y * chart.rows as f64 / 2.0,
+                    )
+            }
+            None => Point::from_xy(self.width / 2.0, self.length / 2.0),
         };
-        SheetView { sheet: self, cos: theta.cos(), sin: theta.sin(), centre_x, centre_y }
+        SheetView {
+            sheet: self,
+            centre_from_corner: Offset::from_xy(centre.x, centre.y),
+            turn: Rigid::new(self.placement.rotation, centre),
+        }
     }
 }
 
@@ -352,52 +372,60 @@ pub(crate) enum Surface {
 }
 
 /// A sheet with its placement resolved.
+///
+/// The placement is a rotation about the centre `c` (the chart centre, the sheet's centre
+/// without a chart): an instrument point is taken into [`PivotFrame`] (its offset from
+/// the placement's corner, then from `c`, in that order), and the rigid transform `turn`
+/// (the placement's rotation, its origin at `c` in paper mm) takes it to the paper.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SheetView<'a> {
     sheet: &'a Sheet,
-    cos: f64,
-    sin: f64,
-    centre_x: f64,
-    centre_y: f64,
+    /// The centre the sheet turns about, from the placement's corner along the
+    /// instrument's axes.
+    centre_from_corner: Offset<InstrumentFrame>,
+    /// The turn: the placement's rotation, then the centre in paper mm.
+    turn: Rigid<PivotFrame, PaperFrame>,
 }
 
 impl SheetView<'_> {
-    /// The paper point (from the left and leading edges, mm) under instrument (`ix`, `iy`)
-    /// mm.
-    pub(crate) fn paper_point(&self, ix: f64, iy: f64) -> (f64, f64) {
-        let placement = self.sheet.placement;
-        let vx = ix - placement.x_mm - self.centre_x;
-        let vy = iy - placement.y_mm - self.centre_y;
-        (
-            self.cos * vx - self.sin * vy + self.centre_x,
-            self.sin * vx + self.cos * vy + self.centre_y,
-        )
+    /// Instrument point `instrument` in the pivot frame: `(instrument - corner) - c`.
+    fn in_pivot_frame(&self, instrument: Point<InstrumentFrame>) -> Point<PivotFrame> {
+        let Offset { x, y, .. } =
+            (instrument - self.sheet.placement.corner) - self.centre_from_corner;
+        Point::from_xy(x, y)
     }
 
-    /// What lies at paper point (`x`, `y`), mm from the left and leading edges.
-    pub(crate) fn surface(&self, x: f64, y: f64) -> Surface {
+    /// The paper point under instrument point `instrument`.
+    pub(crate) fn paper_point(&self, instrument: Point<InstrumentFrame>) -> Point<PaperFrame> {
+        self.turn.apply(self.in_pivot_frame(instrument))
+    }
+
+    /// What lies at paper point `point`.
+    pub(crate) fn surface(&self, point: Point<PaperFrame>) -> Surface {
         let sheet = self.sheet;
-        if x < 0.0 || x > sheet.width_mm || y < 0.0 || y > sheet.length_mm {
+        let Point { x, y, .. } = point;
+        let zero = Millimetres::new(0.0);
+        if x < zero || x > sheet.width || y < zero || y > sheet.length {
             return Surface::Beyond;
         }
         let Some(chart) = &sheet.chart else {
             return Surface::Paper;
         };
-        let left = chart.left_x_mm + sheet.width_mm / 2.0;
-        let right = left + chart.columns as f64 * chart.pitch_x_mm;
-        let bottom = chart.top_y_mm + chart.rows as f64 * chart.pitch_y_mm;
-        if y < chart.top_y_mm || y >= bottom {
+        let Point { x: left, y: top, .. } = sheet.chart_to_paper(chart.top_left);
+        let right = left + chart.pitch.x * chart.columns as f64;
+        let bottom = top + chart.pitch.y * chart.rows as f64;
+        if y < top || y >= bottom {
             return Surface::Paper;
         }
-        let row = cell_index((y - chart.top_y_mm) / chart.pitch_y_mm);
+        let row = cell_index((y - top).get() / chart.pitch.y.get());
         if chart.bars
-            && ((x >= left - chart.pitch_x_mm && x < left)
-                || (x >= right && x < right + chart.pitch_x_mm))
+            && ((x >= left - chart.pitch.x && x < left)
+                || (x >= right && x < right + chart.pitch.x))
         {
             return if row.is_multiple_of(2) { Surface::Bar } else { Surface::Paper };
         }
         if x >= left && x < right {
-            let column = cell_index((x - left) / chart.pitch_x_mm);
+            let column = cell_index((x - left).get() / chart.pitch.x.get());
             let index = column.saturating_mul(chart.rows).saturating_add(row);
             if index < chart.patch_count && index < chart.patches.len() {
                 return Surface::Patch(index);
@@ -411,15 +439,13 @@ impl SheetView<'_> {
         match surface {
             Surface::Beyond => beyond,
             Surface::Bar => BAR_REFLECTANCE,
-            Surface::Paper => self.sheet.paper.get(band.index()).copied().unwrap_or(0.0),
+            Surface::Paper => self.sheet.paper[band],
             Surface::Patch(index) => self
                 .sheet
                 .chart
                 .as_ref()
                 .and_then(|chart| chart.patches.get(index))
-                .and_then(|patch| patch.get(band.index()))
-                .copied()
-                .unwrap_or(0.0),
+                .map_or(0.0, |patch| patch[band]),
         }
     }
 }
@@ -444,29 +470,32 @@ mod tests {
     #[test]
     fn synthetic_levels_follow_their_formula() {
         // The formula of `synthetic_patch`: row 1, column 2: (5 + 6) % 11 = 0 -> 0.05.
-        assert!((synthetic_patch(1, 2, 0)[0] - 0.05 * 0.9).abs() < 1e-15);
-        assert!((synthetic_patch(0, 1, 0)[15] - 0.23 * 1.1).abs() < 1e-15);
-        assert!((default_paper()[15] - 0.82 * 1.05).abs() < 1e-15);
+        let (first, last) = (Band::ALL[0], Band::ALL[15]);
+        assert!((synthetic_patch(1, 2, 0)[first] - 0.05 * 0.9).abs() < 1e-15);
+        assert!((synthetic_patch(0, 1, 0)[last] - 0.23 * 1.1).abs() < 1e-15);
+        assert!((default_paper()[last] - 0.82 * 1.05).abs() < 1e-15);
+    }
+
+    /// The paper point (`x`, `y`) mm.
+    fn paper(x: f64, y: f64) -> Point<PaperFrame> {
+        Point::new(x, y)
     }
 
     #[test]
     fn the_letter_chart_is_where_the_reference_configuration_puts_it() {
-        let sheet = Sheet::letter_calibration().placed(Placement {
-            x_mm: 0.0,
-            y_mm: 0.0,
-            rotation_deg: 0.0,
-        });
+        let sheet = Sheet::letter_calibration()
+            .placed(Placement { corner: Point::new(0.0, 0.0), rotation: Angle::ZERO });
         let view = sheet.view();
         // Grid left at 215.9 / 2 - 70 = 37.95 mm from the left edge, top 160 mm.
-        assert_eq!(view.surface(37.96, 160.01), Surface::Patch(0));
-        assert_eq!(view.surface(37.94, 160.01), Surface::Bar);
-        assert_eq!(view.surface(37.94, 170.01), Surface::Paper);
-        assert_eq!(view.surface(37.96 + 10.0, 170.01), Surface::Patch(7));
-        assert_eq!(view.surface(37.95 + 140.0 + 1.0, 160.0), Surface::Bar);
-        assert_eq!(view.surface(37.95 + 150.0 + 1.0, 160.0), Surface::Paper);
-        assert_eq!(view.surface(100.0, 100.0), Surface::Paper);
-        assert_eq!(view.surface(-0.1, 100.0), Surface::Beyond);
-        assert_eq!(view.surface(100.0, 279.5), Surface::Beyond);
+        assert_eq!(view.surface(paper(37.96, 160.01)), Surface::Patch(0));
+        assert_eq!(view.surface(paper(37.94, 160.01)), Surface::Bar);
+        assert_eq!(view.surface(paper(37.94, 170.01)), Surface::Paper);
+        assert_eq!(view.surface(paper(37.96 + 10.0, 170.01)), Surface::Patch(7));
+        assert_eq!(view.surface(paper(37.95 + 140.0 + 1.0, 160.0)), Surface::Bar);
+        assert_eq!(view.surface(paper(37.95 + 150.0 + 1.0, 160.0)), Surface::Paper);
+        assert_eq!(view.surface(paper(100.0, 100.0)), Surface::Paper);
+        assert_eq!(view.surface(paper(-0.1, 100.0)), Surface::Beyond);
+        assert_eq!(view.surface(paper(100.0, 279.5)), Surface::Beyond);
         let chart = sheet.chart().unwrap();
         assert_eq!(chart.patch(1, 2), Some(&synthetic_patch(1, 2, 0)));
         assert_eq!(chart.patch(6, 0), None);
@@ -477,20 +506,22 @@ mod tests {
 
     #[test]
     fn placement_offsets_and_rotates() {
+        let near = |point: Point<PaperFrame>, x: f64, y: f64, tolerance: f64| {
+            (point.x.get() - x).abs() < tolerance && (point.y.get() - y).abs() < tolerance
+        };
         let sheet = Sheet::letter_calibration();
         let view = sheet.view();
-        let (x, y) = view.paper_point(21.2 + 10.0, 1.4 + 20.0);
-        assert!((x - 10.0).abs() < 1e-12 && (y - 20.0).abs() < 1e-12);
+        let point = view.paper_point(Point::new(21.2 + 10.0, 1.4 + 20.0));
+        assert!(near(point, 10.0, 20.0, 1e-12), "{point:?}");
         let turned = Sheet::letter_calibration().placed(Placement {
-            x_mm: 0.0,
-            y_mm: 0.0,
-            rotation_deg: 90.0,
+            corner: Point::new(0.0, 0.0),
+            rotation: Angle::from_degrees(90.0),
         });
         let view = turned.view();
         // The grid centre (107.95 - 70 + 70, 190) is fixed by the rotation.
-        let (x, y) = view.paper_point(107.95, 190.0);
-        assert!((x - 107.95).abs() < 1e-9 && (y - 190.0).abs() < 1e-9);
-        let (x, y) = view.paper_point(117.95, 190.0);
-        assert!((x - 107.95).abs() < 1e-9 && (y - 200.0).abs() < 1e-9);
+        let point = view.paper_point(Point::new(107.95, 190.0));
+        assert!(near(point, 107.95, 190.0, 1e-9), "{point:?}");
+        let point = view.paper_point(Point::new(117.95, 190.0));
+        assert!(near(point, 107.95, 200.0, 1e-9), "{point:?}");
     }
 }

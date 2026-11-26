@@ -3,7 +3,7 @@ use crate::protocol::command::{
     AlignmentScan, Command, EjectSheet, FormError, GripSheet, HeadMove, Mnemonic, MoveHead,
     MoveToLocation, ReadHeadPosition, ReadHeadSpeed, ReadLampMode, ReadSampleRate, ReadingCount,
     Request, Reset, RowScan, ScanDirection, SetHeadSpeed, SetLampMode, SetSampleRate,
-    StreamCommand, SwitchLampOff,
+    StreamCommand, SwitchLampOff, TickOffset,
 };
 use crate::protocol::event::Event;
 
@@ -16,12 +16,12 @@ fn request(command: impl Into<Command>) -> Request {
 }
 
 fn mh(dx: i32, dy: i32) -> Request {
-    request(MoveHead(HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()))
+    request(MoveHead(HeadMove::new(TickOffset::new(XTicks::new(dx), YTicks::new(dy))).unwrap()))
 }
 
 fn ms(dx: i32, dy: i32) -> Request {
     Request::Stream(StreamCommand::Moving(
-        RowScan::new(XTicks::new(dx), YTicks::new(dy), HeadSpeed::BASE).unwrap(),
+        RowScan::new(TickOffset::new(XTicks::new(dx), YTicks::new(dy)), HeadSpeed::BASE).unwrap(),
     ))
 }
 

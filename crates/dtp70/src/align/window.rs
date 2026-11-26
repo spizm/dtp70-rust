@@ -3,18 +3,18 @@
 
 use log::{debug, info};
 
-use super::RUNUP_TICKS;
+use super::RUNUP;
 use super::edge::{AlignmentDivisor, EdgeKind};
-use super::mapping::{ChartMapping, InstrumentPoint};
+use super::mapping::{ChartMapping, SubTickPosition};
 use super::moves::move_to_chart_point_plus_x;
-use super::scan::{scan_direction, scan_for_edge, step_of};
-use crate::chart::{ChartOffset, ChartPoint};
+use super::scan::{AxisLength, scan_direction, scan_for_edge};
+use crate::chart::ChartPoint;
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{
     HeadPosition, Mechanism, Refusal, x_outside_travel_after_move, x_travel_after_move,
 };
-use crate::protocol::command::{AlignmentScan, Mnemonic, ScanDirection};
+use crate::protocol::command::{AlignmentScan, Mnemonic, Position, ScanDirection};
 use crate::transport::{Clock, Transport};
 use crate::units::{Millimetres, ScaleFactors, XTicks, YSubTicks, YTicks};
 
@@ -25,16 +25,15 @@ const MAX_FORWARD_OFFSET: Millimetres = Millimetres::new(2.0);
 /// Lowest chart y an edge scan starts at.
 pub(super) const MIN_SCAN_Y: Millimetres = Millimetres::new(25.4);
 
-/// The start y of an edge scan: `y - dy/2`, raised to [`MIN_SCAN_Y`] and to the Y floor
-/// plus one tick (where `GP` left the sheet), converted to chart y at the scan's start x.
+/// The start y of an edge scan: `y` raised to [`MIN_SCAN_Y`] and to the Y floor plus one
+/// tick (where `GP` left the sheet), converted to chart y at the scan's start x.
 fn edge_scan_start_y(
     mapping: &ChartMapping,
     floor: Option<YTicks>,
     x: Millimetres,
     y: Millimetres,
-    dy: Millimetres,
 ) -> Millimetres {
-    let mut start_y = (y - dy / 2.0).max(MIN_SCAN_Y);
+    let mut start_y = y.max(MIN_SCAN_Y);
     if let Some(floor) = floor
         && floor.get() >= 0
     {
@@ -57,10 +56,9 @@ fn edge_scan_start_y(
 pub(super) struct EdgeWindow {
     /// The window's centre.
     pub(super) centre: ChartPoint,
-    /// Width; negative: scanned right to left.
-    pub(super) dx: Millimetres,
-    /// Height; positive: scanned top to bottom.
-    pub(super) dy: Millimetres,
+    /// The window's width (negative: scanned right to left) or height (positive: scanned
+    /// top to bottom).
+    pub(super) length: AxisLength,
     /// Whether a right to left window is scanned as the forward-offset pair.
     pub(super) forward_offset_pair: bool,
 }
@@ -84,30 +82,41 @@ pub(super) fn plan_window(
     mechanism: &Mechanism,
     window: EdgeWindow,
 ) -> WindowPlan {
-    let EdgeWindow { centre, dx, dy, forward_offset_pair } = window;
-    let start_x = centre.x - dx / 2.0;
-    let start_y = edge_scan_start_y(mapping, mechanism.y_floor(), start_x, centre.y, dy);
-    let end_y = centre.y + dy / 2.0;
-    if dy.get() > 0.0 && end_y <= start_y {
-        debug!(
-            "edge window {:.2}..{:.2} mm ends before its raised start {:.2} mm, not scanned",
-            (centre.y - dy / 2.0).get(),
-            end_y.get(),
-            start_y.get()
-        );
-        return WindowPlan::NoEdge;
-    }
-
-    let Ok((dx, dy)) = mapping.chart_length_to_ticks(ChartOffset { x: dx, y: end_y - start_y })
-    else {
-        debug!("edge window maps to no finite ticks, not scanned");
-        return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+    let EdgeWindow { centre, length, forward_offset_pair } = window;
+    let (start_x, start_y) = match length {
+        AxisLength::X(dx) => (centre.x - dx / 2.0, centre.y),
+        AxisLength::Y(dy) => (centre.x, centre.y - dy / 2.0),
     };
-    let Some((direction, steps)) = scan_direction(dx, dy) else {
-        return WindowPlan::NoEdge;
+    let raised_y = edge_scan_start_y(mapping, mechanism.y_floor(), start_x, start_y);
+    let scanned = match length {
+        AxisLength::X(dx) => AxisLength::X(dx),
+        AxisLength::Y(dy) => {
+            let end_y = centre.y + dy / 2.0;
+            if dy.get() > 0.0 && end_y <= raised_y {
+                debug!(
+                    "edge window {:.2}..{:.2} mm ends before its raised start {:.2} mm, not \
+                     scanned",
+                    start_y.get(),
+                    end_y.get(),
+                    raised_y.get()
+                );
+                return WindowPlan::NoEdge;
+            }
+            AxisLength::Y(end_y - raised_y)
+        }
+    };
+    let start_y = raised_y;
+
+    let (direction, steps) = match scan_direction(scanned, &mapping.scale()) {
+        Ok(Some(scan)) => scan,
+        Ok(None) => return WindowPlan::NoEdge,
+        Err(_) => {
+            debug!("edge window maps to no finite ticks, not scanned");
+            return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
+        }
     };
     let forward_offset_pair = forward_offset_pair && direction == ScanDirection::Left;
-    let run_ups = if forward_offset_pair { 2 * RUNUP_TICKS.unsigned_abs() } else { 0 };
+    let run_ups = if forward_offset_pair { 2 * RUNUP.unsigned_abs() } else { 0 };
     let steps = match u16::try_from(steps) {
         Ok(steps) if u32::from(steps) + run_ups <= u32::from(direction.max_steps()) => steps,
         _ => {
@@ -116,22 +125,19 @@ pub(super) fn plan_window(
         }
     };
 
-    let start = ChartPoint { x: start_x, y: start_y };
+    let start = ChartPoint::from_xy(start_x, start_y);
     let Ok(start_ticks) = mapping.to_instrument(start) else {
         debug!("edge window start maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
-    let (start_x, start_y) = (start_ticks.x.get(), start_ticks.y.get());
-    let steps_i32 = i32::from(steps);
+    let Position { x: start_x, y: start_y } = start_ticks;
     let (low_x, high_x, end_y) = if forward_offset_pair {
-        (start_x.saturating_sub(steps_i32), start_x.saturating_add(RUNUP_TICKS), start_y)
+        let pair_steps = XTicks::new(i32::from(steps));
+        (start_x.saturating_sub(pair_steps), start_x.saturating_add(RUNUP), start_y)
     } else {
-        let (step_x, step_y) = step_of(direction);
-        let end_x = start_x.saturating_add(step_x * steps_i32);
-        (start_x.min(end_x), start_x.max(end_x), start_y.saturating_add(step_y * steps_i32))
+        let end = start_ticks.saturating_add(direction.travel(steps));
+        (start_x.min(end.x), start_x.max(end.x), end.y)
     };
-    let (low_x, high_x) = (XTicks::new(low_x), XTicks::new(high_x));
-    let (start_y, end_y) = (YTicks::new(start_y), YTicks::new(end_y));
     if x_outside_travel_after_move(low_x)
         || x_outside_travel_after_move(high_x)
         || mechanism.y_beyond_ceiling_after_move(start_y)
@@ -161,14 +167,14 @@ pub(super) fn plan_window(
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum WindowScan {
     /// Scanned (the move and scan were sent): the edge; `None` if no edge was found.
-    Scanned(Option<InstrumentPoint>),
+    Scanned(Option<SubTickPosition>),
     /// The forward-offset pair was sent with this run-out: its edge and offset, `None`
     /// if a scan had no edge, or its error.
     Pair {
         /// The run-out of the pair's scans.
         runout: XTicks,
         /// What the pair found.
-        result: Result<Option<(InstrumentPoint, Millimetres)>, Error>,
+        result: Result<Option<(SubTickPosition, Millimetres)>, Error>,
     },
     /// Not scanned, counted as no edge.
     NoEdge,
@@ -198,22 +204,24 @@ fn scan_forward_offset_pair<T: Transport, C: Clock>(
     let HeadPosition::Known { x: head_x, .. } = instrument.mechanism().position() else {
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
-    let window_start_x = head_x.get().saturating_sub(RUNUP_TICKS);
+    let window_start_x = head_x.saturating_sub(RUNUP);
     let room = window_start_x
-        .saturating_sub(i32::from(steps))
-        .saturating_sub(x_travel_after_move().start().get());
-    let runout = if room < RUNUP_TICKS {
+        .saturating_sub(XTicks::new(i32::from(steps)))
+        .saturating_sub(*x_travel_after_move().start());
+    let runout = if room < RUNUP {
+        let runout = room.max(XTicks::ZERO);
         info!(
             " Edge scan run-out shortened to {} ticks by the X travel limit (window from X \
-             {window_start_x})",
-            room.max(0)
+             {})",
+            runout.get(),
+            window_start_x.get()
         );
-        room.max(0)
+        runout
     } else {
-        RUNUP_TICKS
+        RUNUP
     };
     let result = scan_forward_offset_pair_with_runout(instrument, divisor, scale, steps, runout);
-    Ok(WindowScan::Pair { runout: XTicks::new(runout), result })
+    Ok(WindowScan::Pair { runout, result })
 }
 
 /// The two scans of the forward-offset pair with the run-out decided.
@@ -222,11 +230,11 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
     divisor: AlignmentDivisor,
     scale: &ScaleFactors,
     steps: u16,
-    runout: i32,
-) -> Result<Option<(InstrumentPoint, Millimetres)>, Error> {
-    let total = u16::try_from(i32::from(steps) + RUNUP_TICKS + runout).unwrap_or(u16::MAX);
+    runout: XTicks,
+) -> Result<Option<(SubTickPosition, Millimetres)>, Error> {
+    let total = u16::try_from(i32::from(steps) + RUNUP.get() + runout.get()).unwrap_or(u16::MAX);
     let (runup_records, runout_records) =
-        (RUNUP_TICKS.unsigned_abs() as usize, runout.unsigned_abs() as usize);
+        (RUNUP.unsigned_abs() as usize, runout.unsigned_abs() as usize);
 
     let right_to_left = AlignmentScan::new(ScanDirection::Left, total)?;
     let Some(right_to_left) = scan_for_edge(
@@ -291,7 +299,7 @@ pub(super) fn scan_edge_window<T: Transport, C: Clock>(
             WindowPlan::NoEdge => return Ok(WindowScan::NoEdge),
             WindowPlan::OutsideLimits(error) => return Ok(WindowScan::OutsideLimits(error)),
         };
-    let extra_x = if forward_offset_pair { RUNUP_TICKS } else { 0 };
+    let extra_x = if forward_offset_pair { RUNUP } else { XTicks::ZERO };
     move_to_chart_point_plus_x(instrument, mapping, start, extra_x)?;
     if forward_offset_pair {
         return scan_forward_offset_pair(instrument, divisor, &mapping.scale(), steps);

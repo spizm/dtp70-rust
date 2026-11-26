@@ -4,7 +4,7 @@
 
 #![allow(dead_code, reason = "each test file uses part of this")]
 
-use dtp70::protocol::command::{HeadMove, MeasurementRecord};
+use dtp70::protocol::command::{HeadMove, MeasurementRecord, TickOffset};
 use dtp70::sim::{SimulatedInstrument, synthetic_patch};
 use dtp70::{
     Armed, Band, Chart, ChartGrid, ChartOffset, ChartPoint, Dtp70, Instrument, Measuring, Operator,
@@ -30,7 +30,7 @@ pub(crate) fn gripped(sim: &SimulatedInstrument) -> SimInstrument {
 
 /// A relative head move of `dx` X ticks and `dy` Y ticks.
 pub(crate) fn head_move(dx: i32, dy: i32) -> HeadMove {
-    HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()
+    HeadMove::new(TickOffset::new(XTicks::new(dx), YTicks::new(dy))).unwrap()
 }
 
 /// Word `index` (big-endian, unsigned) of a measurement record.
@@ -88,7 +88,7 @@ pub(crate) fn patch_error(reading: &SheetReading, shift: i64) -> f64 {
         .patches()
         .flat_map(|patch| {
             let truth = synthetic_patch(patch.row, patch.col, shift);
-            Band::ALL.map(|band| (patch.spectrum[band] - truth[band.index()]).abs())
+            Band::ALL.map(|band| (patch.spectrum[band] - truth[band]).abs())
         })
         .fold(0.0, f64::max)
 }

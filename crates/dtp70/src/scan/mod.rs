@@ -51,12 +51,12 @@ use log::{debug, info};
 use cut::{CutPatch, RowSample, RowWindows, cut_row};
 use row::{
     RowLine, RowTravel, RunUp, RunUpFit, check_row_samples, find_row_gaps, fit_row_runup,
-    reading_step, row_head_speed, settable_head_speed, truncated_speed,
+    reading_step, row_head_speed, settable_head_speed, settable_speed_in_force, truncated_speed,
 };
 
 use crate::align::{
-    AlignmentDivisor, ChartMapping, InstrumentPoint, align_before_row, locate_chart,
-    move_to_chart_point, nominal_mapping, read_alignment_divisor,
+    AlignmentDivisor, ChartMapping, align_before_row, locate_chart, move_to_chart_point,
+    nominal_mapping, read_alignment_divisor,
 };
 use crate::calibration::{
     Calibration, CalibrationConstants, PageCalibration, RecalibrationSchedule,
@@ -67,10 +67,10 @@ use crate::instrument::Instrument;
 use crate::mechanism::{HeadPosition, Setting, X_MAX, X_MIN};
 use crate::operator::Operator;
 use crate::options::Options;
-use crate::protocol::command::{LampMode, Location, RowScan};
+use crate::protocol::command::{LampMode, Location, Position, RowScan, SampleRate};
 use crate::session::{abandon_page, check_abort};
 use crate::transport::{Clock, Transport};
-use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks};
 
 /// What a page read needs besides the instrument and the operator.
 #[derive(Debug, Clone, Copy)]
@@ -209,9 +209,9 @@ fn set_row_head_speed<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     info: &mut ReadInfo,
     request: PageRequest<'_>,
-) -> Result<(HeadSpeed, u16), Error> {
+) -> Result<(HeadSpeed, Setting<SampleRate>), Error> {
     info!("rows: row head speed: HS v");
-    let sample_rate = instrument.sample_rate()?.readings_per_second();
+    let sample_rate = instrument.sample_rate()?;
     let tolerances = &request.options.tolerances;
     let rule = row_head_speed(
         request.chart.pitch_x(),
@@ -254,16 +254,16 @@ struct RowState {
     /// `HS` in force for the row's scans, ticks/s: the row speed or a rescan's as set,
     /// or the value the instrument reported after a scan (which may lie outside the
     /// speeds the driver sets; an `HS` set from it is then refused).
-    head_speed: u16,
+    head_speed: Setting<HeadSpeed>,
     /// `SR` in force, readings/s.
-    sample_rate: u16,
+    sample_rate: Setting<SampleRate>,
     /// Readings missing in the row's scans.
     readings_missing: u32,
 }
 
 impl RowState {
     /// Row 0: left to right from the left bar's centre, at the row head speed.
-    fn first(chart: &Chart, head_speed: HeadSpeed, sample_rate: u16) -> Self {
+    fn first(chart: &Chart, head_speed: HeadSpeed, sample_rate: Setting<SampleRate>) -> Self {
         Self {
             index: 0,
             start_x: chart.left_bar_centre_x(),
@@ -271,7 +271,7 @@ impl RowState {
             length: chart.bar_centre_spacing(),
             next_edge_y: chart.top_y(),
             runup: None,
-            head_speed: head_speed.ticks_per_second(),
+            head_speed: Setting::Known(head_speed),
             sample_rate,
             readings_missing: 0,
         }
@@ -279,7 +279,7 @@ impl RowState {
 
     /// Where the row's scan starts (its run-up included once it is fitted).
     const fn start(&self) -> ChartPoint {
-        ChartPoint { x: self.start_x, y: self.centre_y }
+        ChartPoint::from_xy(self.start_x, self.centre_y)
     }
 }
 
@@ -411,7 +411,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             && self.instrument.mechanism().lamp_went_off_in_read()
         {
             info!(" The lamp went off: full calibration before the row");
-            let row_speed = settable_head_speed(i64::from(self.row.head_speed))?;
+            let row_speed = settable_speed_in_force(self.row.head_speed)?;
             self.calibration =
                 self.calibrator.calibrate_full(self.instrument, self.operator, row_speed)?;
             // The calibration leaves the head at its last location: back to the start.
@@ -437,34 +437,35 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// head is, the check of its samples, the cut into patches, then the gaps in its
     /// readings. **Moves the head** along the row with the lamp on.
     fn scan_and_cut(&mut self, label: &str) -> Result<ScannedRow, Error> {
-        let (dx, dy) = self.mapping.chart_offset_to_instrument(ChartOffset {
-            x: self.row.length,
-            y: Millimetres::new(0.0),
-        })?;
-        let (start_x, start_y) = self.head_position()?;
-        let scan_start_y = self.scale.to_mm(start_y);
+        let row_length = ChartOffset::from_xy(self.row.length, Millimetres::new(0.0));
+        let travel = self.mapping.chart_offset_to_instrument(row_length)?;
+        let start = self.head_position()?;
+        let scan_start_y = self.scale.to_mm(start.y);
         self.record_row(|row| row.scan_start_y = Some(scan_start_y));
 
         // The MS guard's own X check, so that the row is refused as a chart that does not
         // fit.
-        let end_x = start_x.saturating_add(dx);
+        let end_x = start.saturating_add(travel).x;
         if self.instrument.mechanism().x_outside_travel_limits(end_x) {
             debug!("row end X {} outside the travel", end_x.get());
-            return Err(row_outside_head_travel(start_x, end_x).into());
+            return Err(row_outside_head_travel(start.x, end_x).into());
         }
-        let scan = RowScan::with_reported_speed(dx, dy, self.row.head_speed)?;
+        let scan = RowScan::with_reported_speed(travel, self.row.head_speed.ticks_per_second())?;
         let stream = self.calibrator.scan_moving(self.instrument, self.operator, scan)?;
-        let travel = RowTravel { start_x, start_y, dx, dy };
+        let travel = RowTravel { start, travel };
         check_row_samples(&stream.samples, travel, self.calibrator.unexpected_restarts())?;
 
         // The cut, with SR and HS in force: the head travel per reading.
-        let sample_rate = self.instrument.sample_rate()?.readings_per_second();
-        let head_speed = self.instrument.head_speed()?.ticks_per_second();
+        let sample_rate = self.instrument.sample_rate()?;
+        let head_speed = self.instrument.head_speed()?;
         // Whatever HS reports is carried on with: the cut and the gap check use it, and
         // an HS set from a value outside 50..=1000 is refused when it is made.
         self.row.head_speed = head_speed;
         self.row.sample_rate = sample_rate;
-        self.info.head_speed = HeadSpeed::new(head_speed).ok();
+        self.info.head_speed = match head_speed {
+            Setting::Known(speed) => Some(speed),
+            Setting::OutOfRange(_) => None,
+        };
         let reading_step = reading_step(&self.scale, head_speed, sample_rate);
         let windows = RowWindows {
             grid_left: self.chart.left_x(),
@@ -480,12 +481,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             .samples
             .iter()
             .map(|sample| RowSample {
-                x: mapping
-                    .to_chart(InstrumentPoint {
-                        x: sample.reading.head_x.into(),
-                        y: sample.reading.head_y.into(),
-                    })
-                    .x,
+                x: mapping.to_chart(sample.reading.head).x,
                 reflectance: calibration.reflectance(sample),
             })
             .collect();
@@ -523,12 +519,11 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     }
 
     /// The head position: the one recorded, or `XY` if it is not known.
-    fn head_position(&mut self) -> Result<(XTicks, YTicks), Error> {
+    fn head_position(&mut self) -> Result<Position, Error> {
         if let HeadPosition::Known { x, y, .. } = self.instrument.mechanism().position() {
-            return Ok((x, y));
+            return Ok(Position { x, y });
         }
-        let position = self.instrument.head_position()?;
-        Ok((position.x, position.y))
+        self.instrument.head_position()
     }
 
     /// The first real patch of the row being read with no reading, which makes the row
@@ -565,7 +560,9 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             &self.scale,
             self.options.max_head_speed,
         )?;
-        let rescan_speed = settable_head_speed(truncated_speed(rule).min(i64::from(row_speed)))?;
+        let rescan_speed = settable_head_speed(
+            truncated_speed(rule).min(i64::from(row_speed.ticks_per_second())),
+        )?;
         info!(
             " Row {}: patch {} got no readings{}: scanning the row again at HS {rescan_speed}",
             self.row.index + 1,
@@ -574,12 +571,15 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         );
         move_to_chart_point(self.instrument, &self.mapping, self.row.start())?;
         self.instrument.set_head_speed(rescan_speed)?;
-        self.row.head_speed = rescan_speed.ticks_per_second();
+        self.row.head_speed = Setting::Known(rescan_speed);
         let rescan = self.scan_and_cut(" (rescan)")?;
         self.row.readings_missing =
             self.row.readings_missing.saturating_add(rescan.readings_missing);
-        let rescan_head_speed = HeadSpeed::new(self.row.head_speed).unwrap_or(rescan_speed);
-        let row_head_speed = settable_head_speed(i64::from(row_speed))?;
+        let rescan_head_speed = match self.row.head_speed {
+            Setting::Known(speed) => speed,
+            Setting::OutOfRange(_) => rescan_speed,
+        };
+        let row_head_speed = settable_speed_in_force(row_speed)?;
         self.instrument.set_head_speed(row_head_speed)?;
         self.row.head_speed = row_speed;
         self.info.head_speed = Some(row_head_speed);
@@ -656,7 +656,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.check_abort()?;
         if RecalibrationSchedule::checks_after_row(self.row.index, self.chart.rows()) {
             debug!("after row {}: recalibration check", self.row.index - 1);
-            let row_speed = settable_head_speed(i64::from(self.row.head_speed))?;
+            let row_speed = settable_speed_in_force(self.row.head_speed)?;
             self.calibrator.update_if_due(
                 self.instrument,
                 self.operator,

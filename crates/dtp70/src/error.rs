@@ -290,9 +290,9 @@ pub enum ChartError {
     PassPitch {
         /// The pitch given.
         pitch: Millimetres,
-        /// The smallest pitch accepted ([`MIN_PITCH_MM`](crate::chart::MIN_PITCH_MM)).
+        /// The smallest pitch accepted ([`MIN_PITCH`](crate::chart::MIN_PITCH)).
         min: Millimetres,
-        /// The largest pitch accepted ([`MAX_PITCH_MM`](crate::chart::MAX_PITCH_MM)).
+        /// The largest pitch accepted ([`MAX_PITCH`](crate::chart::MAX_PITCH)).
         max: Millimetres,
     },
     /// Check 6: the step pitch (the patch height) is outside its range.
@@ -306,9 +306,9 @@ pub enum ChartError {
     StepPitch {
         /// The pitch given.
         pitch: Millimetres,
-        /// The smallest pitch accepted ([`MIN_PITCH_MM`](crate::chart::MIN_PITCH_MM)).
+        /// The smallest pitch accepted ([`MIN_PITCH`](crate::chart::MIN_PITCH)).
         min: Millimetres,
-        /// The largest pitch accepted ([`MAX_PITCH_MM`](crate::chart::MAX_PITCH_MM)).
+        /// The largest pitch accepted ([`MAX_PITCH`](crate::chart::MAX_PITCH)).
         max: Millimetres,
     },
     /// Check 7: the grid starts nearer the leading edge than the shortest leader.
@@ -321,7 +321,7 @@ pub enum ChartError {
     LeaderTooShort {
         /// The grid's top edge.
         top: Millimetres,
-        /// The shortest leader accepted ([`MIN_LEADER_MM`](crate::chart::MIN_LEADER_MM)).
+        /// The shortest leader accepted ([`MIN_LEADER`](crate::chart::MIN_LEADER)).
         min: Millimetres,
     },
     /// Check 8: the grid bottom plus the trailer is beyond the longest sheet the
@@ -337,9 +337,9 @@ pub enum ChartError {
     LongerThanSheet {
         /// The grid bottom plus the trailer.
         end: Millimetres,
-        /// The trailer ([`MIN_TRAILER_MM`](crate::chart::MIN_TRAILER_MM)).
+        /// The trailer ([`MIN_TRAILER`](crate::chart::MIN_TRAILER)).
         trailer: Millimetres,
-        /// The longest sheet ([`MAX_SHEET_LENGTH_MM`](crate::chart::MAX_SHEET_LENGTH_MM)).
+        /// The longest sheet ([`MAX_SHEET_LENGTH`](crate::chart::MAX_SHEET_LENGTH)).
         max: Millimetres,
     },
     /// Check 9: a bar's outer edge is further from the centre line than half the widest
@@ -357,7 +357,7 @@ pub enum ChartError {
         left: Millimetres,
         /// The right bar's outer edge.
         right: Millimetres,
-        /// Half the widest sheet ([`MAX_HALF_WIDTH_MM`](crate::chart::MAX_HALF_WIDTH_MM)).
+        /// Half the widest sheet ([`MAX_HALF_WIDTH`](crate::chart::MAX_HALF_WIDTH)).
         max: Millimetres,
     },
     /// Check 10: at the nominal position the bars' outer edges lie outside the head's X

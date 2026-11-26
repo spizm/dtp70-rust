@@ -8,7 +8,7 @@
 
 use crate::error::CalibrationError;
 use crate::spectral::bands::PerBand;
-use crate::spectral::interpolate::{self, Matrix, Row};
+use crate::spectral::interpolate::{self, Matrix};
 use crate::units::Band;
 
 /// An actual channel wavelength may differ from its nominal band by this much, nm (a driver
@@ -53,8 +53,8 @@ impl ChannelWavelengths {
     ///
     /// [`CalibrationError::ImplausibleWavelength`] for the first channel that is not
     /// within 10 nm of its nominal wavelength or not above the channel before it.
-    pub fn from_raw(raw: [u32; Band::COUNT]) -> Result<Self, CalibrationError> {
-        let nanometres = PerBand::new(raw).map(|raw| f64::from(raw) / WAVELENGTH_RAW_DIVISOR);
+    pub fn from_raw(raw: PerBand<u32>) -> Result<Self, CalibrationError> {
+        let nanometres = raw.map(|raw| f64::from(raw) / WAVELENGTH_RAW_DIVISOR);
         let mut previous: Option<f64> = None;
         for (band, &nm) in nanometres.iter() {
             let nominal = f64::from(band.wavelength_nm());
@@ -72,6 +72,12 @@ impl ChannelWavelengths {
     #[must_use]
     pub fn nanometres(&self, band: Band) -> f64 {
         self.0[band]
+    }
+
+    /// All 16, by band, nm.
+    #[must_use]
+    pub(crate) const fn per_band(&self) -> &PerBand<f64> {
+        &self.0
     }
 
     /// All 16, band 0 first, nm.
@@ -94,8 +100,8 @@ impl PlaqueReflectance {
     ///
     /// [`CalibrationError::ImplausiblePlaqueReflectance`] for the first channel outside
     /// 0.5 to 1.0.
-    pub fn from_raw(raw: [i32; Band::COUNT]) -> Result<Self, CalibrationError> {
-        let fractions = PerBand::new(raw).map(|raw| f64::from(raw) / PLAQUE_RAW_DIVISOR);
+    pub fn from_raw(raw: PerBand<i32>) -> Result<Self, CalibrationError> {
+        let fractions = raw.map(|raw| f64::from(raw) / PLAQUE_RAW_DIVISOR);
         for (band, &fraction) in fractions.iter() {
             if !(PLAQUE_MIN..=PLAQUE_MAX).contains(&fraction) {
                 return Err(CalibrationError::ImplausiblePlaqueReflectance { band, fraction });
@@ -125,7 +131,7 @@ pub struct CrossTalk(PerBand<PerBand<f64>>);
 
 impl CrossTalk {
     /// The matrix from its 256 raw entries (i32 as the `GC` blob holds them, row major;
-    /// coefficient = raw / 1e7).
+    /// coefficient = raw / 1e7). The array is the blob's layout, output band first.
     ///
     /// # Errors
     ///
@@ -207,6 +213,7 @@ impl SpectralConstants {
     ) -> Result<Self, CalibrationError> {
         let nominal = nominal_wavelengths();
         let plaque_in_channel_space = interpolate::solve(&cross_talk.matrix(), plaque.as_array())
+            .map(PerBand::new)
             .ok_or(CalibrationError::SingularCrossTalk)?;
         let plaque_channel_reference = wavelengths
             .0
@@ -241,8 +248,8 @@ impl SpectralConstants {
 }
 
 /// The nominal band wavelengths, nm.
-pub(crate) fn nominal_wavelengths() -> Row {
-    Band::ALL.map(|band| f64::from(band.wavelength_nm()))
+pub(crate) fn nominal_wavelengths() -> PerBand<f64> {
+    PerBand::from_fn(|band| f64::from(band.wavelength_nm()))
 }
 
 #[cfg(test)]
@@ -253,15 +260,9 @@ pub(crate) fn nominal_wavelengths() -> Row {
 )]
 mod tests {
     use super::*;
-    use crate::test_support::{identity_cross_talk_raw, nominal_wavelengths_raw};
-
-    /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm
-    /// steps (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
-    fn unit_like_wavelengths_raw() -> [u32; 16] {
-        let mut raw: [u32; 16] = std::array::from_fn(|i| 39_950 + 2_000 * i as u32);
-        raw[13] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
-        raw
-    }
+    use crate::test_support::{
+        identity_cross_talk_raw, nominal_wavelengths_raw, unit_like_wavelengths_raw,
+    };
 
     #[test]
     fn wavelengths_are_scaled_by_a_hundred() {
@@ -278,23 +279,23 @@ mod tests {
         let nominal = nominal_wavelengths_raw();
         // Hand-made: exactly 10 nm off is accepted, more is not.
         let mut raw = nominal;
-        raw[4] += 1_000;
+        raw[Band::ALL[4]] += 1_000;
         assert!(ChannelWavelengths::from_raw(raw).is_ok());
-        raw[4] += 1;
+        raw[Band::ALL[4]] += 1;
         assert!(matches!(
             ChannelWavelengths::from_raw(raw),
             Err(CalibrationError::ImplausibleWavelength { band, .. }) if band == Band::ALL[4]
         ));
         // Equal to the previous channel: not strictly ascending.
         let mut raw = nominal;
-        raw[6] = raw[5];
+        raw[Band::ALL[6]] = raw[Band::ALL[5]];
         assert!(matches!(
             ChannelWavelengths::from_raw(raw),
             Err(CalibrationError::ImplausibleWavelength { band, .. }) if band == Band::ALL[6]
         ));
         // A blank reply (zeros) is refused at the first channel.
         assert!(matches!(
-            ChannelWavelengths::from_raw([0; 16]),
+            ChannelWavelengths::from_raw(PerBand::default()),
             Err(CalibrationError::ImplausibleWavelength { band, .. }) if band == Band::ALL[0]
         ));
     }
@@ -302,8 +303,8 @@ mod tests {
     #[test]
     fn plaque_reflectance_is_raw_over_1e8() {
         // The unit's LW 0190 (frame-06.log): raw 04acff90 = 78,446,480 -> 0.7845.
-        let mut raw = [80_000_000; 16];
-        raw[0] = 78_446_480;
+        let mut raw = PerBand::new([80_000_000; 16]);
+        raw[Band::ALL[0]] = 78_446_480;
         let plaque = PlaqueReflectance::from_raw(raw).unwrap();
         assert!((plaque.fraction(Band::ALL[0]) - 0.784_464_8).abs() < 1e-12);
     }
@@ -311,11 +312,11 @@ mod tests {
     #[test]
     fn plaque_reflectance_outside_half_to_one_is_refused() {
         // Hand-made: the limits are inclusive; a percent-scaled or negative value fails.
-        assert!(PlaqueReflectance::from_raw([50_000_000; 16]).is_ok());
-        assert!(PlaqueReflectance::from_raw([100_000_000; 16]).is_ok());
+        assert!(PlaqueReflectance::from_raw(PerBand::new([50_000_000; 16])).is_ok());
+        assert!(PlaqueReflectance::from_raw(PerBand::new([100_000_000; 16])).is_ok());
         for bad in [49_999_999, 100_000_001, 0, -90_000_000] {
-            let mut raw = [90_000_000; 16];
-            raw[9] = bad;
+            let mut raw = PerBand::new([90_000_000; 16]);
+            raw[Band::ALL[9]] = bad;
             assert!(matches!(
                 PlaqueReflectance::from_raw(raw),
                 Err(CalibrationError::ImplausiblePlaqueReflectance { band, .. })
@@ -365,9 +366,10 @@ mod tests {
         // Hand-made: with CT the identity, lwch = LW, and FS at nominal the resampling
         // returns the nodes, so acw = LW.
         let wavelengths = ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap();
-        let plaque =
-            PlaqueReflectance::from_raw(std::array::from_fn(|i| 78_000_000 + 700_000 * i as i32))
-                .unwrap();
+        let plaque = PlaqueReflectance::from_raw(PerBand::from_fn(|band| {
+            78_000_000 + 700_000 * band.index() as i32
+        }))
+        .unwrap();
         let raw = identity_cross_talk_raw();
         let constants =
             SpectralConstants::new(wavelengths, plaque, CrossTalk::from_raw(raw).unwrap()).unwrap();
@@ -386,7 +388,7 @@ mod tests {
         raw[0][1] = 10_000_000;
         raw[1][0] = 10_000_000;
         let wavelengths = ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap();
-        let plaque = PlaqueReflectance::from_raw([80_000_000; 16]).unwrap();
+        let plaque = PlaqueReflectance::from_raw(PerBand::new([80_000_000; 16])).unwrap();
         assert_eq!(
             SpectralConstants::new(wavelengths, plaque, CrossTalk::from_raw(raw).unwrap()),
             Err(CalibrationError::SingularCrossTalk)

@@ -63,21 +63,23 @@ use std::time::Duration;
 
 pub use config::{AlignmentStamps, Constants, DiagonalMoves, Mechanics, Optics, Packets, Timing};
 pub use fault::{
-    EventPlacement, Happening, HoldTiming, Injection, Matcher, Trigger, UserAbortPeriod,
+    DroppedReadings, EventPlacement, Happening, HoldTiming, InjectedStatus, Injection, Matcher,
+    OversizedFrames, Trigger, UserAbortPeriod,
 };
 pub use recording::{Entry, ReceivedCommand, Recording, Violation, ViolationKind};
-pub use sheet::{A4_WIDTH_MM, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};
+pub use sheet::{A4_WIDTH, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};
 pub use unit::{Extremes, Rollers, UnitState};
 
 use crate::instrument::Instrument;
 use crate::mechanism::SheetAtStart;
 use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
+use crate::units::Millimetres;
 
 use fault::Armed;
 use unit::{Unit, UnitConfig};
 
 /// Longest reverse feed of one move the driver allows, mm (its guards' limit).
-const MAX_REVERSE_FEED_MM: f64 = 20.0;
+const MAX_REVERSE_FEED: Millimetres = Millimetres::new(20.0);
 
 /// The X range the driver commands, ticks (its guards' limits).
 const DRIVER_X_RANGE: std::ops::RangeInclusive<i32> = -10..=940;
@@ -182,14 +184,14 @@ impl SimulatedInstrument {
         self.with(|unit| {
             let extremes = unit.extremes();
             let mut breaches = Vec::new();
-            let max_reverse = (MAX_REVERSE_FEED_MM / unit.mechanics.y_mm_per_tick).floor();
+            let max_reverse = (MAX_REVERSE_FEED.get() / unit.mechanics.y_mm_per_tick).floor();
             if let Some(feed) = extremes.longest_reverse_feed
                 && f64::from(feed.get()) > max_reverse
             {
                 breaches.push(format!("a reverse feed of {feed}, above {max_reverse}"));
             }
             if let Some(min_y) = extremes.min_y
-                && min_y.get() < unit.mechanics.grip_y
+                && min_y < unit.mechanics.grip_y
             {
                 breaches.push(format!("Y went down to {min_y}, below the grip position"));
             }

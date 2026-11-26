@@ -141,15 +141,15 @@ impl DarkReference {
         if samples.is_empty() {
             return Err(CalibrationError::NoWhiteCalibration);
         }
-        let mut band_sum = [0.0_f64; Band::COUNT];
+        let mut band_sum = PerBand::<f64>::default();
         for sample in samples {
             let spectrum = calibration.reflectance(constants, sample);
-            for (sum, (_, value)) in band_sum.iter_mut().zip(spectrum.by_band()) {
-                *sum += value;
+            for (band, value) in spectrum.by_band() {
+                band_sum[band] += value;
             }
         }
         let sample_count = samples.len() as f64;
-        let means = PerBand::new(band_sum).map(|sum| PERCENT_PER_FRACTION * sum / sample_count);
+        let means = band_sum.map(|sum| PERCENT_PER_FRACTION * sum / sample_count);
         if let Some((band, _)) = means.iter().find(|(_, mean)| !mean.is_finite()) {
             return Err(CalibrationError::DarkReferenceNotFinite { band });
         }
@@ -197,8 +197,8 @@ impl UvDetection {
     /// `R = white[400 nm] / white[700 nm]` and `index = 1 if |UR0 - R| > |UR1 - R|`.
     #[must_use]
     pub fn of_white(white: &PerBand<f64>, references: &UvReferences) -> Self {
-        let last = white[Band::ALL[Band::COUNT - 1]];
-        let ratio = if last == 0.0 { 0.0 } else { white[Band::ALL[0]] / last };
+        let [first, .., last] = Band::ALL;
+        let ratio = if white[last] == 0.0 { 0.0 } else { white[first] / white[last] };
         let index = if (references.zero - ratio).abs() > (references.one - ratio).abs() {
             UvRatioIndex::One
         } else {
@@ -325,15 +325,13 @@ mod tests {
     fn a_low_channel_fails_after_the_brightness_check() {
         // Any channel < 500.0 counts fails: with LampDim if the brightness fails too, else
         // with SensorChannelLow.
-        let mut white = white_with_560(13_515.0).into_array();
-        white[0] = 499.9;
-        let white = PerBand::new(white);
+        let mut white = white_with_560(13_515.0);
+        white[Band::ALL[0]] = 499.9;
         assert_eq!(check_health(&white, 15_961, 0), Err(CalibrationError::SensorChannelLow));
         assert_eq!(check_health(&white, 25_000, 0), Err(CalibrationError::LampDim));
         // 500.0 itself passes.
-        let mut white = white.into_array();
-        white[0] = 500.0;
-        assert_eq!(check_health(&PerBand::new(white), 15_961, 0), Ok(None));
+        white[Band::ALL[0]] = 500.0;
+        assert_eq!(check_health(&white, 15_961, 0), Ok(None));
     }
 
     #[test]
@@ -381,9 +379,7 @@ mod tests {
         // Hand-computed: channel 5 reads 100 and 300 counts: mean 200 counts = 1.8 %;
         // the other bands read 100 counts, 0.9 %. The largest is band 5.
         let mut high = flat_sample(100, 53_400, 0.0);
-        let mut counts = high.reading.counts.into_array();
-        counts[5] = 300;
-        high.reading.counts = PerBand::new(counts);
+        high.reading.counts[Band::ALL[5]] = 300;
         let samples = [flat_sample(100, 53_400, 0.0), high];
         let level =
             DarkReference::measure(&dark_calibration(), &flat_spectral_constants(), &samples)

@@ -6,7 +6,8 @@
 use super::*;
 use crate::spectral::constants::{ChannelWavelengths, CrossTalk, PlaqueReflectance};
 use crate::spectral::test_data::{flat_average, flat_sample};
-use crate::test_support::flat_spectral_constants;
+use crate::test_support::{flat_spectral_constants, unit_like_wavelengths_raw};
+use crate::units::Band;
 
 fn band(index: usize) -> Band {
     Band::from_index(index).unwrap()
@@ -336,13 +337,9 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
     // error. Hand-made constants shaped like the unit's: FS 399.5 to 699.5 with the 660 nm
     // channel at 657.3, a smooth plaque 0.78 to 0.86, and a cross-talk matrix with 0.975 on
     // the diagonal and the rest of the row spread over the two neighbours.
-    let mut fs = [0_u32; 16];
-    for (i, slot) in fs.iter_mut().enumerate() {
-        *slot = 39_950 + 2_000 * u32::try_from(i).unwrap();
-    }
-    fs[13] = 65_730;
-    let plaque_raw: [i32; 16] =
-        std::array::from_fn(|i| 78_000_000 + 8_000_000 * i32::try_from(i).unwrap() / 15);
+    let fs = unit_like_wavelengths_raw();
+    let plaque_raw =
+        PerBand::from_fn(|band| 78_000_000 + 8_000_000 * i32::try_from(band.index()).unwrap() / 15);
     let mut cross_talk = [[0_i32; 16]; 16];
     for (i, row) in cross_talk.iter_mut().enumerate() {
         row[i] = 9_750_000;
@@ -360,9 +357,9 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
     )
     .unwrap();
     // A white with a channel-dependent count, read again as the sample.
-    let counts: [i16; 16] = std::array::from_fn(|i| 2_000 + 1_300 * i16::try_from(i).unwrap());
+    let counts = PerBand::from_fn(|band| 2_000 + 1_300 * i16::try_from(band.index()).unwrap());
     let white = ScanAverage {
-        counts: PerBand::new(counts.map(f64::from)),
+        counts: counts.map(f64::from),
         side_sensor: 53_400.0,
         lamp_time: LampTime::from_units(100.0),
     };
@@ -373,7 +370,7 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
         &white,
     );
     let mut sample = flat_sample(0, 53_400, 100.0);
-    sample.reading.counts = PerBand::new(counts);
+    sample.reading.counts = counts;
     let spectrum = calibration.reflectance(&constants, &sample);
     for (band, value) in spectrum.by_band() {
         let plaque = constants.plaque().fraction(band);

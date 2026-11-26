@@ -242,7 +242,7 @@ mod tests {
     use crate::protocol::command::{
         AlignmentScan, Command, GripSheet, HeadMove, LedState, MoveHead, ReadHeadPosition,
         ReadingCount, SampleRate, ScanDirection, SetHeadSpeed, SetLed, SetSampleRate,
-        StreamCommand,
+        StreamCommand, TickOffset,
     };
     use crate::units::{HeadSpeed, XTicks, YTicks};
 
@@ -269,7 +269,8 @@ mod tests {
 
     #[test]
     fn encodes_moves_and_settings() {
-        let head_move = HeadMove::new(XTicks::new(-275), YTicks::new(588)).unwrap();
+        let head_move =
+            HeadMove::new(TickOffset::new(XTicks::new(-275), YTicks::new(588))).unwrap();
         assert_eq!(
             bytes(Command::from(MoveHead(head_move))),
             [0x02, 0, 0, 0, 8, b'M', b'H', 0xFF, 0xFF, 0xFE, 0xED, 0, 0, 0x02, 0x4C, 0x0D]

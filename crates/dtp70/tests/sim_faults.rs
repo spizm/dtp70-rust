@@ -14,19 +14,19 @@ use std::time::Duration;
 use common::{gripped, head_move, session, word};
 use dtp70::protocol::command::{
     AlignmentScan, LedState, Location, Mnemonic, ReadModelName, ReadingCount, RowScan,
-    ScanDirection, VersionId,
+    ScanDirection, TickOffset, VersionId,
 };
 use dtp70::sim::{
-    Entry, EventPlacement, Happening, HoldTiming, Injection, Matcher, Rollers, SimulatedInstrument,
-    Trigger, UserAbortPeriod,
+    DroppedReadings, Entry, EventPlacement, Happening, HoldTiming, InjectedStatus, Injection,
+    Matcher, OversizedFrames, Rollers, SimulatedInstrument, Trigger, UserAbortPeriod,
 };
 use dtp70::{
-    Error, HeadSpeed, InstrumentStatus, IoError, ProtocolError, Refusal, TransportError, XTicks,
-    YTicks,
+    Error, HeadSpeed, InstrumentStatus, IoError, Millimetres, ProtocolError, Refusal,
+    TransportError, XTicks, YTicks,
 };
 
 fn row(dx: i32) -> RowScan {
-    RowScan::new(XTicks::new(dx), YTicks::ZERO, HeadSpeed::BASE).unwrap()
+    RowScan::new(TickOffset::new(XTicks::new(dx), YTicks::ZERO), HeadSpeed::BASE).unwrap()
 }
 
 fn one() -> ReadingCount {
@@ -121,7 +121,10 @@ fn stale_frames_from_an_earlier_session() {
 fn error_statuses_with_and_without_the_effect() {
     let sim = SimulatedInstrument::new();
     // A GP that grips, then fails.
-    sim.inject(Trigger::next(Mnemonic::Gp), Injection::Status { status: 0x04, performed: true });
+    sim.inject(
+        Trigger::next(Mnemonic::Gp),
+        Injection::Status(InjectedStatus { status: 0x04, performed: true }),
+    );
     let mut instrument = session(&sim);
     assert_eq!(
         instrument.grip_sheet().unwrap_err(),
@@ -131,7 +134,7 @@ fn error_statuses_with_and_without_the_effect() {
     // Three EPs that fail and keep the sheet in.
     sim.inject(
         Trigger::next(Mnemonic::Ep).times(3),
-        Injection::Status { status: 0x01, performed: false },
+        Injection::Status(InjectedStatus { status: 0x01, performed: false }),
     );
     for _ in 0..3 {
         assert!(matches!(
@@ -143,11 +146,17 @@ fn error_statuses_with_and_without_the_effect() {
     instrument.eject_sheet().unwrap();
     assert_eq!(sim.state().rollers, Rollers::Open);
     // An HS set answered 0x04 leaves the speed as it was.
-    sim.inject(Trigger::next(Mnemonic::Hs), Injection::Status { status: 0x04, performed: false });
+    sim.inject(
+        Trigger::next(Mnemonic::Hs),
+        Injection::Status(InjectedStatus { status: 0x04, performed: false }),
+    );
     assert!(instrument.set_head_speed(HeadSpeed::new(599).unwrap()).is_err());
     assert_eq!(sim.state().head_speed, 1000);
     // Every IS answered 0x01.
-    sim.inject(Trigger::every(Mnemonic::Is), Injection::Status { status: 0x01, performed: false });
+    sim.inject(
+        Trigger::every(Mnemonic::Is),
+        Injection::Status(InjectedStatus { status: 0x01, performed: false }),
+    );
     assert!(instrument.set_led(LedState::Ready).is_err());
     assert!(instrument.set_led(LedState::Ready).is_err());
     sim.clear_injections();
@@ -317,12 +326,12 @@ fn the_lamp_goes_off_by_itself() {
 fn the_paper_slips_after_a_row() {
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
-    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { mm: 4.0 });
+    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { by: Millimetres::new(4.0) });
     instrument.scan_moving(row(300)).unwrap();
-    assert!((sim.gripped_sheet().unwrap().placement().y_mm - 1.4).abs() < 1e-12);
+    assert!((sim.gripped_sheet().unwrap().placement().corner.y.get() - 1.4).abs() < 1e-12);
     instrument.head_position().unwrap();
     instrument.scan_moving(row(-300)).unwrap();
-    assert!((sim.gripped_sheet().unwrap().placement().y_mm - 5.4).abs() < 1e-12);
+    assert!((sim.gripped_sheet().unwrap().placement().corner.y.get() - 5.4).abs() < 1e-12);
 }
 
 #[test]
@@ -345,7 +354,7 @@ fn stale_stream_frames_and_an_oversized_stream() {
     assert_eq!(instrument.scan_stationary(ReadingCount::new(3).unwrap()).unwrap().len(), 4);
     sim.inject(
         Trigger::next(Mnemonic::Cs),
-        Injection::OversizedStream { frames: 13, frame_bytes: 65536 },
+        Injection::OversizedStream(OversizedFrames { frames: 13, frame_bytes: 65536 }),
     );
     assert!(matches!(
         instrument.scan_stationary(one()),
@@ -370,10 +379,10 @@ fn readings_skipped_over_part_of_a_row() {
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     // From X 0 the head passes chart x -100.8 to 50 mm; a 14 mm hole.
-    let (from_mm, to_mm) = (-50.0, -36.0);
+    let (from, to) = (Millimetres::new(-50.0), Millimetres::new(-36.0));
     sim.inject(
         Trigger::next(Mnemonic::Ms),
-        Injection::DropReadings { from_mm, to_mm, min_head_speed: None },
+        Injection::DropReadings(DroppedReadings { from, to, min_head_speed: None }),
     );
     let with_gap = instrument.scan_moving(row(600)).unwrap();
     // 14 mm at 2.5 mm a reading: 5 or 6 readings missing of 61.
@@ -381,7 +390,7 @@ fn readings_skipped_over_part_of_a_row() {
     // Only at a speed of 1000 or more: the slower scan is whole.
     sim.inject(
         Trigger::next(Mnemonic::Ms),
-        Injection::DropReadings { from_mm, to_mm, min_head_speed: Some(1001) },
+        Injection::DropReadings(DroppedReadings { from, to, min_head_speed: Some(1001) }),
     );
     instrument.head_position().unwrap();
     assert_eq!(instrument.scan_moving(row(-600)).unwrap().len(), 62);
@@ -426,7 +435,7 @@ fn alignment_scans_that_see_no_contrast_or_a_shifted_chart() {
     instrument.head_position().unwrap();
     sim.inject(
         Trigger::next(Matcher::Alignment(ScanDirection::Right)),
-        Injection::ShiftAlignmentScan(12),
+        Injection::ShiftAlignmentScan(XTicks::new(12)),
     );
     let shifted =
         instrument.scan_alignment(AlignmentScan::new(ScanDirection::Right, 100).unwrap()).unwrap();

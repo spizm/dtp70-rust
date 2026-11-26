@@ -9,10 +9,11 @@
 use std::time::Duration;
 
 use crate::spectral::PerBand;
-use crate::units::Band;
+use crate::units::{Band, XTicks, YTicks};
 
 /// The factory data and identity the unit reports. Every field is the payload of a
-/// status 00 reply (or the source of one), as sent on the wire.
+/// status 00 reply (or the source of one), as sent on the wire: the per-band tables hold
+/// the firmware's raw values, one per band.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Constants {
     /// `MN`: "DTP70" and a NUL, as on the unit.
@@ -27,12 +28,12 @@ pub struct Constants {
     pub scale_raw: [u16; 2],
     /// `FS wl`: actual centre wavelength x 100 per band (nominal less 0.5 nm; the unit's
     /// differ by up to 2.7 nm).
-    pub channel_wavelength: [u32; Band::COUNT],
+    pub channel_wavelength: PerBand<u32>,
     /// `LC wl`: lamp compensation x 1e7 per band (0.99375, as on the unit).
-    pub lamp_compensation: [u32; Band::COUNT],
+    pub lamp_compensation: PerBand<u32>,
     /// `LW wl`: plaque reflectance in percent x 1e6 per band (78.45 % at 400 nm, rising
     /// 0.04 % per nm).
-    pub plaque_reflectance: [i32; Band::COUNT],
+    pub plaque_reflectance: PerBand<i32>,
     /// `UR 0`, `UR 1`: UV ratios x 1e7 (0.3616 and 0.2220, as on the unit).
     pub uv_ratio: [u32; 2],
     /// The protected blob `GC` reads: 1280 bytes, zero but for an identity cross-talk
@@ -42,9 +43,9 @@ pub struct Constants {
     pub alignment_divisor: u8,
     /// `SS`: the 560 nm white baseline (15961, as on the unit).
     pub white_baseline: u16,
-    /// `GG 0` before the lamp has been lit in the simulation, seconds (4562, as on the
-    /// unit). The counter then adds the whole seconds the lamp is on.
-    pub lamp_usage_seconds: u32,
+    /// `GG 0` before the lamp has been lit in the simulation, as a lamp-on time (4562 s, as
+    /// on the unit; sent in whole seconds). The counter then adds the time the lamp is on.
+    pub lamp_usage: Duration,
     /// `MT`: the lamp temperature count, 0.0625 C each (0x01D9 = 29.56 C, as on the unit),
     /// unless replies were queued.
     pub lamp_temperature: u16,
@@ -68,8 +69,9 @@ impl Default for Constants {
                 chunk.copy_from_slice(&value.to_be_bytes());
             }
         }
-        let per_band = |value: fn(u32) -> u32| -> [u32; Band::COUNT] {
-            std::array::from_fn(|band| value(400 + 20 * u32::try_from(band).unwrap_or(0)))
+        // A raw factory table, from a function of each band's nominal wavelength, nm.
+        let per_band = |value: fn(u32) -> u32| -> PerBand<u32> {
+            PerBand::from_fn(|band| value(u32::from(band.wavelength_nm())))
         };
         Self {
             model: b"DTP70\0".to_vec(),
@@ -86,14 +88,14 @@ impl Default for Constants {
             ],
             scale_raw: [8198, 3459],
             channel_wavelength: per_band(|nm| nm * 100 - 50),
-            lamp_compensation: [9_937_500; Band::COUNT],
+            lamp_compensation: PerBand::new([9_937_500; Band::COUNT]),
             plaque_reflectance: per_band(|nm| 78_450_000 + (nm - 400) * 40_000)
                 .map(|value| i32::try_from(value).unwrap_or(i32::MAX)),
             uv_ratio: [3_616_000, 2_220_000],
             blob,
             alignment_divisor: 8,
             white_baseline: 15961,
-            lamp_usage_seconds: 4562,
+            lamp_usage: Duration::from_secs(4562),
             lamp_temperature: 0x01D9,
             header_temperature: 481,
         }
@@ -175,9 +177,9 @@ pub struct Mechanics {
     /// The true mm per Y tick (3459 / 32768).
     pub y_mm_per_tick: f64,
     /// The firmware's right X stop, ticks (941 on the unit): a row scan stops there.
-    pub x_stop: i32,
+    pub x_stop: XTicks,
     /// Y after `GP`, ticks (274 on the unit).
-    pub grip_y: i32,
+    pub grip_y: YTicks,
     /// Where diagonal moves end.
     pub diagonal_moves: DiagonalMoves,
 }
@@ -187,8 +189,8 @@ impl Default for Mechanics {
         Self {
             x_mm_per_tick: 8198.0 / 32768.0,
             y_mm_per_tick: 3459.0 / 32768.0,
-            x_stop: 941,
-            grip_y: 274,
+            x_stop: XTicks::new(941),
+            grip_y: YTicks::new(274),
             diagonal_moves: DiagonalMoves::Exact,
         }
     }

@@ -16,9 +16,11 @@ use crate::link::Link;
 use crate::mechanism::SheetAtStart;
 use crate::operator::{Armed, Measuring, Operator};
 use crate::protocol::command::ReadingCount;
-use crate::spectral::{ChannelWavelengths, CrossTalk, PlaqueReflectance, SpectralConstants};
+use crate::spectral::{
+    ChannelWavelengths, CrossTalk, PerBand, PlaqueReflectance, SpectralConstants,
+};
 use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
-use crate::units::ScaleFactors;
+use crate::units::{Band, ScaleFactors};
 
 pub(crate) mod golden;
 
@@ -315,12 +317,21 @@ pub(crate) fn letter_grid() -> ChartGrid {
 }
 
 /// Raw `FS` replies at the nominal wavelengths (400.00 to 700.00 nm).
-pub(crate) fn nominal_wavelengths_raw() -> [u32; 16] {
-    std::array::from_fn(|i| 40_000 + 2_000 * u32::try_from(i).unwrap_or(0))
+pub(crate) fn nominal_wavelengths_raw() -> PerBand<u32> {
+    PerBand::from_fn(|band| 100 * u32::from(band.wavelength_nm()))
 }
 
-/// The identity matrix as raw cross-talk entries (1.0 is 10,000,000 raw).
-pub(crate) fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
+/// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm steps
+/// (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
+pub(crate) fn unit_like_wavelengths_raw() -> PerBand<u32> {
+    let mut raw = PerBand::from_fn(|band| 39_950 + 2_000 * u32::try_from(band.index()).unwrap());
+    raw[Band::ALL[13]] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
+    raw
+}
+
+/// The identity matrix as raw cross-talk entries (1.0 is 10,000,000 raw), in the blob's
+/// layout.
+pub(crate) fn identity_cross_talk_raw() -> [[i32; Band::COUNT]; Band::COUNT] {
     std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 10_000_000 } else { 0 }))
 }
 
@@ -330,7 +341,7 @@ pub(crate) fn identity_cross_talk_raw() -> [[i32; 16]; 16] {
 pub(crate) fn flat_spectral_constants() -> SpectralConstants {
     SpectralConstants::new(
         ChannelWavelengths::from_raw(nominal_wavelengths_raw()).unwrap(),
-        PlaqueReflectance::from_raw([90_000_000; 16]).unwrap(),
+        PlaqueReflectance::from_raw(PerBand::new([90_000_000; Band::COUNT])).unwrap(),
         CrossTalk::from_raw(identity_cross_talk_raw()).unwrap(),
     )
     .unwrap()

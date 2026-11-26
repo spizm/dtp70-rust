@@ -11,11 +11,14 @@ use std::sync::LazyLock;
 
 use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use super::super::row::reading_step;
-use crate::align::{ChartMapping, InstrumentPoint};
+use crate::align::ChartMapping;
 use crate::chart::ChartPoint;
+use crate::mechanism::Setting;
+use crate::protocol::command::SampleRate;
+use crate::spectral::Spectrum;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
 use crate::test_support::unit_scale;
-use crate::units::{Angle, Band, Millimetres};
+use crate::units::{Angle, Band, HeadSpeed, Millimetres};
 
 /// A golden row geometry: the windows (with the forward offset of a left to right
 /// row), the generated row's phase, its first sample's distance past the left bar's
@@ -227,7 +230,11 @@ fn the_letter_rows_cut_to_the_golden_values() {
         grid_left: Millimetres::new(215.9 / 2.0 - 70.0),
         pitch: Millimetres::new(10.0),
         columns: 14,
-        reading_step: reading_step(&scale, 200, 100),
+        reading_step: reading_step(
+            &scale,
+            Setting::Known(HeadSpeed::new(200).unwrap()),
+            Setting::Known(SampleRate::PerSecond100),
+        ),
         patch_exclusion: Millimetres::new(0.0),
         forward_offset: Millimetres::new(0.0),
     };
@@ -236,21 +243,16 @@ fn the_letter_rows_cut_to_the_golden_values() {
         let samples: Vec<RowSample> = stream
             .iter()
             .map(|sample| RowSample {
-                x: mapping
-                    .to_chart(InstrumentPoint {
-                        x: sample.reading.head_x.into(),
-                        y: sample.reading.head_y.into(),
-                    })
-                    .x,
+                x: mapping.to_chart(sample.reading.head).x,
                 reflectance: state.reflectance(&spectral, sample),
             })
             .collect();
         let patches = cut_row(&windows, &samples);
         for (column, patch) in patches.iter().enumerate() {
             let name = format!("letter.row{row}.patch.{column}");
-            let spectrum = patch.map_or([0.0; Band::COUNT], |patch| *patch.spectrum.as_array());
-            assert_close(&name, &spectrum, &GOLDEN.values(&name));
-            let percent = spectrum[Band::WHITE_BASELINE.index()] * 100.0;
+            let spectrum = patch.map_or_else(Spectrum::default, |patch| patch.spectrum);
+            assert_close(&name, spectrum.as_array(), &GOLDEN.values(&name));
+            let percent = spectrum[Band::WHITE_BASELINE] * 100.0;
             let difference = (percent - REFERENCE_560[row][column]).abs();
             largest = largest.max(difference);
             total += difference;
