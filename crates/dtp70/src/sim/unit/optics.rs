@@ -54,8 +54,8 @@ impl Unit {
         if self.lamp.on {
             on_time = on_time.saturating_add(at.saturating_sub(self.lamp.changed_at));
         }
-        let seconds = u32::try_from(on_time.as_secs()).unwrap_or(u32::MAX);
-        self.constants.lamp_usage_seconds.saturating_add(seconds)
+        let usage = self.constants.lamp_usage.saturating_add(on_time);
+        u32::try_from(usage.as_secs()).unwrap_or(u32::MAX)
     }
 
     /// The lamp at a stream's start, `at`: `LM 1` lights it (an `AS` lights it whatever

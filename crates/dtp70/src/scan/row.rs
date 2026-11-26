@@ -3,12 +3,12 @@
 
 use log::debug;
 
-use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
+use crate::align::{ChartMapping, NotFiniteTicks, RUNUP};
 use crate::chart::{ChartOffset, ChartPoint, no_patch_window, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
-use crate::mechanism::{x_outside_travel_after_move, x_travel_after_move};
+use crate::mechanism::{Setting, x_outside_travel_after_move, x_travel_after_move};
 use crate::options::Tolerances;
-use crate::protocol::command::{FormError, Position, TickOffset};
+use crate::protocol::command::{FormError, Position, SampleRate, TickOffset};
 use crate::spectral::Sample;
 use crate::units::{AxisX, HeadSpeed, Millimetres, ScaleFactors, XSubTicks, XTicks};
 
@@ -36,7 +36,7 @@ const GAP_STEP_FACTOR: f64 = 1.5;
 
 /// ... if it is also larger than one expected step by at least this many ticks
 /// (positions are whole ticks).
-const GAP_MIN_EXTRA_TICKS: f64 = 2.0;
+const GAP_MIN_EXTRA: XSubTicks = XSubTicks::new(2.0);
 
 /// The head speed rule: `ExpectedReads + 1 +` [`READ_MARGIN_STEPS`] reading steps across
 /// the patch window ([`patch_window`]), in ticks/s, not truncated. Capped at
@@ -49,11 +49,12 @@ pub(crate) fn row_head_speed(
     patch_width: Millimetres,
     tolerances: &Tolerances,
     expected_reads: f64,
-    sample_rate: u16,
+    sample_rate: Setting<SampleRate>,
     scale: &ScaleFactors,
     max_head_speed: HeadSpeed,
 ) -> Result<f64, ChartError> {
     let window = patch_window(patch_width, tolerances);
+    let sample_rate = sample_rate.readings_per_second();
     if window.get() <= 0.0 || sample_rate == 0 {
         debug!(
             "patch {:.1} mm leaves no window ({:.2} mm) at SR {sample_rate}",
@@ -85,7 +86,13 @@ pub(crate) fn row_head_speed(
 /// The head travel from one reading of a row scan to the next: `head_speed /
 /// sample_rate` X ticks, in mm; 0 at a sample rate of 0.
 #[must_use]
-pub(crate) fn reading_step(scale: &ScaleFactors, head_speed: u16, sample_rate: u16) -> Millimetres {
+pub(crate) fn reading_step(
+    scale: &ScaleFactors,
+    head_speed: Setting<HeadSpeed>,
+    sample_rate: Setting<SampleRate>,
+) -> Millimetres {
+    let (head_speed, sample_rate) =
+        (head_speed.ticks_per_second(), sample_rate.readings_per_second());
     if sample_rate > 0 {
         scale.to_mm(XSubTicks::new(f64::from(head_speed))) / f64::from(sample_rate)
     } else {
@@ -112,6 +119,19 @@ pub(crate) fn settable_head_speed(ticks_per_second: i64) -> Result<HeadSpeed, Fo
     let speed =
         u16::try_from(ticks_per_second).map_err(|_| HeadSpeed::out_of_range(ticks_per_second));
     speed.and_then(HeadSpeed::new).map_err(FormError::OutOfRange)
+}
+
+/// The head speed in force, `speed`, as a speed to set again.
+///
+/// # Errors
+///
+/// [`FormError::OutOfRange`] if it is a speed the instrument reported outside 50..=1000
+/// ticks/s, as [`settable_head_speed`].
+pub(crate) fn settable_speed_in_force(speed: Setting<HeadSpeed>) -> Result<HeadSpeed, FormError> {
+    match speed {
+        Setting::Known(speed) => Ok(speed),
+        Setting::OutOfRange(ticks_per_second) => settable_head_speed(i64::from(ticks_per_second)),
+    }
 }
 
 /// A left to right row as the run-up fit sees it, in chart mm.
@@ -161,7 +181,7 @@ impl RunUpFit {
     }
 }
 
-/// Fits a left to right row and its [`RUNUP_TICKS`] run-up at each end into the X travel
+/// Fits a left to right row and its [`RUNUP`] run-up at each end into the X travel
 /// (-10 to 940 ticks, narrowed by the tick the move to the row's start may leave). The
 /// run-up at the end that would cross a limit is shortened, one correction per round for
 /// at most [`RUNUP_FIT_ROUNDS`] rounds, then the fit is tested once more.
@@ -177,7 +197,7 @@ pub(crate) fn fit_row_runup(
     row: RowLine,
 ) -> Result<RunUpFit, NotFiniteTicks> {
     let scale = mapping.scale();
-    let runup = scale.to_mm(XTicks::new(RUNUP_TICKS));
+    let runup = scale.to_mm(RUNUP);
     let (mut runin, mut runout) = (runup, runup);
     let travel = x_travel_after_move();
     let (x_min_after_move, x_max_after_move) = (*travel.start(), *travel.end());
@@ -291,13 +311,19 @@ pub(crate) struct RowGaps {
 /// Looks for readings the instrument skipped in a row scan: consecutive readings lie
 /// `head speed / sample rate` ticks apart in X (less while the head speeds up or slows
 /// down at the row's ends). A step larger than [`GAP_STEP_FACTOR`] expected steps, and
-/// larger than one by at least [`GAP_MIN_EXTRA_TICKS`], is a gap with about `step /
+/// larger than one by at least [`GAP_MIN_EXTRA`], is a gap with about `step /
 /// expected - 1` readings missing (at least 1).
 #[must_use]
-pub(crate) fn find_row_gaps(samples: &[Sample], head_speed: u16, sample_rate: u16) -> RowGaps {
+pub(crate) fn find_row_gaps(
+    samples: &[Sample],
+    head_speed: Setting<HeadSpeed>,
+    sample_rate: Setting<SampleRate>,
+) -> RowGaps {
+    let (head_speed, sample_rate) =
+        (head_speed.ticks_per_second(), sample_rate.readings_per_second());
     let step_ticks =
         if sample_rate > 0 { f64::from(head_speed) / f64::from(sample_rate) } else { 0.0 };
-    let gap_limit_ticks = (GAP_STEP_FACTOR * step_ticks).max(step_ticks + GAP_MIN_EXTRA_TICKS);
+    let gap_limit_ticks = (GAP_STEP_FACTOR * step_ticks).max(step_ticks + GAP_MIN_EXTRA.get());
     let mut gaps = Vec::new();
     let mut largest_step_ticks = 0;
     for (index, [before, after]) in samples.array_windows().enumerate() {

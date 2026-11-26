@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use crate::spectral::PerBand;
-use crate::units::Band;
+use crate::units::{Band, XTicks, YTicks};
 
 /// The factory data and identity the unit reports. Every field is the payload of a
 /// status 00 reply (or the source of one), as sent on the wire: the per-band tables hold
@@ -43,9 +43,9 @@ pub struct Constants {
     pub alignment_divisor: u8,
     /// `SS`: the 560 nm white baseline (15961, as on the unit).
     pub white_baseline: u16,
-    /// `GG 0` before the lamp has been lit in the simulation, seconds (4562, as on the
-    /// unit). The counter then adds the whole seconds the lamp is on.
-    pub lamp_usage_seconds: u32,
+    /// `GG 0` before the lamp has been lit in the simulation, as a lamp-on time (4562 s, as
+    /// on the unit; sent in whole seconds). The counter then adds the time the lamp is on.
+    pub lamp_usage: Duration,
     /// `MT`: the lamp temperature count, 0.0625 C each (0x01D9 = 29.56 C, as on the unit),
     /// unless replies were queued.
     pub lamp_temperature: u16,
@@ -95,7 +95,7 @@ impl Default for Constants {
             blob,
             alignment_divisor: 8,
             white_baseline: 15961,
-            lamp_usage_seconds: 4562,
+            lamp_usage: Duration::from_secs(4562),
             lamp_temperature: 0x01D9,
             header_temperature: 481,
         }
@@ -177,9 +177,9 @@ pub struct Mechanics {
     /// The true mm per Y tick (3459 / 32768).
     pub y_mm_per_tick: f64,
     /// The firmware's right X stop, ticks (941 on the unit): a row scan stops there.
-    pub x_stop: i32,
+    pub x_stop: XTicks,
     /// Y after `GP`, ticks (274 on the unit).
-    pub grip_y: i32,
+    pub grip_y: YTicks,
     /// Where diagonal moves end.
     pub diagonal_moves: DiagonalMoves,
 }
@@ -189,8 +189,8 @@ impl Default for Mechanics {
         Self {
             x_mm_per_tick: 8198.0 / 32768.0,
             y_mm_per_tick: 3459.0 / 32768.0,
-            x_stop: 941,
-            grip_y: 274,
+            x_stop: XTicks::new(941),
+            grip_y: YTicks::new(274),
             diagonal_moves: DiagonalMoves::Exact,
         }
     }

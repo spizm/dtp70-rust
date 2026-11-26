@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::protocol::command::{Mnemonic, ScanDirection};
 use crate::protocol::frame::EVENT_ID;
 use crate::transport::TransportError;
-use crate::units::Millimetres;
+use crate::units::{Millimetres, XTicks};
 
 use super::wire::{TOKEN_BUTTON_PRESSED, TOKEN_LAMP_OFF, event};
 
@@ -209,7 +209,7 @@ pub enum Injection {
     /// An `AS` sees no contrast: every record has this count.
     FlatAlignmentScan(u16),
     /// An `AS` sees the sheet this many X ticks further right than it is.
-    ShiftAlignmentScan(i32),
+    ShiftAlignmentScan(XTicks),
 }
 
 /// A happening at a virtual time rather than at a command. It takes effect between
@@ -364,8 +364,8 @@ pub(crate) struct StreamTweaks {
     pub(crate) drop_readings: Vec<DroppedReadings>,
     /// [`Injection::FlatAlignmentScan`]: the last one's count.
     pub(crate) flat_alignment: Option<u16>,
-    /// [`Injection::ShiftAlignmentScan`]: the shifts added up, ticks.
-    pub(crate) alignment_shift: i32,
+    /// [`Injection::ShiftAlignmentScan`]: the shifts added up.
+    pub(crate) alignment_shift: XTicks,
 }
 
 /// The frames an [`Injection::OversizedStream`] adds after the header record.
@@ -466,15 +466,15 @@ mod tests {
             Injection::ReplaceReply(vec![2]),
             Injection::PaperSlip { by: Millimetres::new(1.0) },
             Injection::PaperSlip { by: Millimetres::new(2.0) },
-            Injection::ShiftAlignmentScan(3),
-            Injection::ShiftAlignmentScan(4),
+            Injection::ShiftAlignmentScan(XTicks::new(3)),
+            Injection::ShiftAlignmentScan(XTicks::new(4)),
             Injection::LampOff(EventPlacement::AfterReply),
         ]);
         let FirmwareEffects { status, extras, paper_slips, stream, .. } = effects.firmware;
         assert_eq!(status, Some(InjectedStatus { status: 0x05, performed: false }));
         assert_eq!(extras.replace, Some(vec![2]));
         assert_eq!(paper_slips, [Millimetres::new(1.0), Millimetres::new(2.0)]);
-        assert_eq!(stream.alignment_shift, 7);
+        assert_eq!(stream.alignment_shift, XTicks::new(7));
         assert!(extras.lamp_off);
         assert_eq!(extras.after, [event(EVENT_ID, TOKEN_LAMP_OFF)]);
         assert!(extras.before.is_empty() && !effects.transport.short_write);

@@ -3,7 +3,7 @@
 
 use log::{debug, info};
 
-use super::RUNUP_TICKS;
+use super::RUNUP;
 use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::{ChartMapping, SubTickPosition};
 use super::moves::move_to_chart_point_plus_x;
@@ -116,7 +116,7 @@ pub(super) fn plan_window(
         }
     };
     let forward_offset_pair = forward_offset_pair && direction == ScanDirection::Left;
-    let run_ups = if forward_offset_pair { 2 * RUNUP_TICKS.unsigned_abs() } else { 0 };
+    let run_ups = if forward_offset_pair { 2 * RUNUP.unsigned_abs() } else { 0 };
     let steps = match u16::try_from(steps) {
         Ok(steps) if u32::from(steps) + run_ups <= u32::from(direction.max_steps()) => steps,
         _ => {
@@ -133,11 +133,7 @@ pub(super) fn plan_window(
     let Position { x: start_x, y: start_y } = start_ticks;
     let (low_x, high_x, end_y) = if forward_offset_pair {
         let pair_steps = XTicks::new(i32::from(steps));
-        (
-            start_x.saturating_sub(pair_steps),
-            start_x.saturating_add(XTicks::new(RUNUP_TICKS)),
-            start_y,
-        )
+        (start_x.saturating_sub(pair_steps), start_x.saturating_add(RUNUP), start_y)
     } else {
         let end = start_ticks.saturating_add(direction.travel(steps));
         (start_x.min(end.x), start_x.max(end.x), end.y)
@@ -208,22 +204,24 @@ fn scan_forward_offset_pair<T: Transport, C: Clock>(
     let HeadPosition::Known { x: head_x, .. } = instrument.mechanism().position() else {
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
-    let window_start_x = head_x.get().saturating_sub(RUNUP_TICKS);
+    let window_start_x = head_x.saturating_sub(RUNUP);
     let room = window_start_x
-        .saturating_sub(i32::from(steps))
-        .saturating_sub(x_travel_after_move().start().get());
-    let runout = if room < RUNUP_TICKS {
+        .saturating_sub(XTicks::new(i32::from(steps)))
+        .saturating_sub(*x_travel_after_move().start());
+    let runout = if room < RUNUP {
+        let runout = room.max(XTicks::ZERO);
         info!(
             " Edge scan run-out shortened to {} ticks by the X travel limit (window from X \
-             {window_start_x})",
-            room.max(0)
+             {})",
+            runout.get(),
+            window_start_x.get()
         );
-        room.max(0)
+        runout
     } else {
-        RUNUP_TICKS
+        RUNUP
     };
     let result = scan_forward_offset_pair_with_runout(instrument, divisor, scale, steps, runout);
-    Ok(WindowScan::Pair { runout: XTicks::new(runout), result })
+    Ok(WindowScan::Pair { runout, result })
 }
 
 /// The two scans of the forward-offset pair with the run-out decided.
@@ -232,11 +230,11 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
     divisor: AlignmentDivisor,
     scale: &ScaleFactors,
     steps: u16,
-    runout: i32,
+    runout: XTicks,
 ) -> Result<Option<(SubTickPosition, Millimetres)>, Error> {
-    let total = u16::try_from(i32::from(steps) + RUNUP_TICKS + runout).unwrap_or(u16::MAX);
+    let total = u16::try_from(i32::from(steps) + RUNUP.get() + runout.get()).unwrap_or(u16::MAX);
     let (runup_records, runout_records) =
-        (RUNUP_TICKS.unsigned_abs() as usize, runout.unsigned_abs() as usize);
+        (RUNUP.unsigned_abs() as usize, runout.unsigned_abs() as usize);
 
     let right_to_left = AlignmentScan::new(ScanDirection::Left, total)?;
     let Some(right_to_left) = scan_for_edge(
@@ -301,7 +299,7 @@ pub(super) fn scan_edge_window<T: Transport, C: Clock>(
             WindowPlan::NoEdge => return Ok(WindowScan::NoEdge),
             WindowPlan::OutsideLimits(error) => return Ok(WindowScan::OutsideLimits(error)),
         };
-    let extra_x = if forward_offset_pair { RUNUP_TICKS } else { 0 };
+    let extra_x = if forward_offset_pair { RUNUP } else { XTicks::ZERO };
     move_to_chart_point_plus_x(instrument, mapping, start, extra_x)?;
     if forward_offset_pair {
         return scan_forward_offset_pair(instrument, divisor, &mapping.scale(), steps);

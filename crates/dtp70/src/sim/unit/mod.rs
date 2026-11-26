@@ -240,7 +240,7 @@ impl Unit {
     /// idle), the lamp off, the head at 0, 0, at virtual time 0.
     pub(crate) fn new(config: UnitConfig) -> Self {
         let (grip, y) = match config.gripped {
-            Some(sheet) => (Grip::Closed(Some(Box::new(sheet))), config.mechanics.grip_y),
+            Some(sheet) => (Grip::Closed(Some(Box::new(sheet))), config.mechanics.grip_y.get()),
             None => (Grip::Open, 0),
         };
         Self {

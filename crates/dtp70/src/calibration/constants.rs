@@ -10,6 +10,8 @@
 //! or why it is missing; [`LoadedConstants::usable`] turns that into the
 //! [`CalibrationConstants`] a page reads with, or the reason a sheet hold is refused.
 
+use std::time::Duration;
+
 use log::{debug, info};
 
 use crate::error::{CalibrationError, Constant, Error};
@@ -50,8 +52,9 @@ pub struct LoadedConstants {
     pub uv_references: Option<UvReferences>,
     /// The lamp temperature at start-up (`MT`), if read.
     pub lamp_temperature: Option<Celsius>,
-    /// The lamp usage counter (`GG 00`) at start-up, if read.
-    pub lamp_usage: Option<u32>,
+    /// The lamp usage counter (`GG 00`) at start-up, if read: the lamp's on time, whole
+    /// seconds.
+    pub lamp_usage: Option<Duration>,
 }
 
 impl LoadedConstants {
@@ -146,9 +149,11 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
     if let Some(temperature) = lamp_temperature {
         info!("lamp temperature: {temperature}");
     }
-    let lamp_usage = instrument.soft_query(Instrument::lamp_usage, "GG 00")?;
+    let lamp_usage = instrument
+        .soft_query(Instrument::lamp_usage, "GG 00")?
+        .map(|seconds| Duration::from_secs(u64::from(seconds)));
     if let Some(usage) = lamp_usage {
-        info!("lamp usage counter: {usage}");
+        info!("lamp usage counter: {}", usage.as_secs());
     }
     let constants = LoadedConstants {
         scale,

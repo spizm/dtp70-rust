@@ -52,7 +52,9 @@ pub(crate) use moves::move_to_chart_point;
 pub(crate) use page::{locate_chart, nominal_mapping, read_alignment_divisor};
 pub(crate) use row::align_before_row;
 
+use crate::units::XTicks;
+
 /// Ticks of run-up the instrument needs to reach speed: a left to right row starts this
 /// far before its first bar centre, and the forward-offset scans drop this many records
 /// at each end.
-pub(crate) const RUNUP_TICKS: i32 = 61;
+pub(crate) const RUNUP: XTicks = XTicks::new(61);

@@ -171,7 +171,7 @@ impl<F: Frame> Sub for Offset<F> {
 }
 
 /// Shortest direction [`Rigid::fitting`] accepts, mm.
-const FIT_MIN_LENGTH_MM: f64 = 1e-9;
+const FIT_MIN_LENGTH: Millimetres = Millimetres::new(1e-9);
 
 /// A rigid transform from frame `From` to frame `To`: a rotation about `From`'s origin,
 /// then a translation that puts that origin at [`Rigid::origin`]. No scale.
@@ -220,7 +220,7 @@ impl<From: Frame, To: Frame> Rigid<From, To> {
     ) -> Option<Self> {
         let toward_length_mm = toward.length_mm();
         let along_length_mm = along.length_mm();
-        if toward_length_mm < FIT_MIN_LENGTH_MM || along_length_mm < FIT_MIN_LENGTH_MM {
+        if toward_length_mm < FIT_MIN_LENGTH.get() || along_length_mm < FIT_MIN_LENGTH.get() {
             return None;
         }
         let (toward_x, toward_y) = (toward.x.get(), toward.y.get());

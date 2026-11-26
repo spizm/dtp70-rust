@@ -26,7 +26,7 @@ const MOVE_UNCERTAINTY_TICKS: u32 = 1;
 
 /// Largest reverse (negative Y) feed of one move, mm. 20 mm was accepted by the unit and
 /// repeatable; a driver rule.
-const MAX_REVERSE_FEED_MM: f64 = 20.0;
+const MAX_REVERSE_FEED: Millimetres = Millimetres::new(20.0);
 
 /// Largest sheet rotation the driver accepts, either way: the limit of a diagonal row
 /// scan, and the alignment's. 1 degree.
@@ -283,12 +283,11 @@ impl Mechanism {
         })
     }
 
-    /// The longest reverse feed of one move: [`MAX_REVERSE_FEED_MM`] in whole ticks (189
+    /// The longest reverse feed of one move: [`MAX_REVERSE_FEED`] in whole ticks (189
     /// with the unit's scale).
     #[must_use]
     pub(crate) fn max_reverse_feed(&self) -> YTicks {
-        let max_reverse_feed = Millimetres::new(MAX_REVERSE_FEED_MM);
-        let ticks = whole_ticks(self.scale.to_ticks::<AxisY>(max_reverse_feed).get().floor());
+        let ticks = whole_ticks(self.scale.to_ticks::<AxisY>(MAX_REVERSE_FEED).get().floor());
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
     }
 

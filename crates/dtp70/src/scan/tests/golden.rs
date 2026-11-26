@@ -13,10 +13,12 @@ use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use super::super::row::reading_step;
 use crate::align::ChartMapping;
 use crate::chart::ChartPoint;
+use crate::mechanism::Setting;
+use crate::protocol::command::SampleRate;
 use crate::spectral::Spectrum;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
 use crate::test_support::unit_scale;
-use crate::units::{Angle, Band, Millimetres};
+use crate::units::{Angle, Band, HeadSpeed, Millimetres};
 
 /// A golden row geometry: the windows (with the forward offset of a left to right
 /// row), the generated row's phase, its first sample's distance past the left bar's
@@ -228,7 +230,11 @@ fn the_letter_rows_cut_to_the_golden_values() {
         grid_left: Millimetres::new(215.9 / 2.0 - 70.0),
         pitch: Millimetres::new(10.0),
         columns: 14,
-        reading_step: reading_step(&scale, 200, 100),
+        reading_step: reading_step(
+            &scale,
+            Setting::Known(HeadSpeed::new(200).unwrap()),
+            Setting::Known(SampleRate::PerSecond100),
+        ),
         patch_exclusion: Millimetres::new(0.0),
         forward_offset: Millimetres::new(0.0),
     };

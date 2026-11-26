@@ -301,7 +301,7 @@ impl Unit {
                     self.grip = Grip::Closed(sheet.cloned().map(Box::new));
                     self.next_sheet = self.next_sheet.saturating_add(1);
                 }
-                self.head = HeadPosition { x: 0, y: self.mechanics.grip_y };
+                self.head = HeadPosition { x: 0, y: self.mechanics.grip_y.get() };
                 self.timing.grip
             }
             Op::Eject => {

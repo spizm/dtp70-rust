@@ -435,7 +435,7 @@ fn alignment_scans_that_see_no_contrast_or_a_shifted_chart() {
     instrument.head_position().unwrap();
     sim.inject(
         Trigger::next(Matcher::Alignment(ScanDirection::Right)),
-        Injection::ShiftAlignmentScan(12),
+        Injection::ShiftAlignmentScan(XTicks::new(12)),
     );
     let shifted =
         instrument.scan_alignment(AlignmentScan::new(ScanDirection::Right, 100).unwrap()).unwrap();

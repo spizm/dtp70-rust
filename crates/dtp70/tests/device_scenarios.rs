@@ -1009,7 +1009,7 @@ fn the_calibration_checks_in_a_read() {
 
     sim.update_constants(|constants| {
         constants.white_baseline = 20_000;
-        constants.lamp_usage_seconds = 360 * 3600 + 1;
+        constants.lamp_usage = Duration::from_secs(360 * 3600 + 1);
     });
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     let calibration = &reading.info().calibration;
@@ -1018,7 +1018,7 @@ fn the_calibration_checks_in_a_read() {
     sim.update_constants(|constants| constants.white_baseline = 15_961);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     assert_eq!(reading.info().calibration.last_warning, Some(HealthWarning::LampLife));
-    sim.update_constants(|constants| constants.lamp_usage_seconds = 4562);
+    sim.update_constants(|constants| constants.lamp_usage = Duration::from_secs(4562));
 
     sim.update_optics(|optics| optics.dark_reference = 0.03);
     let error = read_and_release(&mut dtp70, &chart).unwrap_err();

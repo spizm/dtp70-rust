@@ -29,15 +29,10 @@ pub(super) struct ScanRecords {
     start: Position,
 }
 
-/// Whether a record's position on one axis, from the scan's start `start` there, lies
-/// within [`POSITION_TOLERANCE_TICKS`] of `expected`.
-fn record_near<A: Axis>(
-    divisor: AlignmentDivisor,
-    start: Ticks<A>,
-    record: i16,
-    expected: Ticks<A>,
-) -> bool {
-    (divisor.to_ticks(start, f64::from(record)) - SubTicks::from(expected)).get().abs()
+/// Whether a record's position on one axis, `record` from the scan's start `start` there,
+/// lies within [`POSITION_TOLERANCE_TICKS`] of `expected`.
+fn record_near<A: Axis>(start: Ticks<A>, record: SubTicks<A>, expected: Ticks<A>) -> bool {
+    (SubTicks::from(start) + record - SubTicks::from(expected)).get().abs()
         <= POSITION_TOLERANCE_TICKS
 }
 
@@ -45,17 +40,16 @@ fn record_near<A: Axis>(
 /// head stopped, which confirms the record units assumed: 1/`AF` tick from the start.
 pub(super) fn records_fit_scan(
     samples: &[AlignmentSample],
-    divisor: AlignmentDivisor,
     start: Position,
     stop: Position,
 ) -> bool {
     let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
         return true;
     };
-    record_near(divisor, start.x, first.x, start.x)
-        && record_near(divisor, start.y, first.y, start.y)
-        && record_near(divisor, start.x, last.x, stop.x)
-        && record_near(divisor, start.y, last.y, stop.y)
+    record_near(start.x, first.x, start.x)
+        && record_near(start.y, first.y, start.y)
+        && record_near(start.x, last.x, stop.x)
+        && record_near(start.y, last.y, stop.y)
 }
 
 /// `AS 540 n dir 0` from the current position, which must be known, then `XY`. **Moves
@@ -72,7 +66,7 @@ pub(super) fn alignment_scan<T: Transport, C: Clock>(
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
     let records = instrument.scan_alignment(scan)?;
-    let samples = decode_records(&records);
+    let samples = decode_records(&records, divisor);
     if samples.len() != usize::from(scan.steps()) {
         debug!(
             "AS n {} dir {} returned {} records",
@@ -111,7 +105,7 @@ pub(super) fn alignment_scan<T: Transport, C: Clock>(
         debug!("every AS count below {DARK_MAX_COUNTS}: lamp off during AS?");
         return Err(CalibrationError::LampReset.into());
     }
-    if !records_fit_scan(&samples, divisor, start, stop) {
+    if !records_fit_scan(&samples, start, stop) {
         debug!(
             "AS record positions don't fit the scan {} {} .. {} {}: the record units \
              assumed are wrong",
@@ -142,11 +136,8 @@ pub(super) fn scan_for_edge<T: Transport, C: Clock>(
     let edge = kept
         .filter(|&kept| kept > 0)
         .and_then(|kept| records.samples.get(trim_start..trim_start + kept))
-        .and_then(|samples| find_edge(samples, kind));
-    Ok(edge.map(|edge| SubTickPosition {
-        x: divisor.to_ticks(records.start.x, edge.x),
-        y: divisor.to_ticks(records.start.y, edge.y),
-    }))
+        .and_then(|samples| find_edge(samples, records.start, kind));
+    Ok(edge.map(|edge| edge.position))
 }
 
 /// A scan's length along one instrument axis, mm: an edge window's or a row check's

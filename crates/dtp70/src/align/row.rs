@@ -7,7 +7,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
 use super::scan::{AxisLength, scan_direction, scan_for_edge};
-use crate::chart::{APERTURE_MM, Chart, ChartOffset, ChartPoint};
+use crate::chart::{APERTURE, Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::protocol::command::{AlignmentScan, ScanDirection};
@@ -76,15 +76,14 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
     })?;
     let edge = mapping.to_chart(edge.trunc()?);
 
-    let aperture = Millimetres::new(APERTURE_MM);
     let (axis, offset, limit, measured, expected) = match check {
         RowCheck::Y { length, expected_y } => {
-            (AlignmentAxis::Y, expected_y - edge.y, (length - aperture) * 0.5, edge.y, expected_y)
+            (AlignmentAxis::Y, expected_y - edge.y, (length - APERTURE) * 0.5, edge.y, expected_y)
         }
         RowCheck::X { length, expected_x } => (
             AlignmentAxis::X,
             expected_x - edge.x,
-            (length.abs() - aperture) * 0.5,
+            (length.abs() - APERTURE) * 0.5,
             edge.x,
             expected_x,
         ),

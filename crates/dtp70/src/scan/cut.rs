@@ -16,7 +16,7 @@
 
 use std::ops::Range;
 
-use crate::chart::APERTURE_MM;
+use crate::chart::APERTURE;
 use crate::spectral::{PerBand, Spectrum};
 use crate::units::{Band, Millimetres};
 
@@ -100,7 +100,7 @@ pub(crate) fn samples_differ(sample: &Spectrum, neighbour: &Spectrum) -> bool {
 /// keeps its place, so it does not shift the later columns.
 #[must_use]
 pub(crate) fn find_runs(windows: &RowWindows, sample_x: &[Millimetres]) -> Vec<Option<Run>> {
-    let half_aperture = Millimetres::new(0.5 * APERTURE_MM);
+    let half_aperture = APERTURE * 0.5;
     let mut search = 0..sample_x.len();
     let forward_row = match (sample_x.first(), sample_x.last()) {
         (Some(first), Some(last)) if sample_x.len() > 1 => last > first,

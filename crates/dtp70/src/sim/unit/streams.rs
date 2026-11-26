@@ -138,7 +138,10 @@ impl Unit {
             let travelled = (f64::from(index) * speed / rate).min(distance);
             let fraction = if distance > 0.0 { travelled / distance } else { 0.0 };
             let head = HeadPosition {
-                x: from.x.saturating_add(sign * round_i32(travelled)).min(self.mechanics.x_stop),
+                x: from
+                    .x
+                    .saturating_add(sign * round_i32(travelled))
+                    .min(self.mechanics.x_stop.get()),
                 y: from.y.saturating_add(round_i32(fraction * f64::from(dy))),
             };
             let at = start.saturating_add(interval.saturating_mul(index));
@@ -157,7 +160,7 @@ impl Unit {
             at
         } else {
             self.head = HeadPosition {
-                x: from.x.saturating_add(dx).min(self.mechanics.x_stop),
+                x: from.x.saturating_add(dx).min(self.mechanics.x_stop.get()),
                 y: from.y.saturating_add(dy),
             };
             let end_at = start.saturating_add(interval.saturating_mul(count));
@@ -217,8 +220,10 @@ impl Unit {
             let y = from.y.saturating_add(step_y * step);
             let at = start.saturating_add(step_time.saturating_mul(index));
             let count = tweaks.flat_alignment.unwrap_or_else(|| {
-                let seen =
-                    self.aperture(HeadPosition { x: x.saturating_sub(tweaks.alignment_shift), y });
+                let seen = self.aperture(HeadPosition {
+                    x: x.saturating_sub(tweaks.alignment_shift.get()),
+                    y,
+                });
                 count_u16(self.counts(seen[Band::ALIGNMENT], Band::ALIGNMENT, at))
             });
             let record = [

@@ -14,11 +14,12 @@ use super::row::{
     RowLine, RowTravel, RunUpFit, check_row_samples, find_row_gaps, fit_row_runup, row_head_speed,
     settable_head_speed, truncated_speed,
 };
-use crate::align::{ChartMapping, RUNUP_TICKS};
+use crate::align::{ChartMapping, RUNUP};
 use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
+use crate::mechanism::Setting;
 use crate::options::{Tolerance, Tolerances};
-use crate::protocol::command::{FormError, Position, TickOffset};
+use crate::protocol::command::{FormError, Position, SampleRate, TickOffset};
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
 use crate::test_support::unit_scale;
 use crate::units::{Band, HeadSpeed, Millimetres, XTicks, YTicks};
@@ -291,12 +292,20 @@ fn zero_over_zero_counts_as_the_same() {
 // ---------------------------------------------------------------------------------------
 // The head speed rule
 
+/// `SR 100`, the rate the driver sets.
+const SR_100: Setting<SampleRate> = Setting::Known(SampleRate::PerSecond100);
+
+/// `HS ticks_per_second` in force.
+fn hs(ticks_per_second: u16) -> Setting<HeadSpeed> {
+    Setting::Known(HeadSpeed::new(ticks_per_second).unwrap())
+}
+
 fn speed(tolerances: &Tolerances, pitch: f64, expected: f64, cap: u16) -> Result<f64, ChartError> {
     row_head_speed(
         Millimetres::new(pitch),
         tolerances,
         expected,
-        100,
+        SR_100,
         &unit_scale(),
         HeadSpeed::new(cap).unwrap(),
     )
@@ -345,7 +354,7 @@ fn the_head_speed_rule() {
         Millimetres::new(10.0),
         &Tolerances::default(),
         3.0,
-        0,
+        Setting::OutOfRange(0),
         &unit_scale(),
         HeadSpeed::DEFAULT_ROW_MAX,
     );
@@ -369,7 +378,7 @@ fn the_run_up_fits_or_is_shortened() {
         outside @ RunUpFit::Outside { .. } => panic!("{outside:?}"),
     };
     let fit = fits(line(-75.0, 150.0));
-    let runup = unit_scale().to_mm(XTicks::new(RUNUP_TICKS));
+    let runup = unit_scale().to_mm(RUNUP);
     assert_eq!((fit.runin, fit.runout, fit.shortened), (runup, runup, false));
     // 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let fit = fits(line(-95.0, 190.0));
@@ -433,7 +442,7 @@ fn gaps_in_the_readings() {
     // HS 599, SR 100: 5.99 ticks per reading; a step above 8.985 ticks is a gap.
     let xs = [100, 106, 112, 118, 136, 142, 151, 157];
     let samples: Vec<Sample> = xs.iter().map(|&x| sample(x, 0, 53_400)).collect();
-    let gaps = find_row_gaps(&samples, 599, 100);
+    let gaps = find_row_gaps(&samples, hs(599), SR_100);
     // 18 ticks: about 2 missing; 9 ticks: 1.
     assert_eq!(
         gaps.gaps.iter().map(|gap| (gap.after, gap.missing)).collect::<Vec<_>>(),
@@ -442,8 +451,8 @@ fn gaps_in_the_readings() {
     assert_eq!((gaps.missing, gaps.largest_step_ticks), (3, 18));
     // Slow rows: the limit is at least one step plus 2 ticks.
     let samples: Vec<Sample> = [0, 1, 3, 4].iter().map(|&x| sample(x, 0, 53_400)).collect();
-    assert_eq!(find_row_gaps(&samples, 100, 100).missing, 0);
+    assert_eq!(find_row_gaps(&samples, hs(100), SR_100).missing, 0);
     let samples: Vec<Sample> = [0, 1, 5].iter().map(|&x| sample(x, 0, 53_400)).collect();
-    assert_eq!(find_row_gaps(&samples, 100, 100).missing, 3);
-    assert_eq!(find_row_gaps(&samples, 100, 0).missing, 0);
+    assert_eq!(find_row_gaps(&samples, hs(100), SR_100).missing, 3);
+    assert_eq!(find_row_gaps(&samples, hs(100), Setting::OutOfRange(0)).missing, 0);
 }
