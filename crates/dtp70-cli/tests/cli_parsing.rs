@@ -6,7 +6,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 use dtp70::usb::DeviceSelector;
 use dtp70::{Tolerance, TriggerMode};
-use dtp70_cli::cli::{Cli, Command, HeadAction, ReadArgs, StandardArg};
+use dtp70_cli::cli::{Cli, Command, HeadAction, ReadArgs};
 use dtp70_cli::colorimetry::CalibrationStandard;
 use dtp70_cli::error::{CliError, ExitStatus};
 use dtp70_cli::output::OutputFormat;
@@ -89,7 +89,7 @@ fn every_option_of_read_is_accepted() {
         "c.ti2",
         "o",
     ]);
-    assert_eq!(args.calstd, Some(StandardArg::Xrga));
+    assert_eq!(args.calstd, Some(CalibrationStandard::Xrga));
     assert_eq!(args.sheet.map(SheetNumber::get), Some(2));
     assert!(args.resume);
     let names: Vec<&str> =
@@ -241,11 +241,6 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     ] {
         assert!(help.contains(needed), "{needed}");
     }
-    // Every exit status is documented in the long help, with its meaning.
-    for status in ExitStatus::ALL {
-        let line = format!("{} {}", status.code(), flat(status.meaning()));
-        assert!(help.contains(&line), "{line}");
-    }
     let (kind, read_help) = refused(&["read", "--help"]);
     assert_eq!(kind, ErrorKind::DisplayHelp);
     let read_help = flat(&read_help);
@@ -282,6 +277,43 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     let (kind, short) = refused(&["-h"]);
     assert_eq!(kind, ErrorKind::DisplayHelp);
     assert!(short.lines().count() < 40, "{short}");
+}
+
+/// The exit-status list of the long help, which is made from
+/// `ExitStatus::meaning`, byte for byte.
+#[test]
+fn the_long_help_lists_every_exit_status() {
+    const EXIT_STATUS: &str = "
+Exit status:
+  0  done: the result or the chart is written, or the instrument was
+     listed, described or ejected, or the head moved
+  1  an internal error of the program (please report it)
+  2  bad command line, or an option value the driver or a chart's layout
+     refuses
+  3  the chart, the patch set, the partial file or an output path cannot
+     be used (an OUTPUT.partial left without --resume included); nothing
+     was read or made. Found before the instrument is opened, except a
+     sheet too wide for the head's travel, which is found once the
+     session has started
+  4  no instrument could be opened or initialised (none attached, no
+     permission, not a DTP70), or `list` found none
+  5  an instrument or measurement error ended the read, and you gave up
+     after it; or the session of `info` or `eject` could not be closed; or
+     `head` could not move the head
+  6  communication with the instrument failed: switch it off and on again
+  7  you gave up (q, Esc, or the instrument's button), or the program was
+     interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was
+     released first
+  8  the chart is not complete (a sheet was skipped, or --sheet left
+     sheets out); the sheets read are in OUTPUT.partial
+  9  sheets were read but the result or the partial file could not be
+     written (the message says where the readings were kept, if
+     anywhere); or `chart` could not write its files
+
+Environment:
+";
+    let (_, help) = refused(&["--help"]);
+    assert!(help.contains(&format!("head back home after the cleaning\n{EXIT_STATUS}")), "{help}");
 }
 
 #[test]

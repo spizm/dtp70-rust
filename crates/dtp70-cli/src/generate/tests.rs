@@ -1,5 +1,7 @@
 //! The chart maker end to end, on made-up patch sets.
 
+use std::fmt::Write as _;
+
 use dtp70::Tolerances;
 
 use super::layout::{DEFAULT_MARGIN, Paper};

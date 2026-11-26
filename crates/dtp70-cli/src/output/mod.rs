@@ -287,15 +287,18 @@ pub enum OutputError {
     Csv(#[from] csv::Error),
 }
 
-/// How a result is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// How a result is written: `--format ti3`, `json` or `csv`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, clap::ValueEnum)]
 pub enum OutputFormat {
     /// The CGATS `.ti3` of `chartread` ([`ti3`]).
     #[default]
+    #[value(help = "The CGATS file `chartread` writes, which `colprof` reads")]
     Ti3,
     /// One JSON document (`json`).
+    #[value(help = "One JSON document")]
     Json,
     /// One CSV table (`csv_text`).
+    #[value(help = "One CSV table")]
     Csv,
 }
 

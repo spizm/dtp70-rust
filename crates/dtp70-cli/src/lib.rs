@@ -26,9 +26,10 @@
 //! | [`console`] | The operator: prompts out, single keys in; [`console::ScriptedConsole`] (feature `simulate`) for tests |
 //! | `terminal` | The real console, in raw mode with the terminal restored on every exit |
 //! | `signals` | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
+//! | `stderr_line` | How a line on standard error ends and starts while a prompt has the terminal: what `terminal` records and `logger` and `signals` follow |
+//! | `session` | A command's session with the instrument: opened unless interrupted, closed with the hold of `signals` |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
-//! | [`commands`], `info` | `dtp70 info`, `list`, `eject` and `head` |
-//! | [`generate`] | `dtp70 chart`, which needs neither trait's instrument: it only reads and writes files |
+//! | [`commands`], `info` | `dtp70 info`, `list`, `eject` and `head`; `dtp70 chart` (`commands::generate`), which needs neither trait's instrument: it only reads and writes files |
 //! | [`error`] | [`error::CliError`] and the exit status of each |
 //! | `logger` | The log on standard error, from `-v` and `-q` |
 
@@ -47,5 +48,7 @@ mod info;
 mod logger;
 pub mod output;
 pub mod read;
+mod session;
 mod signals;
+mod stderr_line;
 mod terminal;

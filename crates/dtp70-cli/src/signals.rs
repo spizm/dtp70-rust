@@ -24,7 +24,7 @@ use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::Duration;
 
-use crate::terminal::log_line_start;
+use crate::stderr_line;
 
 /// Set by the signal handlers and by a Ctrl-C typed in raw mode; read by
 /// every poll for a key. Never cleared.
@@ -115,9 +115,9 @@ pub(crate) fn note_interrupt() {
         && !TOLD.swap(true, Ordering::SeqCst)
     {
         let mut err = io::stderr().lock();
-        let ending = crate::terminal::line_ending();
         // Nothing can be done about a closed standard error.
-        let _ = write!(err, "{}{STOPPING}{ending}", log_line_start());
+        let _ =
+            write!(err, "{}{STOPPING}{}", stderr_line::line_start(), stderr_line::line_ending());
         let _ = err.flush();
     }
 }

@@ -35,12 +35,12 @@ use crate::cgats::Document;
 use crate::chart::{Chart, ChartError, TI2_IDENTIFIER};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
-use crate::commands::{close_session, open_session, warn_on_close_error};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::{CliError, InputError, OutputFailure, SavedTo};
 use crate::files::{self, same_file};
 use crate::output::{Measurement, OutputFormat, Provenance, Timestamp, partial};
+use crate::session::{close_session, open_session, warn_on_close_error};
 
 /// The environment variable that gives the calibration standard, as in
 /// `ArgyllCMS`.
@@ -128,7 +128,7 @@ impl ReadPlan {
     ) -> Result<Self, CliError> {
         let options = args.driver.options(TriggerMode::OperatorOrButton)?;
         let standard = match (args.calstd, environment_standard) {
-            (Some(standard), _) => standard.into(),
+            (Some(standard), _) => standard,
             (None, Some(name)) => match name.parse::<CalibrationStandard>() {
                 Ok(standard) if standard.as_str() == name => standard,
                 _ => {

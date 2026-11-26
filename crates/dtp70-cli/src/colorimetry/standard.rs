@@ -21,18 +21,21 @@ use super::{Nanometres, lagrange_cubic};
 /// The wavelength at which a conversion gain is given.
 const GAIN_REFERENCE: Nanometres = Nanometres::new(550.0);
 
-/// A reflective calibration standard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// A reflective calibration standard: `--calstd XRDI`, `XRGA` or `GMDI`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, clap::ValueEnum)]
 pub enum CalibrationStandard {
     /// The historical X-Rite standard. The DTP70 is taken to measure to
     /// this one, as the other X-Rite DTP instruments do (assumed, not
     /// verified), and Argyll's default is to leave it unconverted.
     #[default]
+    #[value(name = "XRDI", help = "The instrument's own, unconverted")]
     Xrdi,
-    /// The historical Gretag-Macbeth standard.
-    Gmdi,
     /// The current X-Rite standard.
+    #[value(name = "XRGA", help = "The current X-Rite standard")]
     Xrga,
+    /// The historical Gretag-Macbeth standard.
+    #[value(name = "GMDI", help = "The Gretag-Macbeth standard")]
+    Gmdi,
 }
 
 impl CalibrationStandard {
