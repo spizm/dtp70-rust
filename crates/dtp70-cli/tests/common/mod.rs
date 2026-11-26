@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 pub(crate) mod flow;
+pub(crate) mod process;
 
 use dtp70_cli::output::Timestamp;
 

@@ -16,110 +16,66 @@
 
 mod common;
 
-use std::io::Write;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use common::process::dtp70;
 
-/// How long a run may take before the test gives up on it: a run against the
-/// simulated instrument takes a fraction of a second.
-const DEADLINE: Duration = Duration::from_secs(60);
-
-/// What a run of the binary did.
-struct Outcome {
-    code: i32,
-    stdout: String,
-    stderr: String,
-}
-
-/// Runs `dtp70 ARGS` with `stdin` on its standard input, in `dir`.
-fn dtp70(args: &[&str], stdin: &str, dir: &std::path::Path) -> Outcome {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dtp70"))
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    // The program may end before it has read everything.
-    let _ = input.write_all(stdin.as_bytes());
-    drop(input);
-    let started = Instant::now();
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if started.elapsed() > DEADLINE {
-            child.kill().unwrap();
-            panic!("dtp70 {args:?} did not end in {DEADLINE:?}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let output = child.wait_with_output().unwrap();
-    Outcome {
-        code: output.status.code().unwrap(),
-        stdout: String::from_utf8(output.stdout).unwrap(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
-    }
-}
-
-fn here() -> std::path::PathBuf {
-    std::env::temp_dir()
+/// A working directory for a run that writes no file: an empty one of its own.
+fn here() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
 }
 
 #[test]
 fn help_prints_the_usage_and_touches_nothing() {
-    let help = dtp70(&["--help"], "", &here());
+    let help = dtp70(&["--help"], "", here().path());
     assert_eq!(help.code, 0);
     assert!(help.stdout.contains("Usage: dtp70 [OPTIONS] <COMMAND>"), "{}", help.stdout);
     assert!(help.stdout.contains("Exit status:") && help.stderr.is_empty());
-    let short = dtp70(&["-h"], "", &here());
+    let short = dtp70(&["-h"], "", here().path());
     assert_eq!(short.code, 0);
-    let read = dtp70(&["read", "--help"], "", &here());
+    let read = dtp70(&["read", "--help"], "", here().path());
     assert_eq!(read.code, 0);
     assert!(read.stdout.contains("Usage: dtp70 read [OPTIONS] <CHART.ti2> <OUTPUT>"));
-    let sub = dtp70(&["help", "eject"], "", &here());
+    let sub = dtp70(&["help", "eject"], "", here().path());
     assert_eq!(sub.code, 0);
     assert!(sub.stdout.contains("sends nothing else"), "{}", sub.stdout);
     // Help wins over a chart that is not there: no file is read.
-    let help = dtp70(&["read", "--help", "no-such-chart.ti2", "out.ti3"], "", &here());
+    let help = dtp70(&["read", "--help", "no-such-chart.ti2", "out.ti3"], "", here().path());
     assert_eq!(help.code, 0);
 }
 
+/// `tests/cli_parsing.rs` checks the whole text; here, that it reaches
+/// standard output with status 0.
 #[test]
-fn version_prints_the_licence_line() {
-    let version = dtp70(&["--version"], "", &here());
+fn version_prints_the_version() {
+    let version = dtp70(&["--version"], "", here().path());
     assert_eq!(version.code, 0);
-    assert!(version.stdout.starts_with("dtp70 0.1.0\n"), "{}", version.stdout);
-    assert!(version.stdout.contains("GNU General Public License version 2 or later"));
-    assert!(version.stdout.contains("NO WARRANTY"));
+    let first = format!("dtp70 {}\n", env!("CARGO_PKG_VERSION"));
+    assert!(version.stdout.starts_with(&first), "{}", version.stdout);
 }
 
 #[test]
 fn a_bad_command_line_exits_with_the_usage_status() {
-    let none = dtp70(&[], "", &here());
+    let none = dtp70(&[], "", here().path());
     assert_eq!(none.code, 2);
     assert!(none.stderr.contains("Usage: dtp70"), "{}", none.stderr);
-    let unknown = dtp70(&["--frobnicate"], "", &here());
+    let unknown = dtp70(&["--frobnicate"], "", here().path());
     assert_eq!(unknown.code, 2);
     assert!(unknown.stderr.contains("unexpected argument"), "{}", unknown.stderr);
 }
 
 #[test]
 fn the_simulated_instrument_lists_and_describes_itself() {
-    let list = dtp70(&["--simulate", "list"], "", &here());
+    let list = dtp70(&["--simulate", "list"], "", here().path());
     assert_eq!(list.code, 0, "{}", list.stderr);
     assert_eq!(list.stdout, "bus simulated address 1 serial SIM0001\n");
-    let info = dtp70(&["--simulate", "info", "--json"], "", &here());
+    let info = dtp70(&["--simulate", "info", "--json"], "", here().path());
     assert_eq!(info.code, 0, "{}", info.stderr);
     let json: serde_json::Value = serde_json::from_str(&info.stdout).unwrap();
     assert_eq!(json["model"], "DTP70");
-    let eject = dtp70(&["--simulate", "eject"], "", &here());
+    let eject = dtp70(&["--simulate", "eject"], "", here().path());
     assert_eq!(eject.code, 0, "{}", eject.stderr);
     assert!(eject.stdout.contains("if any, has been ejected"), "{}", eject.stdout);
     for (action, said) in [("clean", "optics cleaning position"), ("park", "parked")] {
-        let head = dtp70(&["--simulate", "head", action], "", &here());
+        let head = dtp70(&["--simulate", "head", action], "", here().path());
         assert_eq!(head.code, 0, "{}", head.stderr);
         assert!(head.stdout.contains(said), "{}", head.stdout);
     }
