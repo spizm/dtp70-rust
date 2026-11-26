@@ -171,19 +171,23 @@ fn interpolate_linear(
 /// side, else the first or last four, which extrapolates the cubic by up to
 /// one band at the ends.
 pub(crate) fn lagrange_cubic(values: &PerBand<f64>, wavelength: Nanometres) -> f64 {
-    let position =
-        (wavelength - FIRST_BAND) / (LAST_BAND - FIRST_BAND) * (Band::COUNT as f64 - 1.0);
-    let base = band_index(position).clamp(1, Band::COUNT - 3);
-    let Some(&[y0, y1, y2, y3]) = values.as_array().get(base - 1..base + 3) else {
-        return 0.0;
-    };
-    let x = |j: usize| (FIRST_BAND + BAND_SPACING * (base - 1 + j) as f64).get();
-    let (x0, x1, x2, x3) = (x(0), x(1), x(2), x(3));
-    let w = wavelength.get();
-    y0 * (w - x1) * (w - x2) * (w - x3) / ((x0 - x1) * (x0 - x2) * (x0 - x3))
-        + y1 * (w - x0) * (w - x2) * (w - x3) / ((x1 - x0) * (x1 - x2) * (x1 - x3))
-        + y2 * (w - x0) * (w - x1) * (w - x3) / ((x2 - x0) * (x2 - x1) * (x2 - x3))
-        + y3 * (w - x0) * (w - x1) * (w - x2) / ((x3 - x0) * (x3 - x1) * (x3 - x2))
+    // The window whose second band is the last at or below the wavelength, held to the
+    // first and last windows.
+    let below = band_index((wavelength - FIRST_BAND) / BAND_SPACING);
+    let [b0, b1, b2, b3, ..] = Band::ALL;
+    let window = Band::ALL.array_windows().fold([b0, b1, b2, b3], |chosen, &window| {
+        let [_, second, _, _] = window;
+        if second.index() <= below { window } else { chosen }
+    });
+    let [y0, y1, y2, y3] = window.map(|band| values[band]);
+    // The nodes are one band apart: in band units from the second node, the weights are
+    // the Lagrange basis polynomials at -1, 0, 1 and 2.
+    let [_, second, _, _] = window;
+    let t = (wavelength - Nanometres::from(second)) / BAND_SPACING;
+    y0 * (-t * (t - 1.0) * (t - 2.0) / 6.0)
+        + y1 * ((t + 1.0) * (t - 1.0) * (t - 2.0) / 2.0)
+        + y2 * (-(t + 1.0) * t * (t - 2.0) / 2.0)
+        + y3 * ((t + 1.0) * t * (t - 1.0) / 6.0)
 }
 
 /// CIE XYZ tristimulus values in percent: Y is 100 for a perfect diffuser.

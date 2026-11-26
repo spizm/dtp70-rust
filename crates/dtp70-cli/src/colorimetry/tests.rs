@@ -569,3 +569,36 @@ fn lightness() {
     assert!((Xyz { x: 0.0, y: 100.0, z: 0.0 }.lightness() - 100.0).abs() < 1e-9);
     assert!((Xyz { x: 0.0, y: 0.5, z: 0.0 }.lightness() - 903.3 * 0.005).abs() < 1e-9);
 }
+
+#[test]
+fn the_cubic_is_the_lagrange_cubic_through_the_four_bands_around_it() {
+    // An uneven spectrum, so every weight matters.
+    let values = PerBand::from_fn(|band| {
+        let i = band.index() as f64;
+        0.2 + 0.05 * i - 0.004 * i * i + 0.03 * (i * 1.7).sin()
+    });
+    // The general Lagrange form through the window of the four bands around `nm`, held to
+    // the first and last windows.
+    let general = |nm: f64| {
+        let first = band_index((nm - 400.0) / 20.0).clamp(1, 13) - 1;
+        let x = |j: usize| 400.0 + 20.0 * (first + j) as f64;
+        let y = |j: usize| values[Band::from_index(first + j).unwrap()];
+        (0..4)
+            .map(|j| {
+                let weight: f64 =
+                    (0..4).filter(|&k| k != j).map(|k| (nm - x(k)) / (x(j) - x(k))).product();
+                y(j) * weight
+            })
+            .sum::<f64>()
+    };
+    for tenth in 3800..=7200 {
+        let nm = f64::from(tenth) / 10.0;
+        let cubic = lagrange_cubic(&values, Nanometres::new(nm));
+        assert!((cubic - general(nm)).abs() < 1e-12, "{nm} nm: {cubic} vs {}", general(nm));
+    }
+    // At a band it is that band's value.
+    for band in Band::ALL {
+        let at = lagrange_cubic(&values, Nanometres::from(band));
+        assert!((at - values[band]).abs() < 1e-15, "{band}");
+    }
+}
