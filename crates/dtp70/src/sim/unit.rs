@@ -48,7 +48,8 @@ const ALIGNMENT_BAND: usize = 7;
 /// Half the side of the measuring aperture's sampling grid, in steps: points at
 /// (i x 1.7 / 6, j x 1.7 / 6) mm from the centre, -6 <= i, j <= 6, within a circle of 6
 /// steps (a 3.4 mm aperture). The offsets are computed as `i * 1.7 / 6.0`, in that order,
-/// so that the counts match the specification's mock to the last bit.
+/// so that the counts match the golden answers of `tests/fixtures/letter-replay.txt` to
+/// the last bit.
 const APERTURE_STEPS: i32 = 6;
 
 /// Lamp timer counts per second (5 ms units).
@@ -391,9 +392,10 @@ impl Op {
     }
 }
 
-/// Whether a frame is on the driver's allow list (`../dtp70/docs/command-reference.md`
-/// section 11): mnemonic, payload length, reply id and parameter ranges. Kept apart from
-/// the driver's own command types on purpose.
+/// Whether a frame is on the driver's allow list (the command forms of
+/// `protocol::command`): mnemonic, payload length, reply id and parameter ranges. Written
+/// out here apart from the driver's own command types on purpose, so that a mistake in
+/// them shows up as a violation instead of being mirrored.
 fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
     let stream = match reply_id {
         COMMAND_ID => false,
@@ -420,7 +422,7 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
         | (b"GC", 4, false) => true,
         (b"VI" | b"IS", 1, false) => byte <= 2,
         (b"SN", 1, false) => byte <= 3,
-        // ML 04, the optics cleaning position, is the vendor's; the unit answered it OK.
+        // ML 04 moves the head to the optics cleaning position; the unit answers it 00.
         (b"ML", 1, false) => byte <= 4,
         (b"FS" | b"LC" | b"LW", 2, false) => band(word(0)),
         (b"UR" | b"LM", 1, false) => byte <= 1,
@@ -452,9 +454,8 @@ fn on_allow_list(reply_id: u8, letters: [u8; 2], payload: &[u8]) -> bool {
 }
 
 /// Head X after `ML 04`, the optics cleaning position, ticks. Assumed, not measured: the
-/// vendor puts the head at the centre of the measurement path, taken here as a sheet's
-/// centre line, 122 mm right of the plaque at X 32: (32 x 8198 / 32768 + 122) / (8198 /
-/// 32768) = 519.6.
+/// centre of the measurement path, taken here as a sheet's centre line, 122 mm right of
+/// the plaque at X 32: (32 x 8198 / 32768 + 122) / (8198 / 32768) = 519.6.
 const OPTICS_CLEANING_X: i32 = 520;
 
 /// The band of a nominal wavelength, nm.

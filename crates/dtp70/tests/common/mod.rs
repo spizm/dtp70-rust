@@ -11,8 +11,9 @@ use dtp70::{
 /// A session on the simulated instrument.
 pub(crate) type SimDtp70 = Dtp70<SimulatedInstrument, SimulatedInstrument>;
 
-/// The largest difference of a band of a patch from the sim's truth that the C tests
-/// accept (`patch_err(vals) < 0.003` in `test_dtp70.c` and `test_core.c`).
+/// The largest difference of a band of a patch from the sim's truth that the device tests
+/// accept, in reflectance (0 to 1). A choice of these tests, not a property of the
+/// instrument.
 pub(crate) const PATCH_TOLERANCE: f64 = 0.003;
 
 /// The Letter calibration sheet's grid, `XY_ORIGIN "-65 165"`, as chartread passes it.

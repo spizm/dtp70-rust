@@ -173,8 +173,8 @@ fn a_stream_aborted_mid_page_cleans_up() {
 
 #[test]
 fn a_long_page_updates_the_calibration_mid_page() {
-    // An A4 sheet as printtarg -i 70 lays it out (17 x 25 patches of 10 mm, the grid top
-    // at 32 mm) at X 24.15 mm: mid-page calibration updates as the intervals fall due.
+    // An A4 sheet of 17 x 25 patches of 10 mm, the grid top at 32 mm, at X 24.15 mm:
+    // mid-page calibration updates as the intervals fall due.
     let a4 = Sheet::a4()
         .with_chart(
             PrintedChart::grid(17, 25)

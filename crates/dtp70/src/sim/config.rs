@@ -1,9 +1,10 @@
 //! What the simulated unit is: its factory data, its optics, its mechanics and its timing.
 //!
-//! The defaults are the unit as the specification's mock presents it
-//! (`../dtp70/driver/test/dtp70_mock.c`), which is where the reference command sequence
-//! comes from. Where the real unit is known to differ, the field's documentation says so,
-//! and [`Timing::unit`] gives the timing measured on the unit.
+//! The defaults are the simulated instrument's reference configuration, the one the golden
+//! sequences in `tests/fixtures/` were recorded with. Where the real unit is known to
+//! differ, the field's documentation says so; a field that gives no figure for the unit
+//! holds the reference configuration's own value, not one measured on the unit.
+//! [`Timing::unit`] gives the timing measured on the unit.
 
 use std::time::Duration;
 
@@ -152,15 +153,16 @@ impl Default for Optics {
     }
 }
 
-/// Where a diagonal move (`MH` with dx and dy both non-zero) ends.
+/// Where a diagonal move (`MH` with dx and dy both non-zero) ends. The unit sometimes
+/// ends one a tick off the target; the variants other than `Exact` model that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiagonalMoves {
     /// Exactly at the target.
     #[default]
     Exact,
-    /// One tick short in X, as one move on the unit did.
+    /// One tick short in X.
     XOneShort,
-    /// One tick further in Y, as six moves on the unit did.
+    /// One tick further in Y.
     YOneFurther,
 }
 
@@ -194,8 +196,9 @@ impl Default for Mechanics {
 /// How an alignment scan (`AS`) stamps its records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AlignmentStamps {
-    /// Record `i` (from 0) is read at the start plus `i` ticks and stamped `i x AF`, as
-    /// the specification's mock does (the reference sequence comes from it).
+    /// Record `i` (from 0) is read at the start plus `i` ticks and stamped `i x AF`: the
+    /// reference configuration (the golden sequences were recorded with it), not what the
+    /// unit does.
     #[default]
     FromStart,
     /// Record `i` is read at the start plus `i + 1` ticks and stamped `(i + 1) x AF`, as
@@ -206,8 +209,8 @@ pub enum AlignmentStamps {
 /// How the instrument's output is cut into the 64-byte packets the host reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Packets {
-    /// Every packet holds as many of the bytes waiting as fit, across frames (one
-    /// packet held two frames on the unit).
+    /// Every packet holds as many of the bytes waiting as fit, across frames, as on the
+    /// unit (a reply and its event 6 share a packet).
     #[default]
     Packed,
     /// Every packet ends at a frame boundary, as separate USB transfers do.
@@ -216,8 +219,8 @@ pub enum Packets {
 
 /// How long things take, in virtual time.
 ///
-/// The defaults are the specification mock's times, so that the lamp's drift and the
-/// recalibration intervals of a page read match the reference sequence. [`Timing::unit`]
+/// The defaults are the reference configuration's times, so that the lamp's drift and the
+/// recalibration intervals of a page read match the golden sequences. [`Timing::unit`]
 /// gives the times measured on the unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
@@ -235,7 +238,7 @@ pub struct Timing {
     pub location_move: Duration,
     /// Added to an `MH`'s travel time (|dx| + |dy|) / `HS`: 20 ms.
     pub move_settle: Duration,
-    /// Time per `AS` step: 10 ms; `None` for one tick at the head speed (189 steps took
+    /// Time per `AS` step: 10 ms; `None` for one tick at the head speed (189 steps take
     /// about 0.25 s at `HS` 1000 on the unit).
     pub alignment_step: Option<Duration>,
     /// How long the firmware stays silent while it acts on a button hold before it
@@ -244,8 +247,8 @@ pub struct Timing {
 }
 
 impl Timing {
-    /// The times measured on the unit, where known (`../dtp70/docs/instrument.md`
-    /// section 5); the others as in the default.
+    /// The times measured on the unit, where known (each field's documentation gives the
+    /// unit's figure); the others as in the default.
     #[must_use]
     pub const fn unit() -> Self {
         Self {
@@ -282,9 +285,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_the_specifications() {
+    fn defaults_are_the_reference_configuration() {
         let constants = Constants::default();
-        // FS 400 = 39950, LW 400 = 78450000, LW 700 = 90450000 (dtp70_mock.c).
+        // As the fields' documentation gives them: FS nominal less 0.5 nm (39950 at
+        // 400 nm, 69950 at 700 nm), LW 78.45 % rising 0.04 % per nm (90.45 % at 700 nm).
         assert_eq!(constants.channel_wavelength[0], 39_950);
         assert_eq!(constants.channel_wavelength[15], 69_950);
         assert_eq!(constants.plaque_reflectance[15], 90_450_000);

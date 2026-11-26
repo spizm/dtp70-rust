@@ -1,7 +1,6 @@
 //! Firmware behaviours the driver's guards never let it provoke, fed to the simulated
-//! instrument as raw frames through its `Transport`. The behaviours are those
-//! `../dtp70/docs/protocol.md` and `instrument.md` record as seen on the unit, unless a test says
-//! otherwise.
+//! instrument as raw frames through its `Transport`. Each behaviour is the unit's, unless a
+//! test says otherwise.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
 
@@ -85,7 +84,7 @@ fn event_6_follows_every_reply_and_every_stream() {
 
 #[test]
 fn a_lone_carriage_return_is_answered_on_id_0x0d() {
-    // protocol.md section 14.6.
+    // The unit answers a lone 0x0D on id 0x0D with status 0x01, and stays in step.
     let mut sim = SimulatedInstrument::new();
     assert_eq!(exchange(&mut sim, &[0x0D]), with_event_6((0x0D, 0x01, vec![])));
     assert_eq!(sim.violations()[0].kind, ViolationKind::LoneCarriageReturn);
@@ -95,8 +94,8 @@ fn a_lone_carriage_return_is_answered_on_id_0x0d() {
 
 #[test]
 fn stray_ascii_wedges_the_firmware() {
-    // instrument.md section 7, item 1: "GI\r" and "SV\r" taken for a header that declares
-    // a payload of 1.2 GB; every later command is swallowed.
+    // "GI\r" and "SV\r" taken for a header that declares a payload of 1.2 GB; every later
+    // command is swallowed.
     let mut sim = SimulatedInstrument::new();
     assert_eq!(exchange(&mut sim, b"GI\r"), []);
     assert_eq!(exchange(&mut sim, b"SV\r"), []);
@@ -176,7 +175,7 @@ fn a_blob_read_past_its_end() {
 
 #[test]
 fn a_row_scan_stops_at_the_x_stop_with_a_normal_end() {
-    // instrument.md section 3.3: asked to end beyond 941, a row stops there.
+    // Asked to end beyond 941, a row stops there.
     let mut sim = SimulatedInstrument::new();
     exchange(&mut sim, &request(2, *b"GP", &[]));
     exchange(&mut sim, &request(2, *b"MH", &[0, 0, 0x03, 0x84, 0, 0, 0, 0]));
@@ -198,7 +197,7 @@ fn lamp_off_now_and_alignment_scans_that_light_the_lamp() {
     assert_eq!(frames[0], (0xFF, 0x7F, vec![5]));
     assert_eq!(frames[1], (2, 0, vec![]));
     assert!(!sim.state().lamp_on);
-    // With LM 0 an AS still lights the lamp (instrument.md 4.1); a CS then puts it out
+    // With LM 0 an AS still lights the lamp; a CS then puts it out
     // with event 5 in front of its start token and reads dark.
     exchange(&mut sim, &request(2, *b"LM", &[0]));
     exchange(&mut sim, &request(6, *b"AS", &[0x02, 0x1C, 0, 5, 0, 0]));
@@ -221,7 +220,7 @@ fn the_lamp_usage_counter_counts_lamp_on_seconds() {
 
 #[test]
 fn a_hold_answers_the_pending_command_late_then_0x14_for_the_period() {
-    // protocol.md section 9, the unit's timeline: 4.8 s of silence, event 4 and the
+    // The unit's timeline: 4.8 s of silence, event 4 and the
     // pending reply 0x14, then 0x14 for about 2.9 s, then 00; event 5 behind the 0x14.
     let mut sim = SimulatedInstrument::new();
     exchange(&mut sim, &request(2, *b"GP", &[]));
