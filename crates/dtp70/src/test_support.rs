@@ -245,8 +245,8 @@ pub(crate) fn light_lamp(script: &Script, instrument: &mut TestInstrument) {
     instrument.scan_stationary(ReadingCount::new(1).unwrap()).ok();
 }
 
-/// An operator whose answers are scripted; the default once the script runs out. Counts
-/// the calls.
+/// An operator whose answers are scripted; [`Armed::Wait`] and [`Measuring::Continue`] once
+/// the script runs out. Counts the calls.
 #[derive(Debug, Default)]
 pub(crate) struct ScriptedOperator {
     pub(crate) armed_answers: VecDeque<Armed>,
@@ -282,7 +282,7 @@ impl ScriptedOperator {
 impl Operator for ScriptedOperator {
     fn armed(&mut self) -> Armed {
         self.armed_calls += 1;
-        self.armed_answers.pop_front().unwrap_or_default()
+        self.armed_answers.pop_front().unwrap_or(Armed::Wait)
     }
 
     fn triggered(&mut self) {
@@ -291,7 +291,7 @@ impl Operator for ScriptedOperator {
 
     fn measuring(&mut self) -> Measuring {
         self.measuring_calls += 1;
-        self.measuring_answers.pop_front().unwrap_or_default()
+        self.measuring_answers.pop_front().unwrap_or(Measuring::Continue)
     }
 }
 

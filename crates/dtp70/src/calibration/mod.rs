@@ -65,8 +65,8 @@ pub(crate) struct PageCalibration {
 }
 
 impl PageCalibration {
-    /// The calibration side of a new page read. The lamp timer starts a new epoch at the
-    /// page's first stream and its count of unexpected restarts is cleared; a lamp-off
+    /// The calibration side of a new page read. The lamp timer is new, with no unexpected
+    /// restarts counted, and starts a new epoch at the page's first stream; a lamp-off
     /// event or lamp change recorded before is forgotten, as is the count of lamp-off
     /// events. Sends nothing.
     pub(crate) fn start<T: Transport, C: Clock>(
@@ -76,7 +76,6 @@ impl PageCalibration {
     ) -> Self {
         let mut timer = LampTimer::new();
         timer.begin_epoch();
-        timer.clear_restarts();
         instrument.take_lamp_epoch_pending();
         instrument.take_lamp_off_events_in_read();
         Self {

@@ -22,12 +22,6 @@ impl<T> PerBand<T> {
         Self(Band::ALL.map(function))
     }
 
-    /// The value of `band`.
-    #[must_use]
-    pub fn get(&self, band: Band) -> &T {
-        &self[band]
-    }
-
     /// The values as an array, band 0 first.
     #[must_use]
     pub const fn as_array(&self) -> &[T; Band::COUNT] {
@@ -85,12 +79,6 @@ impl Spectrum {
         Self(PerBand::new(fractions))
     }
 
-    /// The reflectance in `band`, a fraction.
-    #[must_use]
-    pub fn get(&self, band: Band) -> f64 {
-        self.0[band]
-    }
-
     /// The values, 400 nm first.
     #[must_use]
     pub const fn as_array(&self) -> &[f64; Band::COUNT] {
@@ -145,7 +133,7 @@ mod tests {
     fn per_band_indexes_and_iterates_in_band_order() {
         let values = PerBand::from_fn(|band| band.index() * 10);
         assert_eq!(values[Band::ALL[3]], 30);
-        assert_eq!(values.get(Band::ALL[15]), &150);
+        assert_eq!(values[Band::ALL[15]], 150);
         let pairs: Vec<(Band, usize)> = values.iter().map(|(band, v)| (band, *v)).collect();
         assert_eq!(pairs.len(), 16);
         assert_eq!(pairs[0], (Band::ALL[0], 0));
@@ -155,7 +143,7 @@ mod tests {
     #[test]
     fn spectrum_accessors() {
         let spectrum = Spectrum::new(std::array::from_fn(|i| i as f64 / 100.0));
-        assert_eq!(spectrum.get(Band::WHITE_BASELINE), 0.08);
+        assert_eq!(spectrum[Band::WHITE_BASELINE], 0.08);
         assert_eq!(spectrum[Band::ALIGNMENT], 0.07);
         let wavelengths: Vec<u16> = spectrum.iter().map(|(nm, _)| nm).collect();
         assert_eq!(wavelengths.first(), Some(&400));

@@ -410,12 +410,6 @@ impl Chart {
         Millimetres(self.right_bar_inner_x_from(0.0))
     }
 
-    /// The right bar's outer (right) edge.
-    #[must_use]
-    pub fn right_bar_outer_x(&self) -> Millimetres {
-        Millimetres(self.right_bar_outer_x_from(0.0))
-    }
-
     /// The left bar's centre, where row 0 starts.
     #[must_use]
     pub fn left_bar_centre_x(&self) -> Millimetres {
@@ -511,7 +505,7 @@ mod tests {
         assert_eq!(chart.top_y(), Millimetres(160.0));
         assert_eq!(chart.left_bar_outer_x(), Millimetres(-80.0));
         assert_eq!(chart.right_bar_inner_x(), Millimetres(70.0));
-        assert_eq!(chart.right_bar_outer_x(), Millimetres(80.0));
+        assert_eq!(chart.right_bar_outer_x_from(0.0), 80.0);
         assert_eq!(chart.left_bar_centre_x(), Millimetres(-75.0));
         assert_eq!(chart.bar_centre_spacing(), Millimetres(150.0));
         assert_eq!(chart.bottom_with_trailer(), Millimetres(226.5));
@@ -561,7 +555,7 @@ mod tests {
             check(&grid(17, 22, 374, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)).unwrap();
         assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
         assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
-        assert!((chart.right_bar_outer_x().get() - 92.05).abs() < 1e-9);
+        assert!((chart.right_bar_outer_x_from(0.0) - 92.05).abs() < 1e-9);
     }
 
     #[test]

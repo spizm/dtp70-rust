@@ -18,7 +18,7 @@ use crate::protocol::command::{
     TimeoutClass,
 };
 use crate::protocol::event::Event;
-use crate::units::{AxisY, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{HeadSpeed, ScaleFactors, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
@@ -680,12 +680,6 @@ impl Mechanism {
                 / self.scale.y_mm_per_tick();
         let ticks = whole_ticks(travel_ticks.ceil()) + DIAGONAL_ROUNDING_TICKS;
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
-    }
-
-    /// The reverse-feed limit in mm with this scale, for messages.
-    #[must_use]
-    pub fn max_reverse_feed_mm(&self) -> Millimetres {
-        self.scale.to_mm::<AxisY>(self.max_reverse_feed())
     }
 
     fn uncertainty(&self) -> u32 {
@@ -1558,10 +1552,6 @@ mod tests {
         let form = Refusal::Form(FormError::NullMove);
         assert!(!form.is_position_guard());
         assert!(form.to_string().starts_with("Command not on the DTP70 driver's allow list"));
-        assert_eq!(
-            Mechanism::new(SheetAtStart::NotGripped).max_reverse_feed_mm().get().round(),
-            20.0
-        );
     }
 
     fn ml(location: Location) -> Request {

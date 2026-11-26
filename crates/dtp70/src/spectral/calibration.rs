@@ -29,7 +29,7 @@ const MIN_DIVISOR: f64 = 1e-9;
 const LAMP_RATIO_MIN_CHANGE: f64 = 1e-12;
 
 /// Whites kept in the deque; the oldest is dropped when a new one would exceed it.
-pub const MAX_WHITES: usize = 32;
+const MAX_WHITES: usize = 32;
 
 /// The whites of the full calibration, retired one by each of the first updates.
 const FULL_CALIBRATION_WHITES: u8 = 2;
@@ -266,18 +266,6 @@ impl DarkAndWhiteMeans {
     pub const fn dark_offset(&self) -> &PerBand<f64> {
         &self.dark_offset
     }
-
-    /// `BR`: the dark reference, lamp on, raw, counts.
-    #[must_use]
-    pub const fn dark_reference_raw(&self) -> &PerBand<f64> {
-        &self.dark_reference_raw
-    }
-
-    /// `WR`: the white plaque, lamp on, raw, counts.
-    #[must_use]
-    pub const fn white_raw(&self) -> &PerBand<f64> {
-        &self.white_raw
-    }
 }
 
 /// The white plaque means (dark subtracted), oldest first: at most 32, never empty. Every
@@ -432,18 +420,6 @@ impl ScanCalibration {
     #[must_use]
     pub const fn dark_offset(&self) -> &PerBand<f64> {
         self.current.dark_offset()
-    }
-
-    /// The dark and white means of the full calibration (`b0`).
-    #[must_use]
-    pub const fn full_means(&self) -> &DarkAndWhiteMeans {
-        &self.full
-    }
-
-    /// The current dark and white means (`b1`).
-    #[must_use]
-    pub const fn current_means(&self) -> &DarkAndWhiteMeans {
-        &self.current
     }
 
     /// The reflectance of one sample, 16 bands at 400 to 700 nm, as a fraction.

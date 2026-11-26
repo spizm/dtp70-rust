@@ -180,7 +180,7 @@ inside `InstrumentStatus`.
 | `Chart(ChartError)` | The chart geometry failed a check (which, and why), or a row does not fit the head's travel where the sheet lies |
 | `Calibration(CalibrationError)` | Constants missing or implausible (`Constant` names which), lamp dim, dark reference, lamp reset, cool-down timeout, UV filter or backer not the one required |
 | `Alignment(AlignmentError)` | No edge, mark not found, skew, forward offset or row offset beyond tolerance, an edge window outside the limits, head position mismatch, no `AF`, a chart position that maps to no finite number of ticks |
-| `Measurement(MeasurementError)` | Empty patch, readings skipped, too few readings (`MinReads`), a record or stream of the wrong size |
+| `Measurement(MeasurementError)` | Empty patch, readings skipped, too few readings (`MinReads`), a stream with no reading after its header |
 | `Aborted(AbortSource)` | Button press, button hold, the operator, a button that stays down |
 | `Sheet(SheetError)` | Lamp too hot to start, eject failed, page already read |
 | `UnknownModel { reply }` | Not a DTP70 |

@@ -90,12 +90,7 @@ impl LampTimer {
         self.new_epoch_pending = true;
     }
 
-    /// Restarts the count of unexpected restarts (at a page start).
-    pub const fn clear_restarts(&mut self) {
-        self.unexpected_restarts = 0;
-    }
-
-    /// Restarts the driver did not cause since the count was cleared.
+    /// Restarts the driver did not cause since the timer was made.
     #[must_use]
     pub const fn unexpected_restarts(&self) -> u32 {
         self.unexpected_restarts
@@ -192,8 +187,6 @@ mod tests {
         // 500 after 1,000 is a drop of 500: a restart, so the base is lost.
         assert_eq!(times(&mut timer, &[500]), [500.0]);
         assert_eq!(timer.unexpected_restarts(), 1);
-        timer.clear_restarts();
-        assert_eq!(timer.unexpected_restarts(), 0);
     }
 
     #[test]

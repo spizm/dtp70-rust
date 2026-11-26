@@ -18,7 +18,7 @@ fn band(index: usize) -> Band {
 }
 
 fn reflectance_in(calibration: &ScanCalibration, sample: &Sample, index: usize) -> f64 {
-    calibration.reflectance(&flat_spectral_constants(), sample).get(band(index))
+    calibration.reflectance(&flat_spectral_constants(), sample)[band(index)]
 }
 
 /// A full calibration with two whites, dark subtracted 10000 and 9900 counts with the dark
@@ -149,8 +149,8 @@ fn dark_offset_update_scales_by_the_change_of_the_lamp_span() {
     assert!((b1.dark_offset()[band(9)] - 9.8).abs() < 1e-9);
     assert!((b1.dark_reference_actual[band(9)] - 20.2).abs() < 1e-9);
     assert!((b1.white_actual[band(9)] - 1_010.0).abs() < 1e-9);
-    assert_eq!(b1.white_raw()[band(9)], 1_019.8);
-    assert_eq!(b1.dark_reference_raw()[band(9)], 30.0);
+    assert_eq!(b1.white_raw[band(9)], 1_019.8);
+    assert_eq!(b1.dark_reference_raw[band(9)], 30.0);
 }
 
 #[test]
@@ -169,9 +169,9 @@ fn dark_offset_update_without_a_span_uses_a_ratio_of_one() {
 #[test]
 fn a_full_calibration_stores_dark_subtracted_whites_and_both_dark_sets() {
     let calibration = two_white_calibration();
-    assert_eq!(calibration.full_means(), calibration.current_means());
+    assert_eq!(calibration.full, calibration.current);
     assert_eq!(calibration.dark_offset().into_array(), [50.0; 16]);
-    assert_eq!(calibration.full_means().white_raw().into_array(), [10_050.0; 16]);
+    assert_eq!(calibration.full.white_raw.into_array(), [10_050.0; 16]);
     assert_eq!(calibration.oldest_white().counts.into_array(), [10_000.0; 16]);
     assert_eq!(calibration.whites().newest().counts.into_array(), [9_900.0; 16]);
     assert_eq!(calibration.oldest_white().side_sensor, 53_400.0);
@@ -297,10 +297,10 @@ fn a_flat_plaque_reading_returns_the_plaque() {
     // Half the white counts above the dark offset: half the reflectance.
     let half =
         calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 53_400, 0.0));
-    assert!((half.get(band(8)) - 0.45).abs() < 1e-12);
+    assert!((half[band(8)] - 0.45).abs() < 1e-12);
     // A sample below the dark offset is negative before resampling, which clamps at zero.
     let below = calibration.reflectance(&flat_spectral_constants(), &flat_sample(0, 53_400, 0.0));
-    assert_eq!(below.get(band(8)), 0.0);
+    assert_eq!(below[band(8)], 0.0);
 }
 
 #[test]
@@ -321,7 +321,7 @@ fn a_lamp_divisor_near_zero_leaves_the_counts_alone() {
     calibration.lamp.compensation = PerBand::new([1.0; 16]);
     let spectrum = calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 0, 0.0));
     // d = 5000, r = 5000 * 0.9 / 10000 = 0.45
-    assert!((spectrum.get(band(2)) - 0.45).abs() < 1e-12);
+    assert!((spectrum[band(2)] - 0.45).abs() < 1e-12);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn a_zero_reference_indicator_gives_no_lamp_correction() {
     calibration.lamp.compensation = PerBand::new([3.0; 16]);
     let spectrum =
         calibration.reflectance(&flat_spectral_constants(), &flat_sample(5_050, 53_300, 0.0));
-    assert!((spectrum.get(band(2)) - 0.45).abs() < 1e-12);
+    assert!((spectrum[band(2)] - 0.45).abs() < 1e-12);
 }
 
 #[test]

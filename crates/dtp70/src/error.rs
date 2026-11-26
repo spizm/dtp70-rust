@@ -379,10 +379,6 @@ pub enum ChartError {
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum CalibrationError {
-    /// A constant needed for the read (`SF`, `LW`, and for the conversion `FS` and the
-    /// cross-talk matrix) was not read at start-up or is implausible.
-    #[error("DTP70 calibration constants not loaded")]
-    ConstantsNotLoaded,
     /// A calibration scan could not be averaged.
     #[error("DTP70 white/dark calibration failed (is the lamp working?)")]
     NoWhiteCalibration,
@@ -633,15 +629,6 @@ pub enum MeasurementError {
          it again"
     )]
     ReadingsSkipped,
-    /// A record had the wrong number of bytes.
-    #[error(
-        "Data from DTP70 didn't parse as expected (a measurement record had {length} bytes, \
-         expected 40)"
-    )]
-    RecordLength {
-        /// The bytes received.
-        length: usize,
-    },
     /// A measurement stream had no reading after its header record.
     #[error(
         "Data from DTP70 didn't parse as expected (a measurement stream had {records} \

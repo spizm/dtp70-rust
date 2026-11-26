@@ -538,18 +538,6 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         self.command(SetLed(state))
     }
 
-    /// `IS v`, only if the LED is not known to show `state` already. Nothing moves.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::command`].
-    pub fn ensure_led(&mut self, state: LedState) -> Result<(), Error> {
-        if self.led == Some(state) {
-            return Ok(());
-        }
-        self.set_led(state)
-    }
-
     /// `HS v`, only if the head speed is not known to be `speed` already. Nothing moves.
     ///
     /// # Errors
@@ -927,8 +915,7 @@ mod tests {
     fn the_led_is_tracked() {
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
-        instrument.ensure_led(LedState::Idle).unwrap();
-        instrument.ensure_led(LedState::Idle).unwrap();
+        instrument.set_led(LedState::Idle).unwrap();
         assert_eq!(instrument.led(), Some(LedState::Idle));
         script.status(0x01);
         assert!(instrument.set_led(LedState::Error).is_err());
