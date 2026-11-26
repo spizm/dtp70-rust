@@ -11,24 +11,24 @@ use crate::units::Band;
 pub type Reflectance = [f64; Band::COUNT];
 
 /// Reflectance of the black segments of the alignment bars, every band.
-pub const BAR_REFLECTANCE: f64 = 0.03;
+const BAR_REFLECTANCE: f64 = 0.03;
 
 /// Width of US Letter paper, mm.
-pub const LETTER_WIDTH_MM: f64 = 215.9;
+const LETTER_WIDTH_MM: f64 = 215.9;
 
 /// Length of US Letter paper, mm.
-pub const LETTER_LENGTH_MM: f64 = 279.4;
+const LETTER_LENGTH_MM: f64 = 279.4;
 
 /// Width of A4 paper, mm.
 pub const A4_WIDTH_MM: f64 = 210.0;
 
 /// Length of A4 paper, mm.
-pub const A4_LENGTH_MM: f64 = 297.0;
+const A4_LENGTH_MM: f64 = 297.0;
 
 /// The paper colour of the default sheet: 0.82 x (0.95 + 0.1 band / 15), a slightly
 /// warm white.
 #[must_use]
-pub fn default_paper() -> Reflectance {
+fn default_paper() -> Reflectance {
     std::array::from_fn(|band| 0.82 * (0.95 + 0.1 * band as f64 / 15.0))
 }
 
@@ -189,12 +189,6 @@ impl PrintedChart {
         self.rows
     }
 
-    /// Real patches, pass major.
-    #[must_use]
-    pub const fn real_patches(&self) -> usize {
-        self.patch_count
-    }
-
     /// Pitch across the feed, mm.
     #[must_use]
     pub const fn pitch_x_mm(&self) -> f64 {
@@ -217,12 +211,6 @@ impl PrintedChart {
     #[must_use]
     pub const fn top_y_mm(&self) -> f64 {
         self.top_y_mm
-    }
-
-    /// Whether the bars are printed.
-    #[must_use]
-    pub const fn has_bars(&self) -> bool {
-        self.bars
     }
 
     /// The printed spectrum of the cell at `row`, `column`: `None` outside the grid and
@@ -287,13 +275,6 @@ impl Sheet {
     #[must_use]
     pub fn with_chart(mut self, chart: PrintedChart) -> Self {
         self.chart = Some(chart);
-        self
-    }
-
-    /// The sheet in another paper colour.
-    #[must_use]
-    pub const fn with_paper(mut self, paper: Reflectance) -> Self {
-        self.paper = paper;
         self
     }
 
@@ -492,7 +473,7 @@ mod tests {
         assert_eq!(chart.patch(6, 0), None);
         let part = PrintedChart::grid(2, 3).patch_count(4);
         assert!(part.patch(0, 1).is_some() && part.patch(1, 1).is_none());
-        assert!(!PrintedChart::grid(2, 2).without_bars().has_bars());
+        assert!(!PrintedChart::grid(2, 2).without_bars().bars);
     }
 
     #[test]

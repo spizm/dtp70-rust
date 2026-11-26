@@ -15,8 +15,6 @@ use crate::transport::TransportError;
 /// Which commands a trigger counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Matcher {
-    /// Every frame the instrument receives.
-    Any,
     /// Frames with this mnemonic.
     Mnemonic(Mnemonic),
     /// Measurement streams: `CS` and `MS`.
@@ -38,7 +36,6 @@ impl Matcher {
     pub(crate) fn matches(self, letters: [u8; 2], payload: &[u8]) -> bool {
         let alignment_direction = || (letters == *b"AS").then(|| payload.get(4).copied()).flatten();
         match self {
-            Self::Any => true,
             Self::Mnemonic(mnemonic) => mnemonic.letters() == letters,
             Self::MeasurementStream => letters == *b"CS" || letters == *b"MS",
             Self::Alignment(direction) => alignment_direction() == Some(direction.byte()),
@@ -81,12 +78,6 @@ impl Trigger {
     pub const fn times(mut self, times: u32) -> Self {
         self.times = Some(if times == 0 { 1 } else { times });
         self
-    }
-
-    /// What it counts.
-    #[must_use]
-    pub const fn matcher(&self) -> Matcher {
-        self.matcher
     }
 }
 

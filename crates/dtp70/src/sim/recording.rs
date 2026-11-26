@@ -48,7 +48,7 @@ impl ReceivedCommand {
 
     /// The mnemonic as text.
     #[must_use]
-    pub fn mnemonic_text(&self) -> String {
+    fn mnemonic_text(&self) -> String {
         self.letters.iter().map(|&byte| char::from(byte)).collect()
     }
 
