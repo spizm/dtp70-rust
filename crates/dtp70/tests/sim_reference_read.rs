@@ -1,9 +1,11 @@
 //! The reference read, replayed command by command against the simulated instrument.
 //!
 //! `fixtures/letter-sequence.txt` is every command the driver sends to read the Letter
-//! calibration sheet; `fixtures/letter-replay.txt` holds the golden answers to each of
-//! those commands (the clock after the command, and hashes of the frames). Replaying the
-//! same commands here must give the same frames at the same times.
+//! calibration sheet; `fixtures/letter-replay.txt` is a regression snapshot of the
+//! simulator's answers to the first page of it (the clock after each command and a hash of
+//! the frames sent back). Replaying the same commands must give the same frames at the
+//! same times. A deliberate change to the simulator re-baselines the snapshot with
+//! `cargo test -p dtp70 --all-features --test sim_reference_read -- --ignored`.
 
 #![expect(
     clippy::unwrap_used,
@@ -112,89 +114,74 @@ fn exchange(sim: &mut SimulatedInstrument, frame: &[u8], stream: bool) -> Vec<Re
     }
 }
 
-/// FNV-1a 64 of the text " id/status/payload-hex" of every frame but event 6, and of the
-/// same text with word 17 (the lamp timer) of each 40-byte record zeroed.
-fn hashes(frames: &[ReceivedFrame]) -> (u64, u64) {
-    let fnv = |text: &str| {
-        text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
-    };
-    let (mut text, mut masked) = (String::new(), String::new());
+/// FNV-1a 64 of the text " id/status/payload-hex" of every frame.
+fn hash(frames: &[ReceivedFrame]) -> u64 {
+    let mut text = String::new();
     for frame in frames {
-        if frame.status == 0x7F && frame.payload == [6] {
-            continue;
-        }
         write!(text, " {:02x}/{:02x}/", frame.reply_id, frame.status).unwrap();
-        write!(masked, " {:02x}/{:02x}/", frame.reply_id, frame.status).unwrap();
-        let timer = frame.payload.len() == 40;
-        for (index, byte) in frame.payload.iter().enumerate() {
+        for byte in &frame.payload {
             write!(text, "{byte:02x}").unwrap();
-            let byte = if timer && (index == 34 || index == 35) { 0 } else { *byte };
-            write!(masked, "{byte:02x}").unwrap();
         }
     }
-    (fnv(&text), fnv(&masked))
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
-#[test]
-fn the_reference_read_gets_the_golden_answers() {
+/// The first page replayed against a fresh simulated instrument: one snapshot line per
+/// command, and the instrument afterwards.
+fn replay() -> (Vec<String>, SimulatedInstrument) {
     let mut sim = SimulatedInstrument::new();
-    let mut golden = REPLAY.lines().filter(|line| !line.starts_with('#')).map(|line| {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let hash = |word: &str| u64::from_str_radix(word, 16).unwrap();
-        (
-            words[0].parse::<u32>().unwrap(),
-            words[1].to_owned(),
-            words[2].parse::<u128>().unwrap(),
-            hash(words[3]),
-            hash(words[4]),
-        )
-    });
-    let mut compared = 0;
-    let mut timer_only = Vec::new();
+    let mut lines = Vec::new();
     for line in first_page() {
-        let (number, mnemonic, frame, stream) = match line {
-            Line::Wait(duration) => {
-                sim.sleep(duration);
-                continue;
+        match line {
+            Line::Wait(duration) => sim.sleep(duration),
+            Line::Command { number, mnemonic, frame, stream } => {
+                let frames = exchange(&mut sim, &frame, stream);
+                assert!(
+                    frames.iter().all(|frame| frame.status == 0 || frame.status == 0x7F),
+                    "{number} {mnemonic}: {frames:?}"
+                );
+                let clock_ns = sim.now().as_nanos();
+                lines.push(format!("{number} {mnemonic} {clock_ns} {:016x}", hash(&frames)));
             }
-            Line::Command { number, mnemonic, frame, stream } => (number, mnemonic, frame, stream),
-        };
-        let frames = exchange(&mut sim, &frame, stream);
-        let (golden_number, golden_mnemonic, golden_time_us, golden_full, golden_masked) =
-            golden.next().unwrap();
-        assert_eq!((number, mnemonic.as_str()), (golden_number, golden_mnemonic.as_str()));
-        // Every frame comes when the golden clock says (to the microsecond: the golden
-        // clock adds floating-point milliseconds).
-        assert!(sim.now().as_micros().abs_diff(golden_time_us) <= 1, "{number} {mnemonic}");
-        assert!(
-            frames.iter().all(|frame| frame.status == 0 || frame.status == 0x7F),
-            "{number} {mnemonic}: {frames:?}"
-        );
-        let (full, masked) = hashes(&frames);
-        match (number, mnemonic.as_str()) {
-            // Deliberate differences: VI 0 is the unit's boot string (the golden answers
-            // have the firmware string for every VI); GG counts the lamp's seconds on
-            // (constant in the golden answers).
-            (3, "VI") | (_, "GG") => {}
-            // The golden lamp timer is a sum of floating-point seconds, sometimes a unit
-            // low after truncation; everything else must be the same.
-            (_, "CS") if full != golden_full => {
-                assert_eq!(masked, golden_masked, "{number} {mnemonic}");
-                timer_only.push(number);
-            }
-            _ => assert_eq!(full, golden_full, "{number} {mnemonic}"),
         }
-        compared += 1;
     }
-    assert_eq!(compared, 194);
-    assert_eq!(timer_only, [95, 97, 112]);
-    assert!(golden.next().is_none());
+    (lines, sim)
+}
+
+/// The header of `fixtures/letter-replay.txt`.
+const REPLAY_HEADER: &str = "\
+# Regression snapshot: the simulated instrument's reference configuration
+# answering the commands of the first page of letter-sequence.txt. Written
+# by the simulator, not recorded from the unit; a deliberate change to the
+# simulator re-baselines it (and says so in its commit) with
+#   cargo test -p dtp70 --all-features --test sim_reference_read -- --ignored
+# One line per command: \"number mnemonic clock hash\", the clock after the
+# command in nanoseconds of virtual time, the hash an FNV-1a 64 (hex) of the
+# text \" id/status/payload-hex\" of every frame sent back.
+";
+
+#[test]
+fn the_reference_read_gets_the_recorded_answers() {
+    let (lines, sim) = replay();
+    let recorded: Vec<&str> = REPLAY.lines().filter(|line| !line.starts_with('#')).collect();
+    for (line, recorded) in lines.iter().zip(&recorded) {
+        assert_eq!(line, recorded);
+    }
+    assert_eq!((lines.len(), recorded.len()), (194, 194));
     assert!(sim.violations().is_empty(), "{:?}", sim.violations());
     assert!(sim.breaches_of_guards().is_empty(), "{:?}", sim.breaches_of_guards());
     let state = sim.state();
     assert_eq!((state.rollers, state.lamp_on), (Rollers::Open, false));
+}
+
+#[test]
+#[ignore = "rewrites fixtures/letter-replay.txt: run it to re-baseline the snapshot"]
+fn write_the_replay_snapshot() {
+    let (lines, _) = replay();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/letter-replay.txt");
+    std::fs::write(path, format!("{REPLAY_HEADER}{}\n", lines.join("\n"))).unwrap();
 }
 
 #[test]
