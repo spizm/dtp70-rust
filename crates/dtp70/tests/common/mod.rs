@@ -1,12 +1,42 @@
-//! What the device tests share: the charts, a session on the simulated instrument, the
-//! patch error against the sim's truth, and operators.
+//! What the tests on the simulated instrument share: an `Instrument` session and its
+//! moves, the charts, a `Dtp70` session, the patch error against the sim's truth, and
+//! operators.
 
 #![allow(dead_code, reason = "each test file uses part of this")]
 
+use dtp70::protocol::command::{HeadMove, MeasurementRecord};
 use dtp70::sim::{SimulatedInstrument, synthetic_patch};
 use dtp70::{
-    Armed, Band, Chart, ChartGrid, ChartPoint, Dtp70, Measuring, Operator, Options, SheetReading,
+    Armed, Band, Chart, ChartGrid, ChartPoint, Dtp70, Instrument, Measuring, Operator, Options,
+    SheetAtStart, SheetReading, XTicks, YTicks,
 };
+
+/// The driver's `Instrument` on the simulated instrument.
+pub(crate) type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
+
+/// An `Instrument` session on `sim`, no sheet gripped.
+pub(crate) fn session(sim: &SimulatedInstrument) -> SimInstrument {
+    sim.instrument(SheetAtStart::NotGripped)
+}
+
+/// A sheet gripped, the position read, the chart ceiling at Y 2500.
+pub(crate) fn gripped(sim: &SimulatedInstrument) -> SimInstrument {
+    let mut instrument = session(sim);
+    instrument.grip_sheet().unwrap();
+    instrument.head_position().unwrap();
+    assert!(instrument.set_y_ceiling(YTicks::new(2500)));
+    instrument
+}
+
+/// A relative head move of `dx` X ticks and `dy` Y ticks.
+pub(crate) fn head_move(dx: i32, dy: i32) -> HeadMove {
+    HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()
+}
+
+/// Word `index` (big-endian, unsigned) of a measurement record.
+pub(crate) fn word(record: &MeasurementRecord, index: usize) -> u16 {
+    u16::from_be_bytes([record[2 * index], record[2 * index + 1]])
+}
 
 /// A session on the simulated instrument.
 pub(crate) type SimDtp70 = Dtp70<SimulatedInstrument, SimulatedInstrument>;
@@ -61,6 +91,14 @@ pub(crate) fn patch_error(reading: &SheetReading, shift: i64) -> f64 {
             Band::ALL.map(|band| (patch.spectrum[band] - truth[band.index()]).abs())
         })
         .fold(0.0, f64::max)
+}
+
+/// Asserts that every band of every real patch of `reading` is within [`PATCH_TOLERANCE`]
+/// of the synthetic chart of `shift`, and gives the largest difference if not.
+#[track_caller]
+pub(crate) fn assert_patches_match(reading: &SheetReading, shift: i64) {
+    let error = patch_error(reading, shift);
+    assert!(error < PATCH_TOLERANCE, "largest patch error {error}, tolerance {PATCH_TOLERANCE}");
 }
 
 /// Asserts that the simulated instrument saw nothing the driver must not send and no move

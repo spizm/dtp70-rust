@@ -3,45 +3,26 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
+mod common;
+
 use std::time::Duration;
 
+use common::{gripped, head_move, session, word};
 use dtp70::protocol::command::{
-    AlignmentScan, HeadMove, LedState, Location, MeasurementRecord, Mnemonic, ReadModelName,
-    ReadingCount, RowScan, ScanDirection, VersionId,
+    AlignmentScan, LedState, Location, Mnemonic, ReadModelName, ReadingCount, RowScan,
+    ScanDirection, VersionId,
 };
 use dtp70::sim::{
     Entry, EventPlacement, Happening, HoldTiming, Injection, Matcher, Rollers, SimulatedInstrument,
     Trigger, UserAbortPeriod,
 };
 use dtp70::{
-    Error, HeadSpeed, Instrument, InstrumentStatus, IoError, ProtocolError, Refusal, SheetAtStart,
-    TransportError, XTicks, YTicks,
+    Error, HeadSpeed, InstrumentStatus, IoError, ProtocolError, Refusal, TransportError, XTicks,
+    YTicks,
 };
-
-type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
-
-fn session(sim: &SimulatedInstrument) -> SimInstrument {
-    sim.instrument(SheetAtStart::NotGripped)
-}
-
-fn gripped(sim: &SimulatedInstrument) -> SimInstrument {
-    let mut instrument = session(sim);
-    instrument.grip_sheet().unwrap();
-    instrument.head_position().unwrap();
-    assert!(instrument.set_y_ceiling(YTicks::new(2500)));
-    instrument
-}
-
-fn head_move(dx: i32, dy: i32) -> HeadMove {
-    HeadMove::new(XTicks::new(dx), YTicks::new(dy)).unwrap()
-}
 
 fn row(dx: i32) -> RowScan {
     RowScan::new(XTicks::new(dx), YTicks::ZERO, HeadSpeed::BASE).unwrap()
-}
-
-fn word(record: &MeasurementRecord, index: usize) -> u16 {
-    u16::from_be_bytes([record[2 * index], record[2 * index + 1]])
 }
 
 fn one() -> ReadingCount {
