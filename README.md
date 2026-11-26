@@ -3,15 +3,28 @@
 A driver and a command-line tool, in Rust, for the X-Rite DTP70
 chart-reading spectrophotometer (USB 0765:D070).
 
-`dtp70` reads a chart made with ArgyllCMS's `printtarg -i 70`, sheet by sheet,
-on the instrument, and writes the spectrum and D50 XYZ of every patch as the
-`.ti3` file that ArgyllCMS's `chartread` writes (which `colprof` and other
-Argyll tools read), or as JSON or CSV. It needs no ArgyllCMS and no libusb.
+`dtp70 chart` lays a patch set (the `.ti1` that ArgyllCMS's `targen` writes)
+out as a chart the instrument can read: a `.ti2` and a PDF to print. ArgyllCMS's
+own `printtarg` (3.5.0) cannot make a chart for the DTP70. `dtp70 read` reads the
+printed chart, sheet by sheet, on the instrument, and writes the spectrum and
+D50 XYZ of every patch as the `.ti3` file that ArgyllCMS's `chartread` writes
+(which `colprof` and other Argyll tools read), or as JSON or CSV. Making and
+reading a chart need no ArgyllCMS and no libusb.
+
+A printer profile, from start to end:
+
+```
+targen -v -d2 -f400 printer          # ArgyllCMS: the patch set, printer.ti1
+dtp70 chart printer.ti1 printer.ti2  # printer.ti2 and printer.pdf (Letter; -p a4 for A4)
+                                     # print printer.pdf at 100 %, colour management off
+dtp70 read printer.ti2 printer.ti3   # read the sheets on the instrument
+colprof -v -D "My printer" printer   # ArgyllCMS: printer.icc
+```
 
 | Crate | What it is |
 |---|---|
 | `crates/dtp70` | The driver: the protocol, the guards, calibration, alignment, the page read, and a simulated instrument for tests. No terminal, no file formats |
-| `crates/dtp70-cli` | The `dtp70` command: `.ti2` charts, `.ti3`/JSON/CSV results, the operator's prompts |
+| `crates/dtp70-cli` | The `dtp70` command: making a chart (`.ti2` and PDF) from a `.ti1`, `.ti2` charts, `.ti3`/JSON/CSV results, the operator's prompts |
 
 The design is in `docs/architecture.md`.
 
@@ -24,7 +37,8 @@ Used with one DTP70 on macOS. Linux and Windows have not been tried. So:
 - Keep a hand near the instrument's button: holding it ejects the sheet and
   stops whatever the instrument is doing.
 
-Every command except `--help`, `--version` and `list` opens the instrument.
+Every command except `--help`, `--version`, `chart` and `list` opens the
+instrument.
 
 ## Downloads
 
@@ -105,6 +119,7 @@ code-signing certificate). *Not tried.*
 ```
 dtp70 [-v|-vv|-vvv] [-q] <command>
 
+  chart  <PATCHES.ti1> <CHART.ti2>   make a chart: the .ti2 and a PDF to print
   read   <CHART.ti2> <OUTPUT>   read a chart and write the result
   info                          print the instrument's identity, constants and settings
   list                          list the attached DTP70s without opening them
@@ -117,7 +132,8 @@ dtp70 [-v|-vv|-vvv] [-q] <command>
 only; the default adds warnings; `-v` adds a line per step of the instrument;
 `-vv` every command and reply; `-vvv` every USB packet. They work before or
 after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
-`dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB.
+`dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB;
+`dtp70 chart` reads and writes files and never opens USB.
 
 Which instrument, when several are attached (`read`, `info`, `eject`, `head`):
 `--serial SERIAL`, or `--bus BUS --address N` as `dtp70 list` shows them.
@@ -217,6 +233,88 @@ and on parks the head is not known. Within one session the driver itself
 refuses every scan and every move but `ML 00` after `ML 04`, until `ML 00` is
 answered. `--no-led` sends no `IS`.
 
+### `dtp70 chart`
+
+```
+dtp70 chart [options] PATCHES.ti1 CHART.ti2
+```
+
+Makes a chart from a patch set. `PATCHES.ti1` is the file ArgyllCMS's `targen`
+writes: `COLOR_REP`, and a first table with `SAMPLE_ID`, the device values in
+percent and (as `targen` writes them) the expected `XYZ_X`, `XYZ_Y`, `XYZ_Z`.
+A patch may not have the `SAMPLE_ID` 0, which marks a padding patch that a read
+leaves out of its result.
+Two files are written, both to temporary files first and then renamed, so that
+either both are written or neither is. A file of either name that exists is not
+replaced unless `--force` is given: a chart made again has its patches in
+another order, and sheets printed from the old one could not be read with it.
+
+- `CHART.ti2`, which `dtp70 read` reads the sheets with: the patches in the
+  `.ti1`'s order with the name of each one's place (`SAMPLE_LOC`), and the
+  layout (`XY_ORIGIN`, `XY_PASS_INCREMENT`, `XY_STEP_INCREMENT`,
+  `XY_SHEET_SIZE`, `STEPS_IN_PASS`, `PASSES_IN_STRIPS2`), with the keywords
+  `printtarg` carries over from the `.ti1` (white point, ink limits, step
+  counts);
+- the PDF to print, `CHART.pdf` unless `--pdf FILE` names another: a page per
+  sheet.
+
+It opens no instrument. Before anything is written, the `.ti2` is read back as
+`dtp70 read` reads it and every sheet's grid is put through the driver's checks.
+
+| Option | Meaning |
+|---|---|
+| `-p`, `--paper SIZE` | `letter` (the default), `legal`, `a4`, `a5`, or `WIDTHxLENGTH` in mm: the sheet as it is fed, short edge first. 88.9 to 225 mm wide, 139.7 to 381 mm long; trim larger paper |
+| `--patch-size MM` | The side of a patch, 6 to 20 mm; 10 by default |
+| `--margin MM` | What the printer leaves unprinted at the paper's edges; 6 by default |
+| `--no-random` | Place the patches in the order of the `.ti1` (its first patch is `A1`) |
+| `--seed N` | The number the random order is made from, 0 to 2147483647; by default one made from the time. The `.ti2`'s `RANDOM_START` records it, and the same number, patch set and layout give the same chart |
+| `--pdf FILE` | Where the PDF goes |
+| `-f`, `--force` | Replace `CHART.ti2` and the PDF if they exist |
+
+**The sheet.** The layout is the one the C project's `printtarg -i 70` made,
+which is what has been read on the instrument:
+
+- a grid of square patches without gaps, passes (columns, lettered) across the
+  sheet and steps (rows) along it;
+- an alignment bar one patch wide touching the grid on each side, black beside
+  rows 1, 3, 5, ... and paper beside the others;
+- at least 40 mm of paper above the grid with nothing printed in it;
+- below the grid the pass letters and a page label (chart name, sheet number,
+  how to print and feed it, the random start, the date), ending `--margin`
+  above the trailing edge;
+- at least 10 mm (or `--margin`, if that is more) of clear paper outside each
+  bar.
+
+As many passes and steps as the paper takes are used: 17 x 22 patches of 10 mm
+on Letter, 17 x 24 on A4. The grid is centred unless that puts the right bar's
+centre more than 80 mm from the sheet's centre line (the head's reach ends
+about 105 mm right of it); it is then moved left as far as the left lane
+allows. If the right bar's centre would still be more than 90 mm out, passes
+are left out until it is not (on paper wider than A4: 17 passes of 10 mm on a
+225 mm sheet, where 18 fit between the lanes). A last sheet has only the passes it needs, at the left where the other
+sheets have their first passes, with the right bar straight after them; the
+cells its last pass does not need stay paper.
+
+**Colour.** The patches are in the device's own colour space, with no profile
+in the file: `DeviceRGB` for `RGB` and `iRGB` patch sets, `DeviceCMYK` for
+`CMYK` and `CMY`, `DeviceGray` for `K` and `W`. The bars and labels are the
+black of that space: black ink alone for `CMYK`; for `CMY` all three inks, as
+much of each as the patch set's `TOTAL_INK_LIMIT` allows. Patch sets of other inks
+(`CMYKOG` and the like) are refused. A calibration (`printtarg -K`/`-I`) is
+not applied.
+
+**Printing.** Print at exactly 100 %: no "fit to page", no shrinking to the
+printable area. The driver takes every patch's position from the `.ti2`, and a
+scaled print puts the bars and patches elsewhere. Switch colour management off
+in the print dialogue and the driver (or print through a tool made for
+profiling targets), so that the numbers of the file reach the printer as they
+are. Feed each sheet printed side up, top edge first.
+
+*The PDF this command writes has not yet been printed and read on the
+instrument.* Its geometry is the layout that has been (the `.ti2` keywords for
+Letter and A4 are the same numbers), the file passes `qpdf --check`, and its
+pages have been looked at as rendered by Ghostscript.
+
 ### `dtp70 read`
 
 ```
@@ -293,7 +391,8 @@ Sheet 1 looks like page 2, not page 1 (L* correlation with the .ti2 -0.344, with
 Hit 'r' to read sheet 1 again, Esc or 'q' to give up, any other key to keep these values:
 ```
 
-The check needs the `.ti2`'s `XYZ_` fields, which `printtarg` writes.
+The check needs the `.ti2`'s `XYZ_` fields, which `dtp70 chart` carries over
+from the `.ti1` (and `printtarg` writes).
 
 **Stopping, resuming and single sheets.** A read that ends before the chart is
 complete (you gave up, you skipped a sheet, or `--sheet` left sheets out) writes
@@ -387,7 +486,7 @@ recommended) above the first row, so that the instrument keeps its grip on the
 sheet while it scans it, and at least 6.35 mm on the other three sides.
 Patches are at least 6 mm square; patches under 10 mm need an alignment column
 on both sides of the grid, black and white alternating with the top one black,
-as `printtarg -i 70` lays out. The driver accepts a chart whose last row plus
+as `dtp70 chart` lays out. The driver accepts a chart whose last row plus
 6.5 mm reaches at most 381 mm from the leading edge, the longest sheet the
 instrument takes, and patches of 6 to 20 mm. Sheets longer than A4 (297 mm)
 have not yet been read with this driver. The instrument works at 10 to 35 C.
@@ -507,16 +606,16 @@ matters.
 
 | Status | Meaning |
 |---|---|
-| 0 | Done: the result is written, or the instrument was listed, described or ejected, or the head moved |
+| 0 | Done: the result or the chart is written, or the instrument was listed, described or ejected, or the head moved |
 | 1 | An internal error of the program (please report it) |
-| 2 | Bad command line, or an option value the driver refuses |
-| 3 | The chart, the partial file or the output path cannot be used (an `OUTPUT.partial` left without `--resume` included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started |
+| 2 | Bad command line, or an option value the driver or a chart's layout refuses |
+| 3 | The chart, the patch set, the partial file or an output path cannot be used (an `OUTPUT.partial` left without `--resume` included); nothing was read or made. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started |
 | 4 | No instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none |
 | 5 | An instrument or measurement error ended the read, and you gave up after it; or the session of `info` or `eject` could not be closed; or `head` could not move the head |
 | 6 | Communication with the instrument failed: switch it off and on again |
 | 7 | You gave up (`q`, Esc, or the instrument's button), or the program was interrupted (Ctrl-C, `Ctrl-\`, `SIGTERM`, `SIGHUP`); the instrument was released first |
 | 8 | The chart is not complete (a sheet was skipped, or `--sheet` left sheets out); the sheets read are in `OUTPUT.partial` |
-| 9 | Sheets were read but the result or the partial file could not be written; the message says where the readings were kept, if anywhere |
+| 9 | Sheets were read but the result or the partial file could not be written (the message says where the readings were kept, if anywhere); or `chart` could not write its files |
 
 Errors are printed on standard error as `dtp70: message`. What the operator was
 already told in the dialogue (giving up, an incomplete chart) is not repeated.

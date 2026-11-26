@@ -1,4 +1,5 @@
-//! A chart made by `printtarg -i 70`, read from its `.ti2`.
+//! A chart made by `dtp70 chart` or by `printtarg -i 70`, read from its
+//! `.ti2`.
 //!
 //! The `.ti2` lists the patches (id, location name, device values and the
 //! expected XYZ) and the keywords that say how they lie on paper: the steps
@@ -33,10 +34,10 @@ use crate::cgats::{self, Cell, Document, Keyword, ParseError, Table};
 use crate::colorimetry::Xyz;
 
 /// Index pattern of the passes when the `.ti2` gives none.
-const DEFAULT_PASS_PATTERN: &str = "A-Z, A-Z";
+pub(crate) const DEFAULT_PASS_PATTERN: &str = "A-Z, A-Z";
 
 /// Index pattern of the steps when the `.ti2` gives none.
-const DEFAULT_STEP_PATTERN: &str = "0-9,@-9,@-9;1-999";
+pub(crate) const DEFAULT_STEP_PATTERN: &str = "0-9,@-9,@-9;1-999";
 
 /// Most sheets one chart may have: a sanity limit, well above any real chart.
 const MAX_SHEETS: usize = 1000;
@@ -49,6 +50,9 @@ const MAX_PASSES_PER_SHEET: usize = 300;
 /// overflow; the driver's own geometry checks are stricter.
 const MAX_STEPS: usize = 1_000_000;
 
+/// The identifier line of a `.ti2`.
+pub(crate) const TI2_IDENTIFIER: &str = "CTI2";
+
 /// The value of `TARGET_INSTRUMENT` of a chart made for this instrument.
 pub const TARGET_INSTRUMENT: &str = "X-Rite DTP70";
 
@@ -57,7 +61,7 @@ const TARGET_INSTRUMENT_ALTERNATIVE: &str = "Xrite DTP70";
 
 /// The `SAMPLE_ID` of a padding patch, which `chartread` leaves out of the
 /// `.ti3`.
-const PADDING_ID: &str = "0";
+pub(crate) const PADDING_ID: &str = "0";
 
 /// The keywords of a chart that `chartread` carries into the `.ti3`, in its
 /// order.
@@ -147,7 +151,9 @@ pub enum ChartError {
         needed: usize,
     },
     /// An `XY_` keyword is missing: not a `printtarg -i 70` chart.
-    #[error("the chart has no {keyword} keyword: it is not a chart made with printtarg -i 70")]
+    #[error(
+        "the chart has no {keyword} keyword: it is not a chart made with dtp70 chart (or printtarg -i 70)"
+    )]
     MissingXyKeyword {
         /// The keyword.
         keyword: &'static str,

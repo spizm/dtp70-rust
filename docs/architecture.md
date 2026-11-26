@@ -60,10 +60,19 @@ repository.
 | Crate | Kind | Contents |
 |---|---|---|
 | `dtp70` (`crates/dtp70`) | library | The driver. No file formats, no terminal, no colour science beyond reflectance. Feature `usb` (default): the nusb transport. Feature `sim`: the simulated instrument. Feature `test-hooks` (for this crate's integration tests only): makes `Instrument::set_y_ceiling` and `Instrument::with_reverse_moves` public |
-| `dtp70-cli` (`crates/dtp70-cli`) | library + binary `dtp70` | The command: subcommands, `.ti2` charts, `.ti3`/JSON/CSV output, colorimetry, the operator's console. The binary is a thin `main`; everything testable is in the library |
+| `dtp70-cli` (`crates/dtp70-cli`) | library + binary `dtp70` | The command: subcommands, making a chart from a `.ti1` (page layout, `.ti2`, PDF), `.ti2` charts, `.ti3`/JSON/CSV output, colorimetry, the operator's console. The binary is a thin `main`; everything testable is in the library |
 
 The driver crate is usable on its own: a program that wants reflectances
 from a sheet needs only `dtp70`.
+
+Making a chart (`dtp70 chart`, the CLI's `generate` module) is the one part
+with no counterpart in the C driver: there the chart came from a patch to
+Argyll's `printtarg`. The layout rule of that patch (`../dtp70/docs/chart-format.md`
+section 5: leader, lanes, bars, placement) is kept, since its charts are what
+was read on the unit; it lives in the CLI crate because it is about paper and
+files, and the driver crate's `chart` module remains the judge of what can be
+read: a chart is written only after its `.ti2` has been read back and every
+sheet's grid has passed `Chart::check`. It opens no instrument.
 
 ## 3. The driver crate, by layer
 

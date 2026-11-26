@@ -58,6 +58,13 @@ pub struct Keyword {
     pub value: String,
 }
 
+impl Keyword {
+    /// A keyword with a value.
+    pub fn new(name: &str, value: impl Into<String>) -> Self {
+        Self { name: name.to_owned(), value: value.into() }
+    }
+}
+
 /// One value of a table row. Each cell knows how it is written, so a row
 /// cannot disagree with its own formatting.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +87,21 @@ impl Cell {
             Self::Real(value) => Some(*value),
             Self::Integer(value) => Some(*value as f64),
             Self::Text(_) | Self::Quoted(_) => None,
+        }
+    }
+
+    /// The number the cell's text spells, whatever kind its column was given:
+    /// one cell that is not a number makes a whole column text, and this
+    /// still reads the cells of it that are numbers. Quoted text is not a
+    /// number.
+    #[must_use]
+    pub fn to_number(&self) -> Option<f64> {
+        match self {
+            Self::Text(text) => match classify_number(text)? {
+                NumberToken::Integer(value) => Some(value as f64),
+                NumberToken::Real(value) => Some(value),
+            },
+            _ => self.as_number(),
         }
     }
 
