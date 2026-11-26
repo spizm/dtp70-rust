@@ -35,7 +35,7 @@
 //! }
 //! ```
 
-use std::fmt::Write as _;
+use std::fmt;
 
 use dtp70::{Backer, CalibrationError, Dtp70, Options, Tolerance, UvIndex};
 use dtp70::{Clock, LoadedConstants, Transport};
@@ -43,6 +43,9 @@ use serde::Serialize;
 
 /// Seconds in an hour, to give the lamp's on time in hours.
 const SECONDS_PER_HOUR: f64 = 3600.0;
+
+/// What the text report shows for a value the instrument did not give.
+const NOT_READ: &str = "(not read)";
 
 /// The report of `dtp70 info`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -194,80 +197,6 @@ impl InfoReport {
         }
     }
 
-    /// The report as text, ending in a newline.
-    #[must_use]
-    pub fn to_text(&self) -> String {
-        let text =
-            |value: &Option<String>| value.clone().unwrap_or_else(|| "(not read)".to_owned());
-        let version = |version: &Option<String>, date: &Option<String>| match date {
-            Some(date) => format!("{} ({date})", text(version)),
-            None => text(version),
-        };
-        let status = |status: &ConstantStatus| match &status.reason {
-            None => "loaded".to_owned(),
-            Some(reason) => format!("NOT LOADED: {reason}"),
-        };
-        let mut out = String::new();
-        // Writing to a String cannot fail.
-        let _ = writeln!(out, "Model:             {}", self.model);
-        let _ = writeln!(
-            out,
-            "Firmware version:  {}",
-            version(&self.firmware_version, &self.firmware_date)
-        );
-        let _ =
-            writeln!(out, "Boot version:      {}", version(&self.boot_version, &self.boot_date));
-        let _ = writeln!(out, "Serial number:     {}", text(&self.serial_number));
-        let _ = writeln!(out, "Initialised:       {}", if self.initialised { "yes" } else { "no" });
-        out.push_str("Calibration constants:\n");
-        let constants = &self.constants;
-        let _ = writeln!(out, "  Scale factors (SF):         {}", status(&constants.scale_factors));
-        let _ = writeln!(
-            out,
-            "  Channel wavelengths (FS):   {}",
-            status(&constants.channel_wavelengths)
-        );
-        let _ = writeln!(
-            out,
-            "  Plaque reflectance (LW):    {}",
-            status(&constants.plaque_reflectance)
-        );
-        let _ = writeln!(out, "  Cross-talk matrix (GC):     {}", status(&constants.cross_talk));
-        match constants.lamp_temperature_c {
-            Some(degrees) => {
-                let _ = writeln!(out, "  Lamp temperature (MT):      {degrees:.1} C");
-            }
-            None => out.push_str("  Lamp temperature (MT):      (not read)\n"),
-        }
-        match (constants.lamp_usage, constants.lamp_on_hours) {
-            (Some(seconds), Some(hours)) => {
-                let _ = writeln!(out, "  Lamp on time (GG 00):       {seconds} s ({hours:.1} h)");
-            }
-            _ => out.push_str("  Lamp on time (GG 00):       (not read)\n"),
-        }
-        out.push_str("Tolerances:\n");
-        for tolerance in &self.settings.tolerances {
-            let _ = writeln!(out, "  {:<16}{}", tolerance.name, tolerance.value);
-        }
-        let settings = &self.settings;
-        let _ = writeln!(
-            out,
-            "Head speed cap:      {} ticks/s",
-            settings.max_head_speed_ticks_per_second
-        );
-        let _ = writeln!(
-            out,
-            "LED:                 {}",
-            if settings.led { "used" } else { "never set" }
-        );
-        let _ = writeln!(out, "Rescan rows:         {}", yes_no(settings.rescan_rows));
-        let _ = writeln!(out, "Start-up eject:      {}", yes_no(settings.eject_at_init));
-        let _ =
-            writeln!(out, "Required UV index:   {}", settings.required_uv_index.unwrap_or("any"));
-        let _ = writeln!(out, "Required backer:     {}", settings.required_backer.unwrap_or("any"));
-        out
-    }
-
     /// The report as JSON, pretty printed, ending in a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
@@ -278,6 +207,148 @@ impl InfoReport {
     }
 }
 
+impl fmt::Display for InfoReport {
+    /// The report as text, a line per item, each ending in a newline.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = |value: &Option<String>| value.as_deref().unwrap_or(NOT_READ).to_owned();
+        let version = |version: &Option<String>, date: &Option<String>| match date {
+            Some(date) => format!("{} ({date})", text(version)),
+            None => text(version),
+        };
+        let status = |status: &ConstantStatus| match &status.reason {
+            None => "loaded".to_owned(),
+            Some(reason) => format!("NOT LOADED: {reason}"),
+        };
+        let constants = &self.constants;
+        let settings = &self.settings;
+        writeln!(f, "Model:             {}", self.model)?;
+        writeln!(f, "Firmware version:  {}", version(&self.firmware_version, &self.firmware_date))?;
+        writeln!(f, "Boot version:      {}", version(&self.boot_version, &self.boot_date))?;
+        writeln!(f, "Serial number:     {}", text(&self.serial_number))?;
+        writeln!(f, "Initialised:       {}", yes_no(self.initialised))?;
+        writeln!(f, "Calibration constants:")?;
+        writeln!(f, "  Scale factors (SF):         {}", status(&constants.scale_factors))?;
+        writeln!(f, "  Channel wavelengths (FS):   {}", status(&constants.channel_wavelengths))?;
+        writeln!(f, "  Plaque reflectance (LW):    {}", status(&constants.plaque_reflectance))?;
+        writeln!(f, "  Cross-talk matrix (GC):     {}", status(&constants.cross_talk))?;
+        match constants.lamp_temperature_c {
+            Some(degrees) => writeln!(f, "  Lamp temperature (MT):      {degrees:.1} C")?,
+            None => writeln!(f, "  Lamp temperature (MT):      {NOT_READ}")?,
+        }
+        match (constants.lamp_usage, constants.lamp_on_hours) {
+            (Some(seconds), Some(hours)) => {
+                writeln!(f, "  Lamp on time (GG 00):       {seconds} s ({hours:.1} h)")?;
+            }
+            _ => writeln!(f, "  Lamp on time (GG 00):       {NOT_READ}")?,
+        }
+        writeln!(f, "Tolerances:")?;
+        for tolerance in &settings.tolerances {
+            writeln!(f, "  {:<16}{}", tolerance.name, tolerance.value)?;
+        }
+        writeln!(f, "Head speed cap:      {} ticks/s", settings.max_head_speed_ticks_per_second)?;
+        writeln!(f, "LED:                 {}", if settings.led { "used" } else { "never set" })?;
+        writeln!(f, "Rescan rows:         {}", yes_no(settings.rescan_rows))?;
+        writeln!(f, "Start-up eject:      {}", yes_no(settings.eject_at_init))?;
+        writeln!(f, "Required UV index:   {}", settings.required_uv_index.unwrap_or("any"))?;
+        writeln!(f, "Required backer:     {}", settings.required_backer.unwrap_or("any"))
+    }
+}
+
 fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(read: bool) -> InfoReport {
+        let loaded = ConstantStatus { loaded: true, reason: None };
+        let text = |value: &str| read.then(|| value.to_owned());
+        InfoReport {
+            model: "DTP70".to_owned(),
+            firmware_version: text("X-Rite DTP70 Firmware Version: G718"),
+            firmware_date: text("2006-07-18"),
+            boot_version: text("X-Rite DTP70 Boot Version: B101"),
+            boot_date: None,
+            serial_number: text("002367"),
+            initialised: read,
+            constants: ConstantsReport {
+                scale_factors: loaded.clone(),
+                channel_wavelengths: ConstantStatus {
+                    loaded: false,
+                    reason: Some("no reply".to_owned()),
+                },
+                plaque_reflectance: loaded.clone(),
+                cross_talk: loaded,
+                lamp_temperature_c: read.then_some(31.25),
+                lamp_usage: read.then_some(4562),
+                lamp_on_hours: read.then_some(4562.0 / SECONDS_PER_HOUR),
+            },
+            settings: SettingsReport {
+                tolerances: vec![
+                    ToleranceReport { name: "BarOffset", value: 10.0 },
+                    ToleranceReport { name: "RecalTime", value: 12.5 },
+                ],
+                max_head_speed_ticks_per_second: 659,
+                led: read,
+                rescan_rows: read,
+                eject_at_init: !read,
+                required_uv_index: read.then_some("1"),
+                required_backer: read.then_some("white"),
+            },
+        }
+    }
+
+    #[test]
+    fn the_text_report_line_by_line() {
+        assert_eq!(
+            report(true).to_string(),
+            "Model:             DTP70\n\
+             Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)\n\
+             Boot version:      X-Rite DTP70 Boot Version: B101\n\
+             Serial number:     002367\n\
+             Initialised:       yes\n\
+             Calibration constants:\n  \
+             Scale factors (SF):         loaded\n  \
+             Channel wavelengths (FS):   NOT LOADED: no reply\n  \
+             Plaque reflectance (LW):    loaded\n  \
+             Cross-talk matrix (GC):     loaded\n  \
+             Lamp temperature (MT):      31.2 C\n  \
+             Lamp on time (GG 00):       4562 s (1.3 h)\n\
+             Tolerances:\n  \
+             BarOffset       10\n  \
+             RecalTime       12.5\n\
+             Head speed cap:      659 ticks/s\n\
+             LED:                 used\n\
+             Rescan rows:         yes\n\
+             Start-up eject:      no\n\
+             Required UV index:   1\n\
+             Required backer:     white\n"
+        );
+        assert_eq!(
+            report(false).to_string(),
+            "Model:             DTP70\n\
+             Firmware version:  (not read)\n\
+             Boot version:      (not read)\n\
+             Serial number:     (not read)\n\
+             Initialised:       no\n\
+             Calibration constants:\n  \
+             Scale factors (SF):         loaded\n  \
+             Channel wavelengths (FS):   NOT LOADED: no reply\n  \
+             Plaque reflectance (LW):    loaded\n  \
+             Cross-talk matrix (GC):     loaded\n  \
+             Lamp temperature (MT):      (not read)\n  \
+             Lamp on time (GG 00):       (not read)\n\
+             Tolerances:\n  \
+             BarOffset       10\n  \
+             RecalTime       12.5\n\
+             Head speed cap:      659 ticks/s\n\
+             LED:                 never set\n\
+             Rescan rows:         no\n\
+             Start-up eject:      yes\n\
+             Required UV index:   any\n\
+             Required backer:     any\n"
+        );
+    }
 }

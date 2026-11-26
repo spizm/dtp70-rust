@@ -100,7 +100,7 @@ pub fn info<C: Connect, K: Console>(
         warn_on_close_error(closed);
         return Err(CliError::Interrupted { instrument_opened: true });
     }
-    console.say(&if args.json { report.to_json() } else { report.to_text() });
+    console.say(&if args.json { report.to_json() } else { report.to_string() });
     closed.map_err(CliError::Instrument)
 }
 
