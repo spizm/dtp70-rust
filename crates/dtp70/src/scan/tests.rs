@@ -3,9 +3,9 @@
 //! computes for the same geometries), the head speed rule, the run-up fit, the row sample
 //! check and the gap finder.
 
-mod oracle;
+mod golden;
 
-use oracle::{c_window, generated_positions, geometries};
+use golden::{generated_positions, geometries, golden_window};
 
 use super::cut::{
     CutPatch, RowSample, RowWindows, SAMPLE_RATIO_MAX, cut_row, find_runs, samples_differ,
@@ -56,8 +56,8 @@ fn scale() -> ScaleFactors {
 
 /// A generated row: columns of uniform patches, each `ratio` brighter than the one
 /// before (so that neighbours differ), read at a regular step from a random phase. Its
-/// geometry is one of the C oracle's, whose windows the C driver's cut computed
-/// ([`c_window`]).
+/// geometry is one of the golden row geometries, whose windows are golden
+/// ([`golden_window`]).
 struct GeneratedRow {
     geometry: usize,
     windows: RowWindows,
@@ -103,7 +103,7 @@ fn uniform_patches_are_read_back_exactly_from_their_windows() {
         let patches = cut_row(&row.windows, &row.samples);
         assert_eq!(patches.len(), row.windows.columns);
         for (column, patch) in patches.iter().enumerate() {
-            let (lo, hi) = c_window(row.geometry, column, left_to_right);
+            let (lo, hi) = golden_window(row.geometry, column, left_to_right);
             let inside = row.samples.iter().filter(|s| lo < s.x_mm && s.x_mm < hi).count();
             // The samples inside a window all see the patch: its edges are at least half
             // the aperture inside it, but the forward offset may shift the window by up
@@ -141,14 +141,14 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
         // Empty one column's window now and then.
         let emptied = (rng.below(3) == 0).then(|| rng.below(row.windows.columns));
         if let Some(column) = emptied {
-            let (lo, hi) = c_window(row.geometry, column, left_to_right);
+            let (lo, hi) = golden_window(row.geometry, column, left_to_right);
             row.samples.retain(|s| !(lo < s.x_mm && s.x_mm < hi));
         }
         let forward_row = row.samples.len() > 1
             && row.samples.last().unwrap().x_mm > row.samples.first().unwrap().x_mm;
         let patches = cut_row(&row.windows, &row.samples);
         for (column, patch) in patches.iter().enumerate() {
-            let (lo, hi) = c_window(row.geometry, column, forward_row);
+            let (lo, hi) = golden_window(row.geometry, column, forward_row);
             let inside: Vec<&RowSample> =
                 row.samples.iter().filter(|s| lo < s.x_mm && s.x_mm < hi).collect();
             if Some(column) == emptied {

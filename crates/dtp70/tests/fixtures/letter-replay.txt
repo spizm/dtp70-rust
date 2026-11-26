@@ -1,3 +1,10 @@
+# Golden: the simulated instrument's reference configuration answering the
+# commands of letter-sequence.txt, one line per command: its number and
+# mnemonic, the clock after it in microseconds, and two FNV-1a 64 hashes of
+# every frame sent back except event 6: of the text " id/status/payload-hex"
+# per frame, and of the same text with word 17 (the lamp timer) of every
+# 40-byte record zeroed. Generated once from an earlier implementation and
+# not regenerable here: changing it is the owner's decision.
 1 MN 50000 22e7429fe7081ea2 22e7429fe7081ea2
 2 VI 100000 6bda19fad999238b 6bda19fad999238b
 3 VI 150000 6bda19fad999238b 6bda19fad999238b

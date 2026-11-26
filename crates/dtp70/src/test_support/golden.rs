@@ -1,23 +1,18 @@
-//! The C driver's numerics on the streams saved from the unit, for comparison bit for bit
-//! or, after the 16 x 16 solve, within [`SOLVE_EPSILONS`].
+//! The golden numerics: the driver's calibration, conversion and patch cut on the streams
+//! recorded from the unit, every double exact, for comparison bit for bit or, after the
+//! 16 x 16 solve, within [`SOLVE_EPSILONS`].
 //!
-//! `tests/fixtures/numeric-oracle.txt` is the output of `tests/fixtures/numeric_oracle.c`
-//! (its header says how to build and run it): the C driver's sources run, device-free, on
-//! the saved streams of the Letter calibration sheet read (`cal-*.bin`, as `test_dtp70.c`
-//! `test_real()` does) and of the drift measurement (`drift-cold-*.bin`, as `run.sh --drift`
-//! does), with the factory constants of `frame-05.log` and `frame-06.log`; and the patch
-//! windows of its cut for a list of row geometries. Every double is printed with `%a`, so
-//! the values here are the C's bits.
+//! `tests/fixtures/golden-numerics.txt` holds them (its header says what was computed):
+//! the Letter calibration sheet read (`cal-*.bin`) and the drift reads (`drift-cold-*.bin`),
+//! with the factory constants of `frame-05.log` and `frame-06.log`, and the patch windows
+//! of the cut for a list of row geometries. The values were computed with every operation
+//! rounded as written (no fused multiply-add), as Rust computes.
 //!
-//! The C is built with `-ffp-contract=off`: every operation rounded as the source writes
-//! it, as Rust computes. With clang's default on arm64 (`a * b + c` contracted to a fused
-//! multiply-add) the C's own results move by up to 6 ulp.
-//!
-//! The one place the Rust rounds differently on purpose is the solve of the conversion
-//! (`spectral::interpolate::solve`, `nalgebra`'s LU decomposition): its result, the plaque
-//! reference `acw`, and every reflectance made with it are compared with
-//! [`assert_close`]. Everything before the solve, and the geometry of the cut, is still
-//! compared with [`assert_bits`].
+//! The solve of the conversion (`spectral::interpolate::solve`, `nalgebra`'s LU
+//! decomposition) rounds differently from the elimination the golden values were computed
+//! with: its result, the plaque reference `acw`, and every reflectance made with it are
+//! compared with [`assert_close`]. Everything before the solve, and the geometry of the
+//! cut, is compared with [`assert_bits`].
 
 #![allow(
     clippy::unwrap_used,
@@ -41,24 +36,24 @@ use crate::spectral::{
     Sample, ScanAverage, ScanCalibration, SpectralConstants, StreamHeader,
 };
 
-/// The C's output, by name.
-pub(crate) struct Oracle(HashMap<&'static str, Vec<&'static str>>);
+/// The golden values, by name.
+pub(crate) struct Golden(HashMap<&'static str, Vec<&'static str>>);
 
 /// The fixture, parsed once.
-pub(crate) static ORACLE: LazyLock<Oracle> = LazyLock::new(|| {
-    let text = include_str!("../../tests/fixtures/numeric-oracle.txt");
+pub(crate) static GOLDEN: LazyLock<Golden> = LazyLock::new(|| {
+    let text = include_str!("../../tests/fixtures/golden-numerics.txt");
     let mut lines = HashMap::new();
     for line in text.lines().filter(|line| !line.starts_with('#')) {
         let mut fields = line.split_whitespace();
         let name = fields.next().unwrap();
         assert!(lines.insert(name, fields.collect()).is_none(), "{name} twice");
     }
-    Oracle(lines)
+    Golden(lines)
 });
 
-impl Oracle {
+impl Golden {
     fn fields(&self, name: &str) -> &[&'static str] {
-        self.0.get(name).unwrap_or_else(|| panic!("{name} is not in numeric-oracle.txt"))
+        self.0.get(name).unwrap_or_else(|| panic!("{name} is not in golden-numerics.txt"))
     }
 
     /// Whether the fixture has a line `name`.
@@ -83,7 +78,7 @@ impl Oracle {
         values[0]
     }
 
-    /// The unit's spectral constants from the raw words the C read (`FS`, `LW`, the
+    /// The unit's spectral constants from the raw words the unit sent (`FS`, `LW`, the
     /// cross-talk matrix of the `GC` blob).
     pub(crate) fn spectral_constants(&self) -> SpectralConstants {
         let fs = self.integers("constants.fs_raw");
@@ -103,7 +98,7 @@ impl Oracle {
     }
 }
 
-/// A double printed by C's `%a`: `[-]0x<h>[.<hhh>]p<exponent>`, normal or zero.
+/// A double printed as C99's `%a`: `[-]0x<h>[.<hhh>]p<exponent>`, normal or zero.
 pub(crate) fn parse_hex_float(text: &str) -> f64 {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -137,34 +132,47 @@ pub(crate) fn ulps(a: f64, b: f64) -> u64 {
     ordered(a).abs_diff(ordered(b))
 }
 
-/// How far a value computed through the solve may be from the C's, in machine epsilons of
+/// How far a value computed through the solve may be from the golden one, in machine epsilons of
 /// its scale: its magnitude, or 1 for a smaller one, since a reflectance near 0 carries the
 /// rounding of the fractions it was summed from. The most seen on the saved streams is 1.5.
 pub(crate) const SOLVE_EPSILONS: f64 = 8.0;
 
-/// Asserts that every value of `rust` is within [`SOLVE_EPSILONS`] of the C's, listing
-/// every one that is not.
-pub(crate) fn assert_close(name: &str, rust: &[f64], c: &[f64]) {
-    let close = |r: f64, c: f64| (r - c).abs() <= SOLVE_EPSILONS * f64::EPSILON * c.abs().max(1.0);
-    assert_each(name, rust, c, close, &format!(" by more than {SOLVE_EPSILONS} epsilon"));
+/// Asserts that every value of `actual` is within [`SOLVE_EPSILONS`] of the golden
+/// `expected`, listing every one that is not.
+pub(crate) fn assert_close(name: &str, actual: &[f64], expected: &[f64]) {
+    let close = |a: f64, e: f64| (a - e).abs() <= SOLVE_EPSILONS * f64::EPSILON * e.abs().max(1.0);
+    assert_each(name, actual, expected, close, &format!(" by more than {SOLVE_EPSILONS} epsilon"));
 }
 
-/// Asserts that `rust` has the bits of `c`, value by value, listing every difference.
-pub(crate) fn assert_bits(name: &str, rust: &[f64], c: &[f64]) {
-    assert_each(name, rust, c, |r, c| r.to_bits() == c.to_bits(), "");
+/// Asserts that `actual` has the bits of the golden `expected`, value by value, listing
+/// every difference.
+pub(crate) fn assert_bits(name: &str, actual: &[f64], expected: &[f64]) {
+    assert_each(name, actual, expected, |a, e| a.to_bits() == e.to_bits(), "");
 }
 
-/// Asserts that `agrees` holds for every value of `rust` and the C's, listing every one
-/// for which it does not; `how` ends the message.
-fn assert_each(name: &str, rust: &[f64], c: &[f64], agrees: impl Fn(f64, f64) -> bool, how: &str) {
-    assert_eq!(rust.len(), c.len(), "{name}: {} values against the C's {}", rust.len(), c.len());
+/// Asserts that `agrees` holds for every value of `actual` and `expected`, listing every
+/// one for which it does not; `how` ends the message.
+fn assert_each(
+    name: &str,
+    actual: &[f64],
+    expected: &[f64],
+    agrees: impl Fn(f64, f64) -> bool,
+    how: &str,
+) {
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "{name}: {} values, golden {}",
+        actual.len(),
+        expected.len()
+    );
     let mut report = String::new();
-    for (index, (&r, &c)) in rust.iter().zip(c).enumerate() {
-        if !agrees(r, c) {
-            let _ = writeln!(report, "  [{index}] rust {r:e} c {c:e}: {} ulp", ulps(r, c));
+    for (index, (&a, &e)) in actual.iter().zip(expected).enumerate() {
+        if !agrees(a, e) {
+            let _ = writeln!(report, "  [{index}] {a:e}, golden {e:e}: {} ulp", ulps(a, e));
         }
     }
-    assert!(report.is_empty(), "{name} differs from the C{how}:\n{report}");
+    assert!(report.is_empty(), "{name} differs from the golden value{how}:\n{report}");
 }
 
 /// The records of a saved file.
@@ -181,8 +189,8 @@ pub(crate) fn load(bytes: &[u8], timer: &mut LampTimer) -> (StreamHeader, Vec<Sa
     (stream.header, timer.stamp_all(&stream.readings))
 }
 
-/// The saved Letter calibration sheet read, in time order on one lamp timer, as
-/// `numeric_oracle.c` (and `test_dtp70.c` `test_real()`) loads it.
+/// The saved Letter calibration sheet read, in time order on one lamp timer, as the
+/// golden numerics load it.
 pub(crate) struct SavedLetter {
     /// The lamp timer after all eleven files.
     pub(crate) timer: LampTimer,
@@ -219,7 +227,7 @@ pub(crate) fn saved_letter() -> SavedLetter {
 }
 
 impl SavedLetter {
-    /// The lamp-off dark of `test_real()`: the cal2 dark stream's header (its dark
+    /// The golden lamp-off dark: the cal2 dark stream's header (its dark
     /// offsets), side sensor and lamp time 0.
     pub(crate) fn lamp_off_dark(&self) -> ScanAverage {
         ScanAverage {
@@ -229,7 +237,7 @@ impl SavedLetter {
         }
     }
 
-    /// The calibration of `test_real()`: cal2 as the full calibration and the cal3 white
+    /// The golden calibration: cal2 as the full calibration and the cal3 white
     /// as the second white, so that the lamp model is fitted across the rows.
     pub(crate) fn calibration(&self) -> ScanCalibration {
         ScanCalibration::from_full_calibration(

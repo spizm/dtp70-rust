@@ -1,6 +1,6 @@
-//! The calibration and the conversion on the streams saved from the unit against the C
-//! driver's (`tests/fixtures/numeric-oracle.txt`, made by `numeric_oracle.c`; see
-//! [`crate::test_support::oracle`]). Bit for bit: the factory constants, the stream
+//! The calibration and the conversion on the streams saved from the unit against the golden
+//! numerics (`tests/fixtures/golden-numerics.txt`; see [`crate::test_support::golden`]).
+//! Bit for bit: the factory constants, the stream
 //! averages, the whites, the lamp model (`q` and `LC`), the dark reference and UV filter
 //! checks. Within a tolerance, since they go through the 16 x 16 solve: the plaque reference
 //! `acw`, every band of every sample of a row and of a drift scan and of the first, middle
@@ -16,16 +16,16 @@ use crate::spectral::{
     DarkReference, LampIndicator, LampTimer, Sample, ScanAverage, ScanCalibration,
     SpectralConstants, Spectrum, UvDetection, UvReferences,
 };
-use crate::test_support::oracle::{ORACLE, assert_bits, assert_close, load, records, saved_letter};
+use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, load, records, saved_letter};
 use crate::units::{Band, HeadSpeed};
 
-fn check(name: &str, rust: &[f64]) {
-    assert_bits(name, rust, &ORACLE.values(name));
+fn check(name: &str, actual: &[f64]) {
+    assert_bits(name, actual, &GOLDEN.values(name));
 }
 
 /// The same for a value computed through the 16 x 16 solve: within its tolerance.
-fn check_after_solve(name: &str, rust: &[f64]) {
-    assert_close(name, rust, &ORACLE.values(name));
+fn check_after_solve(name: &str, actual: &[f64]) {
+    assert_close(name, actual, &GOLDEN.values(name));
 }
 
 fn check_average(prefix: &str, average: &ScanAverage) {
@@ -47,7 +47,7 @@ fn check_state(prefix: &str, state: &ScanCalibration, spectral: &SpectralConstan
 
 fn check_dark_reference(prefix: &str, dark: DarkReference) {
     check(&format!("{prefix}.dark_reference.max_percent"), &[dark.max_percent]);
-    let band = ORACLE.integer(&format!("{prefix}.dark_reference.band"));
+    let band = GOLDEN.integer(&format!("{prefix}.dark_reference.band"));
     assert_eq!(dark.band.index() as i64, band, "{prefix}: the band of the largest mean");
 }
 
@@ -57,21 +57,21 @@ fn check_uv(prefix: &str, uv: UvDetection) {
         UvIndex::Zero => 0,
         UvIndex::One => 1,
     };
-    assert_eq!(index, ORACLE.integer(&format!("{prefix}.uv.index")), "{prefix}: UV index");
+    assert_eq!(index, GOLDEN.integer(&format!("{prefix}.uv.index")), "{prefix}: UV index");
 }
 
 fn uv_references() -> UvReferences {
-    let raw = ORACLE.integers("constants.ur_raw");
+    let raw = GOLDEN.integers("constants.ur_raw");
     UvReferences::from_raw(u32::try_from(raw[0]).unwrap(), u32::try_from(raw[1]).unwrap())
 }
 
-/// Compares the samples the oracle has under `prefix.<index>`, every band; returns how
+/// Compares the samples the golden numerics have under `prefix.<index>`, every band; returns how
 /// many it had.
 fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample) -> Spectrum) {
     let mut compared = 0;
     for (index, sample) in samples.iter().enumerate() {
         let name = format!("{prefix}.{index}");
-        if ORACLE.has(&name) {
+        if GOLDEN.has(&name) {
             check_after_solve(&name, reflectance(sample).as_array());
             compared += 1;
         }
@@ -84,7 +84,7 @@ fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample)
     assert_eq!(compared, expected, "{prefix}: samples compared");
 }
 
-/// `run.sh --drift` (`test_dtp70.c` `analyze_drift()`): the mean 560 nm reflectance of the
+/// The drift measure of the golden numerics: the mean 560 nm reflectance of the
 /// samples in the middle 80 % of the scan's X range, in time order.
 fn middle_mean_560(samples: &[Sample], reflectance: impl Fn(&Sample) -> Spectrum) -> f64 {
     let x = |sample: &Sample| f64::from(sample.reading.head_x.get());
@@ -103,12 +103,12 @@ fn middle_mean_560(samples: &[Sample], reflectance: impl Fn(&Sample) -> Spectrum
 }
 
 #[test]
-fn the_factory_constants_are_the_c_drivers() {
+fn the_factory_constants_are_golden() {
     // The constants the driver loads from the unit's replies (frame-05.log,
     // frame-06.log), and the plaque reference it derives from them.
     let loaded = unit_loaded();
     let spectral = *loaded.usable().unwrap().spectral();
-    assert_eq!(spectral, ORACLE.spectral_constants());
+    assert_eq!(spectral, GOLDEN.spectral_constants());
     check("constants.fs", spectral.wavelengths().as_array());
     check("constants.lw", spectral.plaque().as_array());
     let cross_talk: Vec<f64> = Band::ALL
@@ -123,14 +123,13 @@ fn the_factory_constants_are_the_c_drivers() {
 }
 
 #[test]
-fn the_letter_calibration_is_the_c_drivers() {
-    // test_dtp70.c test_real(): the averages of the cal2 dark and white and the cal3
-    // white, the calibration fitted across the rows, its dark reference and UV checks.
+fn the_letter_calibration_is_golden() {
+    // The averages of the cal2 dark and white and the cal3 white, the calibration fitted across the rows, its dark reference and UV checks.
     let read = saved_letter();
-    let spectral = ORACLE.spectral_constants();
+    let spectral = GOLDEN.spectral_constants();
     assert_eq!(
         i64::from(read.timer.unexpected_restarts()),
-        ORACLE.integer("letter.unexpected_restarts")
+        GOLDEN.integer("letter.unexpected_restarts")
     );
     check("letter.F.counts", read.lamp_off_dark().counts.as_array());
     check_average("letter.BR", &ScanAverage::of_samples(&read.dark.1).unwrap());
@@ -146,10 +145,10 @@ fn the_letter_calibration_is_the_c_drivers() {
 }
 
 #[test]
-fn the_letter_rows_convert_as_the_c_driver_converts_them() {
+fn the_letter_rows_convert_to_the_golden_values() {
     // Every sample of row 0, and the first, middle and last of rows 1 to 5, every band.
     let read = saved_letter();
-    let spectral = ORACLE.spectral_constants();
+    let spectral = GOLDEN.spectral_constants();
     let state = read.calibration();
     for (row, samples) in read.rows.iter().enumerate() {
         check_samples(&format!("letter.row{row}.sample"), samples, |sample| {
@@ -158,7 +157,7 @@ fn the_letter_rows_convert_as_the_c_driver_converts_them() {
     }
 }
 
-/// The drift reads as `analyze_drift()` loads them: one lamp timer, a new epoch at the
+/// The drift reads as the golden numerics load them: one lamp timer, a new epoch at the
 /// lamp-on dark.
 struct SavedDrift {
     timer: LampTimer,
@@ -184,11 +183,11 @@ const DRIFT_SCANS: [(usize, &[u8]); 3] = [
 ];
 
 #[test]
-fn the_drift_calibration_is_the_c_drivers() {
-    // analyze_drift(): the full calibration rebuilt from drift-cold-F, -BR, -W0 and -W1
-    // as dtp70_calibrate_full() stores it, its checks, and the scans converted with it.
+fn the_drift_calibration_is_golden() {
+    // The full calibration rebuilt from drift-cold-F, -BR, -W0 and -W1 as a full
+    // calibration stores it, its checks, and the scans converted with it.
     let SavedDrift { mut timer, lamp_off, dark, whites } = saved_drift();
-    let spectral = ORACLE.spectral_constants();
+    let spectral = GOLDEN.spectral_constants();
     let averages = [&lamp_off, &dark, &whites[0], &whites[1]]
         .map(|samples| ScanAverage::of_samples(samples).unwrap());
     for (name, average) in
@@ -218,7 +217,7 @@ fn the_drift_calibration_is_the_c_drivers() {
 }
 
 #[test]
-fn the_drift_calibration_through_the_driver_is_the_c_drivers() {
+fn the_drift_calibration_through_the_driver_is_golden() {
     // The same reads through the driver's own full calibration (the scripted replies of
     // replay.rs), and the scans through the page's lamp clock.
     let f = records(include_bytes!("../../../tests/fixtures/drift-cold-F.bin"));
