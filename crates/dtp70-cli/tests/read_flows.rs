@@ -63,7 +63,7 @@ fn assert_matches_truth(
 
 /// The truth of the Letter calibration sheet the simulated instrument holds by default.
 fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
-    synthetic_patch(cell % 6, cell / 6, 0)
+    synthetic_patch(cell % 6, cell / 6, 0).into_array()
 }
 
 /// The truth of a sheet printed by [`printed_sheet`]: grey of the chart's expected lightness.
@@ -144,7 +144,7 @@ fn the_format_is_chosen_by_option_or_extension() {
     let chart = Chart::parse(&calsheet_text()).unwrap();
     let expected_y = |patch: usize| {
         let cell = chart.sheet_patch_indexes(0).iter().position(|&p| p == patch).unwrap();
-        Spectrum::new(synthetic_patch(cell % 6, cell / 6, 0)).to_xyz().y
+        Spectrum::new(synthetic_patch(cell % 6, cell / 6, 0).into_array()).to_xyz().y
     };
 
     // JSON by extension.

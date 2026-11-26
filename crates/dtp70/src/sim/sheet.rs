@@ -5,10 +5,11 @@
 //! works in paper coordinates from the sheet's left edge, the frame the placement and the
 //! rotation are defined in.
 
+use crate::spectral::PerBand;
 use crate::units::Band;
 
-/// A reflectance factor (0 to 1) per band, band `i` at 400 + 20 i nm.
-pub type Reflectance = [f64; Band::COUNT];
+/// A reflectance factor (0 to 1) per band.
+pub type Reflectance = PerBand<f64>;
 
 /// Reflectance of the black segments of the alignment bars, every band.
 const BAR_REFLECTANCE: f64 = 0.03;
@@ -29,7 +30,7 @@ const A4_LENGTH_MM: f64 = 297.0;
 /// warm white.
 #[must_use]
 fn default_paper() -> Reflectance {
-    std::array::from_fn(|band| 0.82 * (0.95 + 0.1 * band as f64 / 15.0))
+    PerBand::from_fn(|band| 0.82 * (0.95 + 0.1 * band.index() as f64 / 15.0))
 }
 
 /// The synthetic patch at `row`, `column`: one of eleven grey levels 0.05 + 0.06 k,
@@ -44,7 +45,7 @@ pub fn synthetic_patch(row: usize, column: usize, shift: i64) -> Reflectance {
     let level =
         row.saturating_mul(5).saturating_add(column.saturating_mul(3)).saturating_add(shift) % 11;
     let base = 0.05 + 0.06 * level as f64;
-    std::array::from_fn(|band| base * (0.9 + 0.2 * band as f64 / 15.0))
+    PerBand::from_fn(|band| base * (0.9 + 0.2 * band.index() as f64 / 15.0))
 }
 
 /// Where a sheet lies in the instrument once gripped.
@@ -411,15 +412,13 @@ impl SheetView<'_> {
         match surface {
             Surface::Beyond => beyond,
             Surface::Bar => BAR_REFLECTANCE,
-            Surface::Paper => self.sheet.paper.get(band.index()).copied().unwrap_or(0.0),
+            Surface::Paper => self.sheet.paper[band],
             Surface::Patch(index) => self
                 .sheet
                 .chart
                 .as_ref()
                 .and_then(|chart| chart.patches.get(index))
-                .and_then(|patch| patch.get(band.index()))
-                .copied()
-                .unwrap_or(0.0),
+                .map_or(0.0, |patch| patch[band]),
         }
     }
 }
@@ -444,9 +443,10 @@ mod tests {
     #[test]
     fn synthetic_levels_follow_their_formula() {
         // The formula of `synthetic_patch`: row 1, column 2: (5 + 6) % 11 = 0 -> 0.05.
-        assert!((synthetic_patch(1, 2, 0)[0] - 0.05 * 0.9).abs() < 1e-15);
-        assert!((synthetic_patch(0, 1, 0)[15] - 0.23 * 1.1).abs() < 1e-15);
-        assert!((default_paper()[15] - 0.82 * 1.05).abs() < 1e-15);
+        let (first, last) = (Band::ALL[0], Band::ALL[15]);
+        assert!((synthetic_patch(1, 2, 0)[first] - 0.05 * 0.9).abs() < 1e-15);
+        assert!((synthetic_patch(0, 1, 0)[last] - 0.23 * 1.1).abs() < 1e-15);
+        assert!((default_paper()[last] - 0.82 * 1.05).abs() < 1e-15);
     }
 
     #[test]

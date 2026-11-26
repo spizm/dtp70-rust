@@ -188,7 +188,7 @@ fn printed_pages(order: IndexOrder, rows: &[Row]) -> Vec<Sheet> {
                 .top_left_mm(ORIGIN_MM.0 - PITCH_MM / 2.0, ORIGIN_MM.1 - PITCH_MM / 2.0)
                 .patch_count(real)
                 .patches_from_fn(move |step, pass| {
-                    [cells.get(&Place { page, pass, step }).copied().unwrap_or(0.9); 16]
+                    [cells.get(&Place { page, pass, step }).copied().unwrap_or(0.9); 16].into()
                 });
             Sheet::letter().with_chart(chart)
         })

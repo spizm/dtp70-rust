@@ -88,7 +88,7 @@ pub(crate) fn patch_error(reading: &SheetReading, shift: i64) -> f64 {
         .patches()
         .flat_map(|patch| {
             let truth = synthetic_patch(patch.row, patch.col, shift);
-            Band::ALL.map(|band| (patch.spectrum[band] - truth[band.index()]).abs())
+            Band::ALL.map(|band| (patch.spectrum[band] - truth[band]).abs())
         })
         .fold(0.0, f64::max)
 }

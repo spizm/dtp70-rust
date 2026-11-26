@@ -12,7 +12,9 @@ use crate::spectral::PerBand;
 use crate::units::Band;
 
 /// The factory data and identity the unit reports. Every field is the payload of a
-/// status 00 reply (or the source of one), as sent on the wire.
+/// status 00 reply (or the source of one), as sent on the wire: the per-band tables are
+/// raw arrays (band 0, 400 nm, first) because they are the firmware's tables as it holds
+/// and sends them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Constants {
     /// `MN`: "DTP70" and a NUL, as on the unit.
@@ -68,8 +70,9 @@ impl Default for Constants {
                 chunk.copy_from_slice(&value.to_be_bytes());
             }
         }
+        // A raw factory table, from a function of each band's nominal wavelength, nm.
         let per_band = |value: fn(u32) -> u32| -> [u32; Band::COUNT] {
-            std::array::from_fn(|band| value(400 + 20 * u32::try_from(band).unwrap_or(0)))
+            Band::ALL.map(|band| value(u32::from(band.wavelength_nm())))
         };
         Self {
             model: b"DTP70\0".to_vec(),

@@ -100,6 +100,19 @@ pub(crate) fn frame(reply_id: u8, status: u8, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// Event token: a stream starts.
+pub(crate) const TOKEN_STREAM_START: u8 = 1;
+/// Event token: a stream ended normally.
+pub(crate) const TOKEN_STREAM_END: u8 = 2;
+/// Event token: the button was pressed.
+pub(crate) const TOKEN_BUTTON_PRESSED: u8 = 3;
+/// Event token: the button was held.
+pub(crate) const TOKEN_BUTTON_HELD: u8 = 4;
+/// Event token: the lamp went off.
+pub(crate) const TOKEN_LAMP_OFF: u8 = 5;
+/// Event token: right behind every reply and stream.
+pub(crate) const TOKEN_AFTER_REPLY: u8 = 6;
+
 /// An event frame: status 0x7F, one token byte.
 pub(crate) fn event(reply_id: u8, token: u8) -> Vec<u8> {
     frame(reply_id, 0x7F, &[token])

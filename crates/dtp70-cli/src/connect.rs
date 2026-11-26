@@ -131,7 +131,7 @@ mod simulated {
     /// printed page whose patches differ in lightness, which is what the
     /// wrong-sheet check looks at.
     fn grey_of(xyz: Xyz) -> Reflectance {
-        [(xyz.y / 100.0).clamp(0.02, 0.95); dtp70::Band::COUNT]
+        [(xyz.y / 100.0).clamp(0.02, 0.95); dtp70::Band::COUNT].into()
     }
 
     /// A session on a simulated instrument.

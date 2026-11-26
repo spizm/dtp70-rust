@@ -5,12 +5,16 @@
 //! (and, if asked, to several after it). Several injections can apply to one command;
 //! they are applied in the order they were armed. Happenings that do not belong to a
 //! command (a button press while the host only polls) can also be scheduled at a virtual
-//! time with [`Happening`].
+//! time with [`Happening`]. What the injections that fire at a command do is decided in
+//! one place, [`Effects`], which the rest of the simulation reads.
 
 use std::time::Duration;
 
 use crate::protocol::command::{Mnemonic, ScanDirection};
+use crate::protocol::frame::EVENT_ID;
 use crate::transport::TransportError;
+
+use super::wire::{TOKEN_BUTTON_PRESSED, TOKEN_LAMP_OFF, event};
 
 /// Which commands a trigger counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,9 +283,180 @@ impl Armed {
     }
 }
 
+/// What the injections that fired at one command do, decided in one place.
+///
+/// [`Effects::from`] takes every [`Injection`] variant in one `match` with no catch-all
+/// arm, so a new variant does not compile until its effect is decided here. Where several
+/// injections of a kind fire at one command, the field says which counts.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Effects {
+    /// [`Injection::FailWrite`]: the first one's error.
+    pub(crate) fail_write: Option<TransportError>,
+    /// [`Injection::ShortWrite`].
+    pub(crate) short_write: bool,
+    /// [`Injection::FailRead`]: the first one's error.
+    pub(crate) fail_read: Option<TransportError>,
+    /// [`Injection::DropReply`].
+    pub(crate) drop_reply: bool,
+    /// [`Injection::DelayReply`]: the first one's delay.
+    pub(crate) delay: Option<Duration>,
+    /// [`Injection::Status`]: the first one's status and whether the command is carried
+    /// out.
+    pub(crate) status: Option<(u8, bool)>,
+    /// [`Injection::Payload`]: the first one's payload.
+    pub(crate) payload: Option<Vec<u8>>,
+    /// [`Injection::PaperSlip`]: every slip, mm, in the order armed.
+    pub(crate) paper_slips: Vec<f64>,
+    /// What goes around the command's own output.
+    pub(crate) extras: Extras,
+    /// What changes in a stream.
+    pub(crate) stream: StreamTweaks,
+}
+
+/// What injections add around a command's own output.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Extras {
+    /// Frames in front of the reply.
+    pub(crate) before: Vec<Vec<u8>>,
+    /// Frames halfway through a stream (in front of the reply for a command).
+    pub(crate) inside: Vec<Vec<u8>>,
+    /// Frames behind the reply and its event 6.
+    pub(crate) after: Vec<Vec<u8>>,
+    /// [`Injection::ButtonHold`]: the last one's timing and period.
+    pub(crate) hold: Option<(HoldTiming, UserAbortPeriod)>,
+    /// [`Injection::LampOff`]: the lamp goes off.
+    pub(crate) lamp_off: bool,
+    /// [`Injection::ReplaceReply`]: the last one's bytes.
+    pub(crate) replace: Option<Vec<u8>>,
+    /// [`Injection::DuplicateReply`].
+    pub(crate) duplicate: bool,
+    /// [`Injection::StaleStreamFrames`].
+    pub(crate) stale_stream_frames: bool,
+    /// [`Injection::AppendRaw`]: every one's bytes, in the order armed.
+    pub(crate) append: Vec<Vec<u8>>,
+}
+
+impl Extras {
+    /// Puts an event frame where `placement` says.
+    fn place(&mut self, placement: EventPlacement, bytes: Vec<u8>) {
+        match placement {
+            EventPlacement::BeforeReply => self.before.push(bytes),
+            EventPlacement::InsideStream => self.inside.push(bytes),
+            EventPlacement::AfterReply => self.after.push(bytes),
+        }
+    }
+}
+
+/// Stream changes asked for by injections.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StreamTweaks {
+    /// [`Injection::AbortStream`].
+    pub(crate) abort: bool,
+    /// [`Injection::OversizedStream`]: the last one's frames and bytes per frame.
+    pub(crate) oversized: Option<(u32, u32)>,
+    /// [`Injection::HeaderTemperature`]: the last one's count.
+    pub(crate) header_temperature: Option<u16>,
+    /// [`Injection::DropReadings`]: every one's from, to (mm) and lowest head speed.
+    pub(crate) drop_readings: Vec<(f64, f64, Option<u16>)>,
+    /// [`Injection::FlatAlignmentScan`]: the last one's count.
+    pub(crate) flat_alignment: Option<u16>,
+    /// [`Injection::ShiftAlignmentScan`]: the shifts added up, ticks.
+    pub(crate) alignment_shift: i32,
+}
+
+impl From<&[Injection]> for Effects {
+    fn from(injections: &[Injection]) -> Self {
+        let mut effects = Self::default();
+        for injection in injections {
+            effects.add(injection);
+        }
+        effects
+    }
+}
+
+impl Effects {
+    /// Adds one injection's effect.
+    fn add(&mut self, injection: &Injection) {
+        let extras = &mut self.extras;
+        let stream = &mut self.stream;
+        match injection {
+            Injection::FailWrite(error) => {
+                self.fail_write.get_or_insert_with(|| error.clone());
+            }
+            Injection::ShortWrite => self.short_write = true,
+            Injection::FailRead(error) => {
+                self.fail_read.get_or_insert_with(|| error.clone());
+            }
+            Injection::DropReply => self.drop_reply = true,
+            Injection::DelayReply(delay) => {
+                self.delay.get_or_insert(*delay);
+            }
+            Injection::Status { status, performed } => {
+                self.status.get_or_insert((*status, *performed));
+            }
+            Injection::Payload(payload) => {
+                self.payload.get_or_insert_with(|| payload.clone());
+            }
+            Injection::ReplaceReply(bytes) => extras.replace = Some(bytes.clone()),
+            Injection::AppendRaw(bytes) => extras.append.push(bytes.clone()),
+            Injection::DuplicateReply => extras.duplicate = true,
+            Injection::Event { reply_id, token, placement } => {
+                extras.place(*placement, event(*reply_id, *token));
+            }
+            Injection::ButtonPress(placement) => {
+                extras.place(*placement, event(EVENT_ID, TOKEN_BUTTON_PRESSED));
+            }
+            Injection::ButtonHold { timing, period } => extras.hold = Some((*timing, *period)),
+            Injection::LampOff(placement) => {
+                extras.lamp_off = true;
+                extras.place(*placement, event(EVENT_ID, TOKEN_LAMP_OFF));
+            }
+            Injection::PaperSlip { mm } => self.paper_slips.push(*mm),
+            Injection::AbortStream => stream.abort = true,
+            Injection::StaleStreamFrames => extras.stale_stream_frames = true,
+            Injection::OversizedStream { frames, frame_bytes } => {
+                stream.oversized = Some((*frames, *frame_bytes));
+            }
+            Injection::HeaderTemperature(count) => stream.header_temperature = Some(*count),
+            Injection::DropReadings { from_mm, to_mm, min_head_speed } => {
+                stream.drop_readings.push((*from_mm, *to_mm, *min_head_speed));
+            }
+            Injection::FlatAlignmentScan(count) => stream.flat_alignment = Some(*count),
+            Injection::ShiftAlignmentScan(ticks) => {
+                stream.alignment_shift = stream.alignment_shift.saturating_add(*ticks);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_take_the_first_or_the_last_or_all_as_documented() {
+        let effects = Effects::from(
+            [
+                Injection::Status { status: 0x05, performed: false },
+                Injection::Status { status: 0x06, performed: true },
+                Injection::ReplaceReply(vec![1]),
+                Injection::ReplaceReply(vec![2]),
+                Injection::PaperSlip { mm: 1.0 },
+                Injection::PaperSlip { mm: 2.0 },
+                Injection::ShiftAlignmentScan(3),
+                Injection::ShiftAlignmentScan(4),
+                Injection::LampOff(EventPlacement::AfterReply),
+            ]
+            .as_slice(),
+        );
+        assert_eq!(effects.status, Some((0x05, false)));
+        assert_eq!(effects.extras.replace, Some(vec![2]));
+        assert_eq!(effects.paper_slips, [1.0, 2.0]);
+        assert_eq!(effects.stream.alignment_shift, 7);
+        assert!(effects.extras.lamp_off);
+        assert_eq!(effects.extras.after, [event(EVENT_ID, TOKEN_LAMP_OFF)]);
+        assert!(effects.extras.before.is_empty() && !effects.short_write);
+    }
 
     #[test]
     fn triggers_count_matching_frames() {
