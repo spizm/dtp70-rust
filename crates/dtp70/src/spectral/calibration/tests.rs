@@ -333,8 +333,8 @@ fn a_zero_reference_indicator_gives_no_lamp_correction() {
 #[test]
 fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
     // The forward chain applied to a plaque measurement returns LW, up to resampling
-    // error. Hand-made constants shaped like the unit's: FS 399.5 to 698.5 with the 660 nm
-    // channel at 657.3, a smooth plaque 0.78 to 0.91, and a cross-talk matrix with 0.975 on
+    // error. Hand-made constants shaped like the unit's: FS 399.5 to 699.5 with the 660 nm
+    // channel at 657.3, a smooth plaque 0.78 to 0.86, and a cross-talk matrix with 0.975 on
     // the diagonal and the rest of the row spread over the two neighbours.
     let mut fs = [0_u32; 16];
     for (i, slot) in fs.iter_mut().enumerate() {

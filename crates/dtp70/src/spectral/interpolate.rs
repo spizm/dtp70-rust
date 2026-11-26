@@ -19,8 +19,8 @@ pub(crate) type Matrix = [Row; Band::COUNT];
 const MIN_PIVOT: f64 = 1e-12;
 
 /// The Lagrange polynomial through the given (x, y) points, at `xv`:
-/// the sum over j of y[j] times the product over k other than j of
-/// (xv - x[k]) / (x[j] - x[k]).
+/// the sum over j of `y[j]` times the product over k other than j of
+/// `(xv - x[k]) / (x[j] - x[k])`.
 fn polynomial(points: &[(f64, f64)], xv: f64) -> f64 {
     let mut value = 0.0;
     for (j, &(xj, yj)) in points.iter().enumerate() {

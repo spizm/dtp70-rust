@@ -441,13 +441,19 @@ impl Chart {
 
     /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
     /// ticks, rounded down. No move or scan may end beyond it. Instrument Y reads 0.8 to
-    /// 2.3 mm more than paper y, so it stays 4 mm or more inside the paper. At most about
-    /// 3610 ticks with the unit's scale, and about 7220 with the smallest accepted.
+    /// 2.3 mm more than paper y, so it stays 4 mm or more inside the paper. At most 3609
+    /// ticks with the unit's scale, and at most 7216 with the smallest accepted.
     #[must_use]
     pub fn y_ceiling(&self, scale: &ScaleFactors) -> YTicks {
         let ticks = (self.bottom_with_trailer_mm() / scale.y_mm_per_tick()).floor();
-        // Check 8 and the accepted scale keep this below 6000; the cast saturates.
-        #[expect(clippy::cast_possible_truncation, reason = "below 6000 by check 8")]
+        // Check 8 keeps the sum at most 381 mm, and the smallest accepted Y scale is raw
+        // 1730 (1730 / 32768 mm per tick, the first whole raw value at or above half the
+        // nominal 0.10556), so the count is at most 381 * 32768 / 1730 = 7216.6, floored
+        // to 7216. That fits an i32; the cast saturates in any case.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "at most 7216 by check 8 and the smallest accepted Y scale"
+        )]
         YTicks::new(ticks as i32)
     }
 }

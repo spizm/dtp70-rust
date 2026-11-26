@@ -31,7 +31,10 @@ pub const FIRST_HOST_CODE: u8 = 0x80;
 pub enum StatusOrigin {
     /// The firmware.
     Instrument,
-    /// This driver's own checks. Never expected from the instrument.
+    /// A driver's checks on the host, never the firmware: not expected from the
+    /// instrument. This driver reports those findings with its own errors (for example
+    /// [`HealthWarning`](crate::spectral::HealthWarning) and
+    /// [`CalibrationError`](crate::error::CalibrationError)), not with these codes.
     Driver,
     /// Host software; not expected from the firmware.
     Host,
@@ -108,13 +111,12 @@ pub enum InstrumentStatus {
     CheckMateTargetAge,
     /// 0x1C: the `CheckMate` barcode's checksum did not match.
     CheckMateBarcode,
-    /// 0x1D: lamp brightness falling and nearing the failure threshold (a warning). The
-    /// driver raises it for a 560 nm white below 70 % of its factory value.
+    /// 0x1D: lamp brightness falling and nearing the failure threshold (a warning).
     LampDimWarning,
     /// 0x1E: one or more sensor channels read extremely low on the white plaque.
     SensorChannel,
     /// 0x1F: the black calibration reference's reflectance is out of tolerance (too
-    /// high). The driver raises it for a dark reference above 2 %.
+    /// high).
     DarkReference,
     /// 0x20: a colour computation failed.
     ColourConversion,
@@ -203,8 +205,9 @@ pub enum WireStatus {
     Event,
     /// An error code the instrument may send.
     Failed(InstrumentStatus),
-    /// A code the driver raises itself, or one of 0x80 and above: never expected from
-    /// the instrument, and reported as such so it cannot pass for the driver's finding.
+    /// A code only a driver's checks on the host raise, or one of 0x80 and above: never
+    /// expected from the instrument, and reported as such so it cannot pass for one of
+    /// this driver's own findings.
     Unexpected(u8),
 }
 
@@ -376,9 +379,7 @@ impl InstrumentStatus {
         }
     }
 
-    /// The code's text: its documented meaning, except where the driver words its own
-    /// finding (the lamp warning's and the dark reference's thresholds, and the hints
-    /// on a missing edge or mark).
+    /// The code's text: its documented meaning.
     #[must_use]
     pub const fn message(self) -> &'static str {
         match self {
@@ -414,11 +415,11 @@ impl InstrumentStatus {
             }
             Self::CheckMateTargetAge => "CheckMate target past its recommended service age",
             Self::CheckMateBarcode => "CheckMate barcode checksum mismatch",
-            Self::LampDimWarning => "Lamp brightness below 70 % of its factory value",
+            Self::LampDimWarning => "Lamp brightness falling, near the failure threshold",
             Self::SensorChannel => {
                 "Calibration failed: a sensor channel reads too low on the white plaque"
             }
-            Self::DarkReference => "Calibration failed: the dark reference reads above 2 %",
+            Self::DarkReference => "Black calibration reference reflectance out of tolerance",
             Self::ColourConversion => "Colour computation failed",
             Self::HostFirmwareIncompatible => {
                 "Host software incompatible with the instrument firmware"
@@ -440,16 +441,10 @@ impl InstrumentStatus {
             Self::InvalidFieldIndex => "Invalid reporting field index",
             Self::ScanAlignment => "Scan or alignment error",
             Self::MaxOffset => "Mid-scan alignment correction too large",
-            Self::NoEdge => {
-                "No alignment edge found - is the chart printed at 100% scale and fed top edge \
-                 first?"
-            }
+            Self::NoEdge => "No alignment edge found in the scan data",
             Self::AlignmentFailed => "Target could not be aligned",
             Self::ScanCancelled => "Scan cancelled by a command or by the button",
-            Self::MarkNotFound => {
-                "Alignment mark not found - is the chart printed at 100% scale and fed top \
-                 edge first?"
-            }
+            Self::MarkNotFound => "Alignment mark not found in the scan data",
             Self::GridUndefined => "Grid undefined",
             Self::MarkUndefined => "Alignment mark undefined",
             Self::AlignOnMarkFailed => "Align on mark failed",
@@ -652,7 +647,7 @@ mod tests {
 
     #[test]
     fn driver_codes_from_the_wire_are_unexpected() {
-        // The codes the driver raises itself: the instrument must not seem to raise them.
+        // The codes only a driver's checks raise: the instrument must not seem to raise them.
         let driver_codes = [0x0C, 0x0D, 0x1D, 0x1E, 0x1F, 0x39, 0x3A, 0x3B, 0x3D, 0x47, 0x48, 0x49];
         for code in driver_codes {
             assert_eq!(WireStatus::from_byte(code), WireStatus::Unexpected(code), "{code:#x}");

@@ -258,8 +258,8 @@ pub(crate) fn nominal_wavelengths() -> Row {
 mod tests {
     use super::*;
 
-    /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 nm in the first channel
-    /// and 657.30 nm in the 660 nm channel, the rest at nominal - 0.5.
+    /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm
+    /// steps (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
     pub(crate) fn unit_like_wavelengths_raw() -> [u32; 16] {
         let mut raw: [u32; 16] = std::array::from_fn(|i| 39_950 + 2_000 * i as u32);
         raw[13] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn uv_references_are_raw_over_1e7() {
-        // The unit's UR 00 raw 00372d45, UR 01 raw 0021deccc (frame-05.log).
+        // The unit's UR 00 raw 00372d45, UR 01 raw 0021decc (frame-05.log).
         let references = UvReferences::from_raw(3_616_069, 2_219_724);
         assert!((references.zero - 0.361_606_9).abs() < 1e-12);
         assert!((references.one - 0.221_972_4).abs() < 1e-12);

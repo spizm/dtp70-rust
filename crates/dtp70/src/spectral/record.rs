@@ -117,12 +117,15 @@ impl StreamHeader {
     }
 }
 
-/// The whole of a `CS` or `MS` stream: its header and at least one reading.
+/// The whole of a `CS` or `MS` stream: its header and its readings (at least one when
+/// built by [`from_records`](Self::from_records) or [`from_bytes`](Self::from_bytes)).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasurementStream {
     /// Record 0.
     pub header: StreamHeader,
-    /// Records 1 to n, in the order the instrument sent them. Never empty.
+    /// Records 1 to n, in the order the instrument sent them. Never empty when built by
+    /// [`from_records`](Self::from_records) or [`from_bytes`](Self::from_bytes); the field
+    /// is public, so a value built directly can hold none.
     pub readings: Vec<Reading>,
 }
 

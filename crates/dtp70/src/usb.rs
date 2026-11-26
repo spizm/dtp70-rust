@@ -239,7 +239,7 @@ const fn driver_hint() -> &'static str {
     }
 }
 
-/// The devices of a list, one per line of a sentence.
+/// The devices of a list in one line, separated by semicolons, or `none`.
 fn list(devices: &[DeviceInfo]) -> String {
     let parts: Vec<String> = devices.iter().map(ToString::to_string).collect();
     if parts.is_empty() { "none".to_owned() } else { parts.join("; ") }

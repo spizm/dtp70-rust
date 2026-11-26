@@ -323,7 +323,7 @@ mod tests {
     use crate::test_support::{Script, event, reply};
     use crate::transport::TransportError;
 
-    /// An `MT` reply for `celsius`, in sixteenths of a degree.
+    /// Queues an `MT` reply of `sixteenths` sixteenths of a degree Celsius.
     fn temperature(script: &Script, sixteenths: u16) {
         script.ok(&sixteenths.to_be_bytes());
     }
