@@ -187,28 +187,27 @@ fn the_pages_hold_the_patches_the_bars_and_the_labels() {
     let made = make(400, &letter(), PatchOrder::AsListed);
     let pages = page_streams(&made.pdf);
     assert_eq!(pages.len(), 2);
-    let rectangles = |page: &str| page.matches(" re f\n").count();
+    let rectangles = |page: &str| page.matches(" re\nf").count();
     // 374 patches and 11 black segments in each of the two bars; then 26 patches.
     assert_eq!(rectangles(&pages[0]), 374 + 22);
     assert_eq!(rectangles(&pages[1]), 26 + 22);
 
-    // Points from the left and the bottom edge of a 215.9 x 279.4 mm page.
-    let pt = |mm: f64| format!("{:.3}", mm * 72.0 / 25.4);
+    // Points from the left and the bottom edge of a 215.9 x 279.4 mm page, as the
+    // file writes them.
+    let pt = |mm: f64| pdf::points(mm).to_string();
     let side = pt(10.0);
     let first_row_y = pt(279.4 - 42.7 - 10.0);
-    let left_bar = format!("{} {first_row_y} {side} {side} re f\n", pt(107.95 - 97.95));
-    let right_bar = format!("{} {first_row_y} {side} {side} re f\n", pt(107.95 + 82.05));
+    let left_bar = format!("{} {first_row_y} {side} {side} re\nf", pt(107.95 - 97.95));
+    let right_bar = format!("{} {first_row_y} {side} {side} re\nf", pt(107.95 + 82.05));
     assert!(pages[0].contains(&left_bar), "{left_bar}");
     assert!(pages[0].contains(&right_bar));
     // The first patch (RGB 0, 100, 50) is beside the left bar.
-    let first_patch = format!(
-        "0.00000 1.00000 0.50000 rg\n{} {first_row_y} {side} {side} re f\n",
-        pt(107.95 - 87.95)
-    );
+    let first_patch =
+        format!("0 1 0.5 rg\n{} {first_row_y} {side} {side} re\nf", pt(107.95 - 87.95));
     assert!(pages[0].starts_with(&first_patch), "{}", &pages[0][..120]);
     // The second sheet keeps the left bar and has its right bar after pass 2.
     assert!(pages[1].contains(&left_bar));
-    let short_right_bar = format!("{} {first_row_y} {side} {side} re f\n", pt(107.95 - 67.95));
+    let short_right_bar = format!("{} {first_row_y} {side} {side} re\nf", pt(107.95 - 67.95));
     assert!(pages[1].contains(&short_right_bar));
     assert!(!pages[1].contains(&right_bar));
     // The bars are black beside rows 0, 2, ..., 20 and paper beside the last row.
@@ -218,7 +217,7 @@ fn the_pages_hold_the_patches_the_bars_and_the_labels() {
     // Nothing is drawn in the leader: no rectangle or text starts above the grid.
     let grid_top = (279.4 - 42.7) * 72.0 / 25.4;
     for page in &pages {
-        for line in page.lines().filter(|line| line.ends_with(" re f")) {
+        for line in page.lines().filter(|line| line.ends_with(" re")) {
             let numbers: Vec<f64> =
                 line.split(' ').take(4).map(|number| number.parse().unwrap()).collect();
             assert!(numbers[1] + numbers[3] <= grid_top + 0.002, "{line}");
@@ -243,8 +242,8 @@ fn cmyk_patches_are_printed_as_they_are_with_bars_in_black_ink() {
     assert!(made.ti2.contains("\nSAMPLE_ID SAMPLE_LOC CMYK_C CMYK_M CMYK_Y CMYK_K \n"));
     assert!(!made.chart.has_expected_xyz());
     let pages = page_streams(&made.pdf);
-    assert!(pages[0].starts_with("0.10000 0.20000 0.30000 0.40000 k\n"));
-    assert!(pages[0].contains("0.00000 0.00000 0.00000 1.00000 k\n"));
+    assert!(pages[0].starts_with("0.1 0.2 0.3 0.4 k\n"));
+    assert!(pages[0].contains("0 0 0 1 k\n"));
     assert!(!pages[0].contains(" rg\n"));
 }
 
