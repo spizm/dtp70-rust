@@ -26,6 +26,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Interrupt signals as flags, and Ctrl-Z ignored while the instrument is in use.
 signal-hook = { version = "0.3.18", default-features = false }
+# The temporary files a result is written to before it is renamed into place.
+tempfile = "3.27.0"
 dtp70 = { workspace = true, features = ["usb"] }
 log.workspace = true
 thiserror.workspace = true
@@ -42,4 +44,3 @@ workspace = true
 # The simulated connection, for the flow tests.
 dtp70-cli = { path = ".", features = ["simulate"] }
 dtp70 = { workspace = true, features = ["sim"] }
-tempfile = "3.27.0"

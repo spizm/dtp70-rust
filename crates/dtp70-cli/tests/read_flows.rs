@@ -693,7 +693,7 @@ fn a_bad_chart_is_refused_before_the_instrument_is_touched() {
         assert_eq!(run.error().status(), ExitStatus::Input, "{}", run.error());
         assert_eq!(run.connect.starts(), 0);
         assert!(run.commands().is_empty());
-        assert!(!work.exists("out.ti3") && !work.exists("out.ti3.tmp"));
+        assert!(!work.exists("out.ti3") && !work.has_temporary());
         run.error().to_string()
     };
     // Not CGATS at all.
@@ -744,7 +744,7 @@ fn the_instrument_not_being_there_is_its_own_status() {
     );
     assert_eq!(run.error().status(), ExitStatus::NoInstrument);
     assert!(run.error().to_string().contains("was not found"), "{}", run.error());
-    assert!(!work.exists("out.ti3.tmp"));
+    assert!(!work.has_temporary(), "no temporary file");
     assert_eq!(run.connect.starts(), 0);
 }
 
@@ -832,7 +832,7 @@ fn a_written_result_replaces_an_earlier_one_atomically() {
     );
     run.result.as_ref().unwrap();
     assert!(work.read("out.ti3").starts_with("CTI3"));
-    assert!(!work.exists("out.ti3.tmp"));
+    assert!(!work.has_temporary(), "no temporary file");
     // A read that gives up leaves the earlier result as it is.
     let work2 = Work::new();
     let chart_path = work2.write("calsheet.ti2", &calsheet_text());

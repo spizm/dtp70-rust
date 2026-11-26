@@ -136,6 +136,13 @@ impl Work {
         names.sort();
         names
     }
+
+    /// Whether a temporary file (`NAME.XXXXXX.tmp`) is left in the directory.
+    pub(crate) fn has_temporary(&self) -> bool {
+        self.listing()
+            .iter()
+            .any(|name| std::path::Path::new(name).extension().is_some_and(|ext| ext == "tmp"))
+    }
 }
 
 /// The Letter calibration chart of the C project.

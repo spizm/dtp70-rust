@@ -1,27 +1,28 @@
 //! Reading charts and writing results.
 //!
 //! The only code in this part of the library that touches the file system.
-//! A result is written to a new temporary file next to it (`NAME.PID-N.tmp`,
-//! created so that no existing file is touched), flushed to the disk, and
-//! then renamed to `NAME`, so the result file is either absent, the previous
-//! file, or complete.
+//! A result is written to a new temporary file next to it (`NAME.XXXXXX.tmp`,
+//! a random name created by `tempfile` so that no existing file is touched),
+//! flushed to the disk, and then renamed to `NAME`, so the result file is
+//! either absent, the previous file, or complete. A temporary file that is
+//! not renamed is removed when it is dropped, on every way out.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use tempfile::NamedTempFile;
 use thiserror::Error;
 
-/// Appended, after the process id and a number, to a path while its file is
-/// being written.
+/// Appended, after a random part, to a path while its file is being written.
 const TEMPORARY_SUFFIX: &str = ".tmp";
 
 /// Appended to the output path for the sheets of a stopped read.
 const PARTIAL_SUFFIX: &str = ".partial";
 
-/// How many names are tried for a new file before giving up: a sanity limit,
-/// far above the files one run could have left.
+/// How many names [`write_new`] tries before giving up: a sanity limit, far
+/// above the files one run could have left.
 const MAX_NAME_ATTEMPTS: u32 = 1000;
 
 /// The largest text file read: a sanity limit, far above any chart (a chart
@@ -69,25 +70,42 @@ pub fn partial_path(output: &Path) -> PathBuf {
     with_suffix(output, PARTIAL_SUFFIX)
 }
 
-/// Creates a new temporary file next to `path` (`path.PID-N.tmp`, the first
-/// `N` whose file does not exist yet), so that no other file is opened.
-fn create_temporary(path: &Path) -> Result<(PathBuf, File), FileError> {
-    let process = std::process::id();
-    let mut last_error = None;
-    for attempt in 1..=MAX_NAME_ATTEMPTS {
-        let temporary = with_suffix(path, &format!(".{process}-{attempt}{TEMPORARY_SUFFIX}"));
-        match OpenOptions::new().write(true).create_new(true).open(&temporary) {
-            Ok(file) => return Ok((temporary, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                last_error = Some((temporary, error));
-            }
-            Err(error) => return Err(FileError::new(&temporary, error)),
-        }
+/// Creates a new temporary file next to `path` (`path.XXXXXX.tmp`), so that
+/// no other file is opened. It is removed when dropped unless it is renamed
+/// with [`persist`].
+///
+/// On Unix it is created with the mode a new file gets (0666 less the umask),
+/// not `tempfile`'s 0600, since it becomes the result file.
+fn create_temporary(path: &Path) -> Result<NamedTempFile, FileError> {
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let mut prefix = path.file_name().unwrap_or_default().to_owned();
+    prefix.push(".");
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(&prefix).suffix(TEMPORARY_SUFFIX);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
     }
-    let (temporary, error) = last_error.unwrap_or_else(|| {
-        (with_suffix(path, TEMPORARY_SUFFIX), io::Error::from(io::ErrorKind::AlreadyExists))
-    });
-    Err(FileError::new(&temporary, error))
+    // tempfile's error names the temporary file it tried.
+    builder.tempfile_in(directory).map_err(|source| FileError::new(path, source))
+}
+
+/// Writes `contents` to a temporary file and flushes it to the disk.
+fn write_temporary(temporary: &mut NamedTempFile, contents: &[u8]) -> Result<(), FileError> {
+    temporary
+        .write_all(contents)
+        .and_then(|()| temporary.as_file().sync_all())
+        .map_err(|source| FileError::new(temporary.path(), source))
+}
+
+/// Renames a written temporary file over `path`. On failure the temporary
+/// file is removed.
+fn persist(temporary: NamedTempFile, path: &Path) -> Result<(), FileError> {
+    temporary.persist(path).map(drop).map_err(|error| FileError::new(path, error.error))
 }
 
 /// Reads a text file of at most [`MAX_TEXT_BYTES`]. Bytes that are not UTF-8
@@ -142,18 +160,9 @@ fn sync_directory_of(path: &Path) -> io::Result<()> {
 ///
 /// [`FileError`] naming the file that could not be written or renamed.
 pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
-    let (temporary, mut file) = create_temporary(path)?;
-    let written = file
-        .write_all(contents)
-        .and_then(|()| file.sync_all())
-        .map_err(|source| FileError::new(&temporary, source));
-    drop(file);
-    let result = written
-        .and_then(|()| fs::rename(&temporary, path).map_err(|source| FileError::new(path, source)));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-        return result;
-    }
+    let mut temporary = create_temporary(path)?;
+    write_temporary(&mut temporary, contents)?;
+    persist(temporary, path)?;
     sync_directory_of(path).map_err(|source| FileError::new(path, source))
 }
 
@@ -167,29 +176,17 @@ pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
 ///
 /// [`FileError`] naming the file that could not be written or renamed.
 pub fn write_together(files: &[(&Path, &[u8])]) -> Result<(), FileError> {
-    let mut temporaries: Vec<PathBuf> = Vec::with_capacity(files.len());
-    let remove = |temporaries: &[PathBuf]| {
-        for temporary in temporaries {
-            let _ = fs::remove_file(temporary);
-        }
-    };
-    for (path, contents) in files {
-        let created = create_temporary(path).and_then(|(temporary, mut file)| {
-            temporaries.push(temporary.clone());
-            file.write_all(contents)
-                .and_then(|()| file.sync_all())
-                .map_err(|source| FileError::new(&temporary, source))
-        });
-        if let Err(error) = created {
-            remove(&temporaries);
-            return Err(error);
-        }
-    }
-    for (index, ((path, _), temporary)) in files.iter().zip(&temporaries).enumerate() {
-        if let Err(source) = fs::rename(temporary, path) {
-            remove(temporaries.get(index..).unwrap_or_default());
-            return Err(FileError::new(path, source));
-        }
+    // Every temporary file not yet renamed is removed when this returns.
+    let temporaries = files
+        .iter()
+        .map(|(path, contents)| {
+            let mut temporary = create_temporary(path)?;
+            write_temporary(&mut temporary, contents)?;
+            Ok(temporary)
+        })
+        .collect::<Result<Vec<_>, FileError>>()?;
+    for ((path, _), temporary) in files.iter().zip(temporaries) {
+        persist(temporary, path)?;
     }
     files
         .iter()
@@ -285,11 +282,10 @@ pub fn is_other_than_file(path: &Path) -> bool {
 ///
 /// # Errors
 ///
-/// [`FileError`] naming the temporary file that could not be created.
+/// [`FileError`] for `path`, whose message names the temporary file that
+/// could not be created or removed.
 pub fn check_writable(path: &Path) -> Result<(), FileError> {
-    let (temporary, file) = create_temporary(path)?;
-    drop(file);
-    fs::remove_file(&temporary).map_err(|source| FileError::new(&temporary, source))
+    create_temporary(path)?.close().map_err(|source| FileError::new(path, source))
 }
 
 #[cfg(test)]
@@ -351,6 +347,35 @@ mod tests {
         let error = write_atomically(&path, b"x").unwrap_err();
         assert_eq!(error.path, path);
         assert_eq!(leftovers(&dir), ["out.ti3"], "no temporary file left");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_result_gets_the_mode_of_a_new_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("mode");
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::write(dir.join("plain"), "x").unwrap();
+        write_atomically(&dir.join("out.ti3"), b"x").unwrap();
+        write_together(&[(&dir.join("c.pdf"), b"x"), (&dir.join("c.ti2"), b"x")]).unwrap();
+        // 0666 less the umask, not tempfile's 0600.
+        for name in ["out.ti3", "c.pdf", "c.ti2"] {
+            assert_eq!(mode(&dir.join(name)), mode(&dir.join("plain")), "{name}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn files_written_together_are_all_or_nothing() {
+        let dir = scratch("together");
+        let first = dir.join("c.pdf");
+        fs::write(&first, "old").unwrap();
+        let second = dir.join("absent").join("c.ti2");
+        let error = write_together(&[(&first, b"new"), (&second, b"new")]).unwrap_err();
+        assert_eq!(error.path, second);
+        assert_eq!(fs::read_to_string(&first).unwrap(), "old");
+        assert_eq!(leftovers(&dir), ["c.pdf"], "no temporary file left");
         fs::remove_dir_all(&dir).unwrap();
     }
 
