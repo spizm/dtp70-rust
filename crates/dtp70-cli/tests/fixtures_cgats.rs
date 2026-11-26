@@ -20,8 +20,8 @@ fn every_ti3_is_rewritten_byte_for_byte() {
 }
 
 /// The charts `printtarg` wrote are rewritten identically. The calibration
-/// sheet is not one of them: the C project's own script made it, with other
-/// number formatting.
+/// sheet is not one of them: a script of its own made it, with other number
+/// formatting.
 #[test]
 fn printtarg_ti2_files_are_rewritten_byte_for_byte() {
     for fixture in FIXTURES.iter().filter(|f| f.name != "calsheet") {

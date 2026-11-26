@@ -59,7 +59,7 @@ impl PatchReading {
     /// The instrument is taken to measure to XRDI
     /// ([`CalibrationStandard::INSTRUMENT`]); the spectrum is converted to
     /// `standard` if that is another, and the XYZ is computed from the
-    /// converted spectrum, as Argyll's DTP70 adapter does.
+    /// converted spectrum.
     #[must_use]
     pub fn from_instrument(reflectance: &Spectrum, standard: CalibrationStandard) -> Self {
         let spectrum = reflectance.convert_standard(CalibrationStandard::INSTRUMENT, standard);

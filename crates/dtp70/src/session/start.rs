@@ -447,8 +447,8 @@ mod tests {
 
     #[test]
     fn stale_replies_are_read_past() {
-        // test_dtp70.c, stale replies: a 0x14 with event 4 in front, two of them, a stale
-        // 4-byte reply; MN is sent once and no read times out.
+        // A 0x14 with event 4 in front, two of them, a stale 4-byte reply; MN is sent once and no
+        // read times out.
         let stale: [Vec<u8>; 3] = [
             [event(0xFF, 4), reply(0x14, &[]), event(0xFF, 6)].concat(),
             [reply(0x14, &[]), event(0xFF, 6), reply(0x14, &[]), event(0xFF, 6)].concat(),
@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn more_than_three_stale_replies() {
-        // test_dtp70.c: four stale replies: the start gives up, MN sent once.
+        // Four stale replies: the start gives up, MN sent once.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         statuses(&script, 0x14, 4);
         script.ok(b"DTP70\0");
@@ -485,8 +485,8 @@ mod tests {
 
     #[test]
     fn mn_answered_0x14_by_the_instrument_itself() {
-        // test_dtp70.c: MN answered 0x14 three times (a hold's 0x14 period): the read for a
-        // further reply finds nothing (one timeout), MN is asked again every 500 ms.
+        // MN answered 0x14 three times (a hold's 0x14 period): the read for a further reply finds
+        // nothing (one timeout), MN is asked again every 500 ms.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.status(0x14);
         script.fail_read(TransportError::Timeout);
@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     fn mn_answered_0x14_for_good() {
-        // test_dtp70.c: give up after 20 s, the session not dead.
+        // Give up after 20 s, the session not dead.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.status(0x14);
         script.fail_read(TransportError::Timeout);
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn one_answer_that_is_not_the_model() {
-        // test_core.c, review fixes: that answer, not a dead session.
+        // That answer, not a dead session.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.ok(b"DTP41\0");
         script.fail_read(TransportError::Timeout);
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn a_partial_frame_behind_kills_the_session() {
-        // test_core.c, review fixes: the probe's timeout after part of a frame kills.
+        // The probe's timeout after part of a frame kills.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.ok(b"DTP41\0");
         script.packet(&[0x02, 0, 0, 0, 6, 0, b'D']);
@@ -596,8 +596,7 @@ mod tests {
         identity_replies(&script);
         let (identity, _) =
             identify(&mut instrument, &Options::default(), &model, load_scale).unwrap();
-        // "G718" is 2006-07-18 and "B101" 2001-01-01 (the vendor's RCI manual,
-        // "Interpreting Date Codes").
+        // "G718" is 2006-07-18 and "B101" 2001-01-01 (see `DateCode`).
         assert_eq!(
             identity.firmware_date().map(|date| date.to_string()).as_deref(),
             Some("2006-07-18")
@@ -685,8 +684,7 @@ mod tests {
 
     #[test]
     fn a_hold_during_the_initialisation_is_waited_out_and_everything_read_again() {
-        // test_core.c, review fixes: six replies 0x14 (four queries, two polls), then the
-        // release, then everything read again.
+        // Six replies 0x14 (four queries, two polls), then the release, then everything read again.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         statuses(&script, 0x14, 6);
         script.ok(&[]);
@@ -772,8 +770,8 @@ mod tests {
 
     #[test]
     fn the_initialisation_without_its_eject() {
-        // test_core.c, eject at initialisation off: the default's commands less EP, no
-        // sheet recorded, and no EP at a close without a page.
+        // Eject at initialisation off: the default's commands less EP, no sheet recorded, and no EP
+        // at a close without a page.
         let options = Options { eject_at_init: false, ..Options::default() };
         let (script, mut instrument) = start(sheet_at_start(&options));
         statuses(&script, 0, 4);

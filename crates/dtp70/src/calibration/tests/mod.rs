@@ -15,7 +15,7 @@
 
 mod constants;
 mod full;
-mod oracle;
+mod golden;
 mod replay;
 mod stream;
 mod update;
@@ -34,7 +34,7 @@ use crate::units::{Band, HeadSpeed, ScaleFactors};
 
 type TestInstrument = Instrument<ScriptedTransport, ScriptedClock>;
 
-/// The unit's `SF` reply (data-formats.md section 5): 8198 and 3459.
+/// The unit's `SF` reply (`frame-05.log`): 8198 and 3459.
 const UNIT_SF: (u16, u16) = (0x2006, 0x0D83);
 
 /// The row head speed of the Letter sheet read in `letter-sequence.txt`.
@@ -84,7 +84,7 @@ fn header(temperature_sixteenths: u16) -> MeasurementRecord {
     reading([-5; 16], 0, temperature_sixteenths, 0, 274)
 }
 
-/// 30.06 C, as in the unit's annotated stream (data-formats.md section 2.1).
+/// 30.06 C, the header temperature of a cool lamp.
 const COOL_HEADER: u16 = 481;
 
 /// Queues a stream as the unit sends it: event 1, one data frame per record, event 2,
@@ -179,11 +179,11 @@ struct FakeUnit {
 
 impl Default for FakeUnit {
     fn default() -> Self {
-        // The unit's factory replies (letter-sequence.txt: SS 15961, GG 4562; UR from
-        // data-formats.md section 5), a white of 13500 counts above a dark offset of 10, a
-        // dark reference at 1 % of white, the unit's R400/R700 of about 0.13 (measurement.md
-        // section 10.3) and its backer reading (16347 at ML 03, section 10.4). The lamp
-        // has been on long enough for no warm-up (t1 2000 is 10 s).
+        // The unit's factory replies (SS 15961 and GG 4562 in letter-sequence.txt, UR in
+        // frame-05.log), a white of 13500 counts above a dark offset of 10, a dark
+        // reference at 1 % of white, and an R400/R700 of about 0.13 and a backer reading
+        // of 16347 at ML 03 as measured on the unit. The lamp has been on long enough for
+        // no warm-up (t1 2000 is 10 s).
         Self {
             dark_offset: 10,
             dark_reference_percent: 1.0,

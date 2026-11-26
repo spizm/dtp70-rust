@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn a_query_and_its_reply() {
-        // protocol.md 14.1: event 6 left from the previous reply, then the reply.
+        // As the unit sends them: event 6 left from the previous reply, then the reply.
         let script = Script::new();
         let mut link = script.link();
         let mut bytes = event(0xFF, 6);
@@ -818,7 +818,7 @@ mod tests {
 
     #[test]
     fn a_short_write_kills_the_session() {
-        // test_core.c: a short write kills the session; then nothing is sent.
+        // A short write kills the session; then nothing is sent.
         let script = Script::new();
         let mut link = script.link();
         script.next_write(Err(TransportError::ShortWrite { written: 3, length: 8 }));
@@ -906,7 +906,7 @@ mod tests {
             panic!("no reply")
         };
         assert_eq!(answer.payload, b"DTP70\0");
-        // A partial frame behind (test_core.c, review fixes): the timeout kills.
+        // A partial frame behind: the timeout kills.
         script.packet(&[0x02, 0, 0, 0, 6, 0, b'D']);
         assert_eq!(
             link.read_reply_if_any(QUERY).unwrap_err(),
@@ -970,7 +970,7 @@ mod tests {
 
     #[test]
     fn stale_stream_frames_before_the_start_token_are_dropped() {
-        // test_dtp70.c, A1-06: a stale data frame and end token ahead of a CS 2.
+        // A stale data frame and end token ahead of a CS 2.
         let script = Script::new();
         let mut link = script.link();
         script.bytes(&stream_bytes(&[
@@ -1006,8 +1006,8 @@ mod tests {
 
     #[test]
     fn a_stream_over_the_cap_is_read_to_its_end() {
-        // test_dtp70.c, N-2: 40 + 12 x 65536 bytes fit; the next frame passes the cap, and it
-        // and every later frame are dropped.
+        // 40 + 12 x 65536 bytes fit; the next frame passes the cap, and it and every later
+        // frame are dropped.
         let script = Script::new();
         let mut link = script.link();
         let mut frames = vec![event(0x06, 1), record(0)];

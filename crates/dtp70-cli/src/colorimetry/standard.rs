@@ -3,7 +3,7 @@
 //!
 //! The reflective calibration standards of X-Rite and Gretag-Macbeth
 //! instruments (XRDI, GMDI, XRGA) differ by a small gain and wavelength
-//! shift. The conversion values are inferred from X-Rite's own routines.
+//! shift.
 //!
 //! Derived from `ArgyllCMS` `spectro/xrga.c`, Copyright 2016 Graeme W. Gill
 //! (GPL version 2 or later): the conversion table and the interpolation are

@@ -784,8 +784,8 @@ mod tests {
 
     #[test]
     fn a_hold_already_buffered_is_seen_by_the_guards() {
-        // test_dtp70.c, A1-01: the hold event came in behind the XY reply; the MH that
-        // follows is refused and nothing is sent.
+        // The hold event came in behind the XY reply; the MH that follows is refused and
+        // nothing is sent.
         let (script, mut instrument) = gripped();
         script.ok(&[]);
         instrument.set_led(LedState::Ready).unwrap();
@@ -866,8 +866,8 @@ mod tests {
 
     #[test]
     fn statuses_become_errors() {
-        // test_core.c, review fixes: a status the driver raises itself, or one above 0x7F,
-        // never reads as the driver's own finding.
+        // A status the driver raises itself, or one above 0x7F, never reads as the driver's
+        // own finding.
         let (script, mut instrument) = start();
         for (status, expected) in [
             (

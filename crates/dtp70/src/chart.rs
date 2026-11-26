@@ -1,9 +1,9 @@
 //! Chart geometry and its checks.
 //!
-//! A caller describes the chart of a sheet as a [`ChartGrid`]: the arguments Argyll's
-//! `read_xy` takes, from the `XY_ORIGIN`, `XY_PASS_INCREMENT` and `XY_STEP_INCREMENT`
-//! keywords a `.ti2` made by `printtarg -i 70` carries. [`Chart`] is the geometry once it
-//! has passed the eleven checks; it can be made in no other way.
+//! A caller describes the chart of a sheet as a [`ChartGrid`], as the `XY_ORIGIN`,
+//! `XY_PASS_INCREMENT` and `XY_STEP_INCREMENT` keywords of a `.ti2` made for the DTP70
+//! give it. [`Chart`] is the geometry once it has passed the eleven checks; it can be
+//! made in no other way.
 //!
 //! All lengths are mm in the device frame: the sheet printed side up and fed top edge
 //! first; x from the sheet's centre line, positive to the right (a chart's left half is
@@ -15,8 +15,8 @@
 //! every row, black beside even rows (0, 2, ...) and plain paper beside odd rows; a
 //! leader of at least 30.5 mm above the grid and a trailer of at least 6.5 mm below it.
 //! The first (black) segment of each bar is the mark the alignment looks for. The bars
-//! are the vendor's patch alignment columns: black and white patches alternating, the top
-//! one black, each one grid row high, on both sides of the grid.
+//! are patch alignment columns: black and white patches alternating, the top one black,
+//! each one grid row high, on both sides of the grid.
 //!
 //! Pure: no I/O.
 
@@ -94,8 +94,8 @@ impl ChartPoint {
     }
 }
 
-/// The chart of a sheet as a caller describes it: Argyll's `read_xy` arguments (their
-/// names in brackets). Nothing is checked until [`Chart::check`].
+/// The chart of a sheet as a caller describes it (the short names the check messages use
+/// in brackets). Nothing is checked until [`Chart::check`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartGrid {
     /// Passes (columns) on the sheet, 1 to [`MAX_COLS`] (`pis`).
@@ -117,7 +117,7 @@ pub struct ChartGrid {
 }
 
 impl ChartGrid {
-    /// Whether this is the grid chartread passes for a chart without DTP70 geometry:
+    /// Whether this is the unit grid, the placeholder for a chart without DTP70 geometry:
     /// origin (0, 0), pass increment (1, 0) and step increment (0, 1), each within
     /// [`GEOMETRY_EPSILON_MM`].
     #[must_use]
@@ -175,7 +175,7 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// [`ChartError::NoGeometry`] for chartread's unit grid; otherwise the first check
+    /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
     /// that fails.
     pub fn check(grid: &ChartGrid, tolerances: &Tolerances) -> Result<Self, ChartError> {
         Self::validate(grid, tolerances, None)
@@ -186,7 +186,7 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// [`ChartError::NoGeometry`] for chartread's unit grid; otherwise the first check
+    /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
     /// that fails.
     pub fn check_for_instrument(
         grid: &ChartGrid,
@@ -465,13 +465,13 @@ mod tests {
     use crate::options::Tolerance;
     use crate::units::XTicks;
 
-    /// The unit's scale (`SF` raw 0x2006, 0x0D83), as the C tests' mock reports it.
+    /// The unit's scale (`SF` raw 0x2006, 0x0D83, measured on the unit).
     fn unit_scale() -> ScaleFactors {
         ScaleFactors::from_raw(0x2006, 0x0D83).unwrap()
     }
 
-    /// A grid in `read_xy`'s argument order.
-    #[expect(clippy::too_many_arguments, reason = "read_xy's argument list, for the tables")]
+    /// A grid from its eleven numbers, in the order of the fields.
+    #[expect(clippy::too_many_arguments, reason = "the grid's numbers, for the tables")]
     fn grid(
         passes: usize,
         steps: usize,
@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn the_letter_calibration_sheet() {
-        // chart-format.md section 10: the derived geometry.
+        // The geometry that follows from the grid.
         let chart = check(&letter()).unwrap();
         assert_eq!((chart.cols(), chart.rows(), chart.patch_count()), (14, 6, 84));
         assert_eq!(chart.left_x(), Millimetres(-70.0));
@@ -532,8 +532,8 @@ mod tests {
 
     #[test]
     fn the_printed_layouts_are_accepted() {
-        // chart-format.md section 5 (patch 10 mm unless stated) and the charts read on
-        // the unit, with their Y ceilings at the unit's scale.
+        // Printed layouts (patch 10 mm unless stated), among them the charts read on the
+        // unit, with their Y ceilings at the unit's scale.
         for (what, grid, ceiling) in [
             (
                 "Letter 17 x 22",
@@ -569,13 +569,13 @@ mod tests {
 
     #[test]
     fn the_unit_grid_has_no_geometry() {
-        // test_dtp70.c, (i) chart geometry, and test_core.c: the unit grid.
+        // The unit grid: origin (0, 0), increments of 1 mm.
         let unit = grid(14, 6, 84, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
         assert_eq!(check(&unit), Err(ChartError::NoGeometry));
         assert_eq!(Chart::check(&unit, &Tolerances::default()), Err(ChartError::NoGeometry));
         assert_eq!(
             ChartError::NoGeometry.to_string(),
-            "The chart file has no DTP70 geometry: make it with printtarg -i 70"
+            "The chart file has no DTP70 geometry: use a chart made for the DTP70"
         );
         // Within 0.001 mm; the pass offset is not part of the test.
         let near = grid(14, 6, 84, 0.0009, -0.0009, 1.0009, 0.0, 5.0, 0.0, 0.0, 0.9991);
@@ -584,7 +584,7 @@ mod tests {
         assert_ne!(check(&off), Err(ChartError::NoGeometry));
     }
 
-    /// The reason text the C driver logs for a check, the part after the common prefix.
+    /// The reason text of a check, the part after the common prefix.
     fn reason(error: &ChartError) -> String {
         let text = error.to_string();
         let prefix = "DTP70 chart geometry invalid or doesn't fit the instrument: ";
@@ -598,8 +598,7 @@ mod tests {
 
     #[test]
     fn every_check_refuses() {
-        // test_dtp70.c, (i) chart geometry: the table of read_xy arguments refused, and
-        // the reason texts of chart-format.md section 7.
+        // A grid each check refuses, and the start of its reason text.
         let nan = f64::NAN;
         let inf = f64::INFINITY;
         let cases: [(&str, ChartGrid, &str); 23] = [
@@ -724,7 +723,7 @@ mod tests {
             assert!(reason(&error).starts_with(expected), "{what}: {error}");
             assert_ne!(error, ChartError::NoGeometry, "{what}");
         }
-        // test_core.c: 301 passes, and a 5 mm pass pitch named in the reason.
+        // 301 passes, and a 5 mm pass pitch named in the reason.
         let mut wide = letter();
         wide.passes = MAX_COLS + 1;
         assert_eq!(check(&wide), Err(ChartError::GridSize { passes: 301, steps: 6 }));
@@ -809,7 +808,7 @@ mod tests {
 
     #[test]
     fn check_11_the_patch_window() {
-        // test_dtp70.c, A4-08: 6 mm patches with HeadSlowdown 3 leave no window.
+        // 6 mm patches with HeadSlowdown 3 leave no window.
         let mut tolerances = Tolerances::default();
         tolerances.set(Tolerance::HeadSlowdown, 3.0).unwrap();
         let mut six = letter();
@@ -857,8 +856,8 @@ mod tests {
 
     #[test]
     fn longer_than_a4_is_accepted() {
-        // A chart whose paper must reach past A4 (297 mm) and Letter: printtarg's A4 layout
-        // with 33 rows instead of 25, grid top 32 mm, bottom plus trailer 368.5 mm.
+        // A chart whose paper must reach past A4 (297 mm) and Letter: the A4 layout of 17
+        // passes with 33 rows instead of 25, grid top 32 mm, bottom plus trailer 368.5 mm.
         let long = grid(17, 33, 17 * 33, -80.0, 37.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
         let chart = check(&long).unwrap();
         assert_eq!(chart.bottom_with_trailer(), Millimetres(368.5));
@@ -868,8 +867,7 @@ mod tests {
 
     #[test]
     fn padding_cells() {
-        // A part-filled last column: 79 patches of 14 x 6, the last column holds row 0
-        // only (test_dtp70.c, the part-filled chart).
+        // A part-filled last column: 79 patches of 14 x 6, the last column holds row 0 only.
         let mut part = letter();
         part.patch_count = 79;
         let chart = check(&part).unwrap();

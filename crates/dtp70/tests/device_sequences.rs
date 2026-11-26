@@ -1,9 +1,7 @@
-//! The scenarios off the happy path, sent exactly as the specification's driver sends
-//! them: every command with its parameters, in order, and every host wait, compared line
-//! by line with `fixtures/oracle-sequences.txt`. That file is what the C core sends in
-//! the same scenarios against the C project's mock instrument; `fixtures/oracle_sequences.c`
-//! generates it and says how. Each scenario runs in a fresh session on both sides, the
-//! sheet placed and the faults injected as the C mock places and injects them.
+//! The scenarios off the happy path, compared line by line with the golden sequences of
+//! `fixtures/golden-sequences.txt`: every command with its parameters, in order, and every
+//! host wait. Each scenario runs in a fresh session, with the sheet placed and the faults
+//! injected as the golden file's header describes.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
@@ -17,26 +15,26 @@ use dtp70::sim::{
 };
 use dtp70::{AbortSource, AlignmentError, Chart, Error, MeasurementError, NoOperator, Options};
 
-const ORACLE: &str = include_str!("fixtures/oracle-sequences.txt");
+const GOLDEN: &str = include_str!("fixtures/golden-sequences.txt");
 
-/// The lines of the oracle's section `name` (`## name: ...`) without the phase markers:
+/// The lines of the golden section `name` (`## name: ...`) without the phase markers:
 /// the numbered commands and the waits, as [`dtp70::sim::Recording::sequence_lines`]
 /// writes them.
-fn oracle(name: &str) -> Vec<&'static str> {
+fn golden(name: &str) -> Vec<&'static str> {
     let header = format!("## {name}:");
-    let mut lines = ORACLE.lines().skip_while(|line| !line.starts_with(&header));
-    assert!(lines.next().is_some(), "no section {name} in oracle-sequences.txt");
+    let mut lines = GOLDEN.lines().skip_while(|line| !line.starts_with(&header));
+    assert!(lines.next().is_some(), "no section {name} in golden-sequences.txt");
     lines
         .take_while(|line| !line.starts_with("## "))
         .filter(|line| !line.starts_with('#'))
         .collect()
 }
 
-/// The oracle section's header line: what the C core returned.
-fn oracle_result(name: &str) -> &'static str {
-    let header = format!("## {name}:");
-    let line = ORACLE.lines().find(|line| line.starts_with(&header)).unwrap();
-    line.rsplit_once("returned: ").unwrap().1
+/// The golden section's outcome: `ok`, or `fails: ` and why.
+fn golden_result(name: &str) -> &'static str {
+    let header = format!("## {name}: ");
+    let line = GOLDEN.lines().find(|line| line.starts_with(&header)).unwrap();
+    &line[header.len()..]
 }
 
 /// The sim's sequence lines from a mark on, step by step.
@@ -51,7 +49,7 @@ impl Steps {
         Self { sim: sim.clone(), from: sim.recording().sequence_lines().len() }
     }
 
-    /// Asserts that the lines since the last step are the oracle's section `name`.
+    /// Asserts that the lines since the last step are the golden section `name`.
     fn step(&mut self, name: &str) {
         let lines: Vec<String> = self.sim.recording().sequence_lines()[self.from..]
             .iter()
@@ -59,9 +57,9 @@ impl Steps {
             .cloned()
             .collect();
         self.from = self.sim.recording().sequence_lines().len();
-        let expected = oracle(name);
+        let expected = golden(name);
         if let Some(at) = lines.iter().zip(&expected).position(|(line, wanted)| line != wanted) {
-            // The lines around the first difference: the driver's (left), the C core's.
+            // The lines around the first difference: the driver's (left), the golden ones.
             let context =
                 |all: &[&str]| all[at.saturating_sub(8)..(at + 8).min(all.len())].join("\n");
             let sent: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -71,7 +69,7 @@ impl Steps {
     }
 }
 
-/// Holds, reads and releases a sheet, each step compared with the oracle's `name.hold`,
+/// Holds, reads and releases a sheet, each step compared with the golden `name.hold`,
 /// `name.read` and `name.clear`; returns the read's result.
 fn page(dtp70: &mut SimDtp70, steps: &mut Steps, chart: &Chart, name: &str) -> Result<(), Error> {
     let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
@@ -80,12 +78,12 @@ fn page(dtp70: &mut SimDtp70, steps: &mut Steps, chart: &Chart, name: &str) -> R
     steps.step(&format!("{name}.read"));
     sheet.release().unwrap();
     steps.step(&format!("{name}.clear"));
-    let expected_ok = oracle_result(&format!("{name}.read")) == "OK";
+    let expected_ok = golden_result(&format!("{name}.read")) == "ok";
     assert_eq!(read.is_ok(), expected_ok, "{name}: {read:?}");
     read
 }
 
-/// Closes the session, compared with the oracle's `name.close`.
+/// Closes the session, compared with the golden `name.close`.
 fn close(dtp70: SimDtp70, steps: &mut Steps, name: &str) {
     dtp70.close().unwrap();
     steps.step(&format!("{name}.close"));
@@ -149,7 +147,7 @@ fn a_read_failing_mid_page_cleans_up() {
         matches!(error, Error::Alignment(AlignmentError::RowOffsetExceeded { .. })),
         "{error:?}"
     );
-    assert_eq!(oracle_result("slip.read"), "0x39 (Maximum offset exceeded)");
+    assert_eq!(golden_result("slip.read"), "fails: Maximum offset exceeded");
     let state = sim.state();
     assert_eq!((state.rollers, state.lamp_on), (Rollers::Open, false));
     page(&mut dtp70, &mut steps, &chart, "slip-next").unwrap();
@@ -168,15 +166,15 @@ fn a_stream_aborted_mid_page_cleans_up() {
     let mut steps = Steps::after_start(&sim);
     let error = page(&mut dtp70, &mut steps, &chart, "stream-abort").unwrap_err();
     assert!(error.is_user_abort(), "{error:?}");
-    assert_eq!(oracle_result("stream-abort.read"), "0x14 (Aborted by user)");
+    assert_eq!(golden_result("stream-abort.read"), "fails: Aborted by user");
     page(&mut dtp70, &mut steps, &chart, "stream-abort-next").unwrap();
     close(dtp70, &mut steps, "stream-abort");
 }
 
 #[test]
 fn a_long_page_updates_the_calibration_mid_page() {
-    // An A4 sheet as printtarg -i 70 lays it out (17 x 25 patches of 10 mm, the grid top
-    // at 32 mm) at X 24.15 mm: mid-page calibration updates as the intervals fall due.
+    // An A4 sheet of 17 x 25 patches of 10 mm, the grid top at 32 mm, at X 24.15 mm:
+    // mid-page calibration updates as the intervals fall due.
     let a4 = Sheet::a4()
         .with_chart(
             PrintedChart::grid(17, 25)

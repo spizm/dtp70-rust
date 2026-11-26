@@ -1,6 +1,5 @@
 //! Every fault the simulated instrument can inject, seen through the driver's
-//! `Instrument` API. The faults are those the C tests inject
-//! (`../dtp70/driver/test/test_dtp70.c`, `test_core.c`).
+//! `Instrument` API.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
@@ -119,7 +118,7 @@ fn a_late_reply_is_stale_in_the_next_session() {
 
 #[test]
 fn stale_frames_from_an_earlier_session() {
-    // test_dtp70.c, stale replies: a 0x14 and a data reply queued before the first command.
+    // Stale replies: a 0x14 and a data reply queued before the first command.
     let sim = SimulatedInstrument::new();
     sim.queue_frame(0xFF, 0x7F, &[4]);
     sim.queue_frame(0x02, 0x14, &[]);
@@ -136,7 +135,7 @@ fn stale_frames_from_an_earlier_session() {
 #[test]
 fn error_statuses_with_and_without_the_effect() {
     let sim = SimulatedInstrument::new();
-    // A GP that grips, then fails (test_dtp70.c, A1-07).
+    // A GP that grips, then fails.
     sim.inject(Trigger::next(Mnemonic::Gp), Injection::Status { status: 0x04, performed: true });
     let mut instrument = session(&sim);
     assert_eq!(
@@ -173,7 +172,7 @@ fn error_statuses_with_and_without_the_effect() {
 
 #[test]
 fn another_model_and_a_frame_that_never_ends() {
-    // test_dtp70.c: MN answered "DTP41", then the first bytes of a frame that never ends.
+    // MN answered "DTP41", then the first bytes of a frame that never ends.
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::next(Mnemonic::Mn), Injection::Payload(b"DTP41\0".to_vec()));
     sim.inject(Trigger::next(Mnemonic::Mn), Injection::AppendRaw(vec![0x02, 0x00, 0x00]));
@@ -198,7 +197,8 @@ fn a_reply_replaced_by_an_impossible_frame() {
 
 #[test]
 fn a_duplicate_reply_makes_the_position_unknown() {
-    // test_dtp70.c, A1-05.
+    // A copy of the XY reply behind it: the position is unknown, and the next move is
+    // refused, unsent.
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     sim.inject(Trigger::next(Mnemonic::Xy), Injection::DuplicateReply);
@@ -243,7 +243,7 @@ fn a_press_inside_a_row_scan_does_not_stop_it() {
 #[test]
 fn a_hold_while_a_command_is_pending() {
     // As on the unit: silence, event 4, status 0x14, then 0x14 for the period (here two
-    // commands, as test_dtp70.c's hold_n14), then 00.
+    // commands), then 00.
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     instrument.set_led(LedState::Ready).unwrap();
@@ -275,7 +275,7 @@ fn a_hold_while_a_command_is_pending() {
 
 #[test]
 fn a_hold_during_a_grip() {
-    // test_dtp70.c, A2-03: event 4, then the reply 0x14; nothing is held afterwards.
+    // Event 4, then the reply 0x14; nothing is held afterwards.
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::next(Mnemonic::Gp),
@@ -293,7 +293,7 @@ fn a_hold_during_a_grip() {
 
 #[test]
 fn a_hold_at_the_end_of_a_stream_is_seen_before_the_next_command() {
-    // test_dtp70.c, A3-08: a hold at the end of a CS; the next MH is refused unsent.
+    // A hold at the end of a CS; the next MH is refused unsent.
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     sim.inject(
@@ -482,7 +482,8 @@ fn scheduled_happenings_reach_a_polling_host() {
 
 #[test]
 fn a_user_abort_period_at_the_session_start() {
-    // test_dtp70.c, stale replies: MN answered 0x14 by the instrument itself.
+    // MN answered 0x14 by the instrument itself, in a 0x14 period begun before the
+    // session.
     let sim = SimulatedInstrument::new();
     sim.start_user_abort_period(UserAbortPeriod::Commands(2));
     let mut instrument = session(&sim);

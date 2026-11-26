@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn decodes_the_annotated_reading() {
-        // data-formats.md section 2.1, record 1 (a stream on the white plaque).
+        // Record 1 of a stream the unit sent on the white plaque.
         let reading = Reading::from_record(&READING_RECORD);
         let counts: Vec<i16> = reading.counts.values().copied().collect();
         assert_eq!(
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn decodes_the_annotated_header() {
-        // data-formats.md section 2.1, record 0.
+        // Record 0 of the same stream.
         let header = StreamHeader::from_record(&HEADER_RECORD);
         let offsets: Vec<i16> = header.dark_offsets.values().copied().collect();
         assert_eq!(offsets, [-48, -35, -2, -6, -15, -9, 0, 0, 0, -1, 6, -1, -3, 0, -1, -15]);
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_stream_without_a_reading_is_refused() {
-        // data-formats.md section 2.2: fewer than two records is an error.
+        // Fewer than two records is an error.
         assert_eq!(
             MeasurementStream::from_records(&[]),
             Err(MeasurementError::StreamTooShort { records: 0 })
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn stream_bytes_must_be_whole_records() {
-        // data-formats.md section 2.2: a payload that is not a whole number of records.
+        // A payload that is not a whole number of records is an error.
         let data = [HEADER_RECORD, READING_RECORD, READING_RECORD].concat();
         assert_eq!(MeasurementStream::from_bytes(&data).unwrap().readings.len(), 2);
         assert_eq!(

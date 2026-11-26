@@ -1,4 +1,4 @@
-//! The chart maker end to end, on the patch sets of the C project's charts.
+//! The chart maker end to end, on made-up patch sets.
 
 use dtp70::Tolerances;
 
@@ -49,9 +49,9 @@ fn keyword_of<'a>(ti2: &'a str, name: &str) -> Option<&'a str> {
 
 #[test]
 fn the_ti2_has_the_keywords_of_the_letter_layout() {
-    // 400 patches on Letter. The geometry is the Letter row of the table in
-    // ../dtp70/docs/chart-format.md section 5; the other keywords are the ones the
-    // C project's printtarg wrote into ../dtp70/chart/test400/dtp70-test400.ti2.
+    // 400 patches on Letter. The geometry is the Letter layout read on the instrument
+    // (the fixture xerox-c600-rgb.ti2); the other keywords are the ones printtarg wrote
+    // into the fixture test400.ti2.
     let made = make(400, &letter(), PatchOrder::Random { seed: 214 });
     for (name, value) in [
         ("DESCRIPTOR", "Argyll Calibration Target chart information 2"),
@@ -181,9 +181,9 @@ fn page_streams(pdf: &[u8]) -> Vec<String> {
 
 #[test]
 fn the_pages_hold_the_patches_the_bars_and_the_labels() {
-    // The Letter calibration sheet's size of grid: ../dtp70/docs/chart-format.md
-    // section 5 gives the bars of the Letter layout, -97.95 .. -87.95 and
-    // 82.05 .. 92.05 mm from the centre line, the grid top at 42.7 mm.
+    // The Letter layout read on the instrument (the fixture xerox-c600-rgb.ti2: 17
+    // passes of 10 mm, XY_ORIGIN -82.95 47.7) puts the bars at -97.95 .. -87.95 and
+    // 82.05 .. 92.05 mm from the centre line and the grid top at 42.7 mm.
     let made = make(400, &letter(), PatchOrder::AsListed);
     let pages = page_streams(&made.pdf);
     assert_eq!(pages.len(), 2);

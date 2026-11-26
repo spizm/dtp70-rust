@@ -1,5 +1,5 @@
-//! Tests of the chart layout. The small charts and the refusals are those of
-//! `layout_unit()` in the C project's `test/check_dtp70read.c`.
+//! Tests of the chart layout: small charts, their reading order and sheets,
+//! and the charts that are refused.
 
 use std::fmt::Write as _;
 

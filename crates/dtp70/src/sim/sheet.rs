@@ -39,8 +39,8 @@ pub fn default_paper() -> Reflectance {
 pub fn synthetic_patch(row: usize, column: usize, shift: i64) -> Reflectance {
     let row = i64::try_from(row).unwrap_or(i64::MAX / 16);
     let column = i64::try_from(column).unwrap_or(i64::MAX / 16);
-    // Remainder as C computes it (negative for a negative sum), so that a negative shift
-    // gives the same levels as the specification's mock.
+    // The remainder keeps the sign of the sum (`%`, not `rem_euclid`): a negative shift
+    // gives the levels of the reference configuration.
     let level =
         row.saturating_mul(5).saturating_add(column.saturating_mul(3)).saturating_add(shift) % 11;
     let base = 0.05 + 0.06 * level as f64;
@@ -66,7 +66,7 @@ pub struct Placement {
 }
 
 impl Placement {
-    /// The placement of the reference read (`../dtp70/driver/test/letter-sequence.txt`):
+    /// The placement of the reference read (`tests/fixtures/letter-sequence.txt`):
     /// the left edge at carriage 21.2 mm, the leading edge at instrument Y 1.4 mm, square.
     pub const REFERENCE: Self = Self { x_mm: 21.2, y_mm: 1.4, rotation_deg: 0.0 };
 }
@@ -277,7 +277,7 @@ impl Sheet {
     }
 
     /// The Letter calibration sheet at the reference placement: the sheet of
-    /// `../dtp70/driver/test/letter-sequence.txt`.
+    /// `tests/fixtures/letter-sequence.txt`.
     #[must_use]
     pub fn letter_calibration() -> Self {
         Self::letter().with_chart(PrintedChart::letter_calibration())
@@ -462,15 +462,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn synthetic_levels_follow_the_specification() {
-        // dtp70_mock.c patch_val(): row 1, column 2: (5 + 6) % 11 = 0 -> 0.05.
+    fn synthetic_levels_follow_their_formula() {
+        // The formula of `synthetic_patch`: row 1, column 2: (5 + 6) % 11 = 0 -> 0.05.
         assert!((synthetic_patch(1, 2, 0)[0] - 0.05 * 0.9).abs() < 1e-15);
         assert!((synthetic_patch(0, 1, 0)[15] - 0.23 * 1.1).abs() < 1e-15);
         assert!((default_paper()[15] - 0.82 * 1.05).abs() < 1e-15);
     }
 
     #[test]
-    fn the_letter_chart_is_where_the_specification_puts_it() {
+    fn the_letter_chart_is_where_the_reference_configuration_puts_it() {
         let sheet = Sheet::letter_calibration().placed(Placement {
             x_mm: 0.0,
             y_mm: 0.0,

@@ -32,12 +32,13 @@
 //!
 //! # Fidelity
 //!
-//! By default the simulated unit is the unit as the specification's mock
-//! (`../dtp70/driver/test/dtp70_mock.c`) presents it, which is what the reference
-//! command sequence `../dtp70/driver/test/letter-sequence.txt` was generated against: the
-//! same constants, chart, sheet placement, optics and times. Where the firmware's
-//! behaviour is known from the unit and the reference read does not depend on it, the
-//! simulation follows the unit: event 6 right behind every reply and stream; an `AS`
+//! By default the simulated unit is in its reference configuration, the one the golden
+//! sequences of `tests/fixtures/` (`letter-sequence.txt`, `letter-replay.txt`,
+//! `golden-sequences.txt`) were recorded with: its constants, chart, sheet placement,
+//! optics and times. Where the reference configuration differs from the unit, the
+//! field's documentation says so. Where the firmware's behaviour is known from the unit
+//! and the reference read does not depend on it, the simulation follows the unit: event 6
+//! right behind every reply and stream; an `AS`
 //! lights the lamp whatever the lamp mode; a hold answers a pending command 0x14 after
 //! 4.8 s of silence, with event 4 in front and event 5 behind; a lone 0x0D is answered on
 //! id 0x0D with status 0x01; a frame out of step wedges the firmware for good. Options
@@ -313,9 +314,9 @@ impl Clock for SimulatedInstrument {
 
 /// Builds a [`SimulatedInstrument`].
 ///
-/// The default is the unit of the reference sequence
-/// (`../dtp70/driver/test/letter-sequence.txt`): the specification mock's constants,
-/// optics and times, the Letter calibration sheet in the feeder at carriage X 21.2 mm and
+/// The default is the reference configuration, the one `tests/fixtures/letter-sequence.txt`
+/// was recorded with: its constants, optics and times, the Letter calibration sheet in
+/// the feeder at carriage X 21.2 mm and
 /// Y 1.4 mm, square, nothing gripped, the lamp off, the power-on settings (`HS` 1000,
 /// `SR` 100, `LM` 1, LED idle), packed packets, alignment records stamped from the start.
 #[derive(Debug, Clone)]

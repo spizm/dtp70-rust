@@ -12,7 +12,7 @@ use crate::options::Options;
 use crate::protocol::command::{LampMode, ReadingCount};
 use crate::test_support::Script;
 
-/// 50.5 C in sixteenths, the C test's hot header (`test_dtp70.c` "Lamp over 50 C").
+/// 50.5 C in sixteenths: a header over the 50 C limit.
 const HOT_HEADER: u16 = 808;
 
 fn count(readings: u16) -> ReadingCount {
@@ -31,8 +31,8 @@ fn temperature(script: &Script, sixteenths: u16) {
 
 #[test]
 fn readings_are_stamped_across_streams_and_epochs() {
-    // measurement.md section 4.3: one timer across the streams of a page; a new epoch
-    // after an LM change; a drop that is not a wrap is an unexpected restart.
+    // One timer across the streams of a page; a new epoch after an LM change; a drop that
+    // is not a wrap is an unexpected restart.
     let (script, mut instrument) = start();
     let mut page = page(&mut instrument, &Options::default());
     let mut operator = AbortAt::default();
@@ -79,7 +79,7 @@ fn a_page_start_begins_an_epoch_and_clears_the_restarts() {
 
 #[test]
 fn a_stream_without_a_reading_is_an_error() {
-    // data-formats.md section 2.2: a header alone cannot be used.
+    // A header alone cannot be used.
     let (script, mut instrument) = start();
     let mut page = page(&mut instrument, &Options::default());
     queue_stream(&script, &[header(COOL_HEADER)]);
@@ -91,9 +91,8 @@ fn a_stream_without_a_reading_is_an_error() {
 
 #[test]
 fn a_hot_header_parks_the_head_until_the_lamp_cools() {
-    // test_dtp70.c "Lamp over 50 C in a stream header": 50.5 C in the header, then MT
-    // reads 49 C and 47 C. measurement.md section 4.4: XY, ML 00, XY, MH +50 0, MT every
-    // 10 s, then XY and MH back. The stream's readings are still returned.
+    // 50.5 C in the header, then MT reads 49 C and 47 C: XY, ML 00, XY, MH +50 0, MT
+    // every 10 s, then XY and MH back. The stream's readings are still returned.
     let (script, mut instrument) = start();
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
@@ -145,10 +144,9 @@ fn a_header_at_fifty_degrees_exactly_is_not_hot() {
 
 #[test]
 fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
-    // test_dtp70.c A2-01: the lamp stays at 49 C; the read fails with the cool-down
-    // timeout after 10 to 16 MT polls and within the 163.8 s the lamp timer bridges. Here:
-    // MT at 0, 10, ..., 150 s (16 polls); at 150 s another 10 s would pass 150 s. The head
-    // is left parked.
+    // The lamp stays at 49 C; the read fails with the cool-down timeout within the 163.8 s
+    // the lamp timer bridges: MT at 0, 10, ..., 150 s (16 polls); at 150 s another 10 s
+    // would pass 150 s. The head is left parked.
     let (script, mut instrument) = start();
     let mut page = page(&mut instrument, &Options::default());
     stream(&script, HOT_HEADER, &[600]);
@@ -174,7 +172,7 @@ fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
 
 #[test]
 fn the_cool_down_limit_reads_the_host_clock_in_whole_milliseconds() {
-    // dtp70_calibration.c wait_lamp_cooldown(): waited = msec now - msec at entry, both
+    // The time waited is the host clock now less the clock at entry, both truncated to
     // whole milliseconds. Entered 0.6 ms into the clock's millisecond 0, with 0.3 ms more
     // spent by the first MT: at the 15th poll 140 000.9 ms have passed, which reads as
     // 140 000 ms, so another 10 s does not pass 150 s and a 16th poll is made (the time in

@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     fn scale_factors_from_the_unit() {
-        // SF raw 0x2006 and 0x0D83 on the unit (command-reference.md section 4, SF).
+        // SF raw 0x2006 and 0x0D83, measured on the unit.
         let scale = ScaleFactors::from_raw(0x2006, 0x0D83).unwrap();
         assert!((scale.x_mm_per_tick() - 0.250_183).abs() < 1e-6);
         assert!((scale.y_mm_per_tick() - 0.105_56).abs() < 1e-5);
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn lamp_temperature() {
-        // MT 0x01D9 = 29.56 C on the unit (command-reference.md section 5, MT).
+        // MT 0x01D9 = 29.56 C, measured on the unit.
         assert!((Celsius::from_lamp_count(0x01D9).get() - 29.5625).abs() < 1e-12);
     }
 

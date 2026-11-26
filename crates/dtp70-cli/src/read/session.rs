@@ -1,6 +1,6 @@
 //! The sheet loop of a read: prompt, hold, read, check, release.
 //!
-//! One sheet at a time, as `chartread`'s XY loop does it: the prompt, the
+//! One sheet at a time, in the dialogue of `chartread`: the prompt, the
 //! sheet hold that waits for the instrument's button or a key, the read, each
 //! retried after an error if the operator wishes, the wrong-sheet check, and
 //! the release that ends the page. Every `Err` the driver returns is shown to
@@ -141,7 +141,7 @@ impl<'a, K: Console> Reading<'a, K> {
                 Err(error) => {
                     self.console.say("\n");
                     // Esc or `q` while waiting gives up. A button hold while
-                    // waiting goes to the error prompt, as in `chartread`.
+                    // waiting goes to the error prompt.
                     if matches!(error, Error::Aborted(AbortSource::Operator)) {
                         return SheetEnd::GaveUp(None);
                     }

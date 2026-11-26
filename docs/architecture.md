@@ -1,13 +1,15 @@
 # Architecture
 
-This is the design of the Rust DTP70 driver: the crates, the modules, the
-types the modules share and the conventions the code follows. It is a
-redesign, not a translation, of the C driver in `../dtp70` (a sibling
-checkout). The C project remains the **specification of what the instrument
-needs**: its manual (`../dtp70/docs/`) and its sources say which bytes go on
-the wire, in which order, with which timeouts, which moves are safe, and how
-raw counts become reflectance. All of that was worked out on one real unit
-and is kept. How the code is organised is decided here, for Rust.
+This is the design of the DTP70 driver: the crates, the modules, the types
+the modules share and the conventions the code follows.
+
+What the instrument needs (which bytes go on the wire, in which order, with
+which timeouts, which moves are safe, and how raw counts become reflectance)
+was worked out on one real unit. It is recorded in this repository and is
+the **specification**: the command types and guards in the code, `docs/`,
+and the golden fixtures in `crates/dtp70/tests/fixtures/` (streams recorded
+from the unit, the exact command sequences of reference reads, and the exact
+numerics on those streams). How the code is organised is free.
 
 ## 1. What is kept and what is free
 
@@ -16,32 +18,29 @@ Kept, because the instrument sees it or the measurement depends on it:
 - every frame's bytes, the order of commands for a step, the timeouts, the
   waits, the retries (and the absence of retries);
 - the set of commands that may be sent at all, with their exact parameter
-  ranges, and the mechanical guards (`../dtp70/docs/driver-architecture.md`
-  section 5);
-- the dead-session rule (section 2 there) and the rule that a frame is built
-  whole and sent with one write;
+  ranges, and the mechanical guards (`mechanism`);
+- the dead-session rule (after a failure that loses the framing, nothing more
+  is sent) and the rule that a frame is built whole and sent with one write;
 - the numerics: calibration, raw counts to reflectance, alignment fit, patch
   cutting, health checks, in `f64`, in the same order of operations where the
-  result depends on it. The results need to be accurate, not identical to the
-  C's bits: the 16 x 16 solve of the conversion is `nalgebra`'s LU
-  decomposition, which rounds differently from the C's Gaussian elimination.
-  The oracle tests compare what comes out of the solve within a tolerance and
-  everything else bit for bit;
-- user-visible behaviour of a read as `../dtp70/docs/standalone.md` describes
-  it, unless this document says otherwise.
+  result depends on it. The golden tests compare everything bit for bit except
+  what comes out of the 16 x 16 solve of the conversion (`nalgebra`'s LU
+  decomposition), which they compare within a tolerance, since the golden
+  values were computed with a different elimination;
+- user-visible behaviour of a read as `docs/reference.md` describes it.
 
 Free: everything else. Module boundaries, type design, error representation,
 ownership, how state is tracked, the public API, the command-line interface.
-Do not reproduce a C construct because the C has it: status-code integers,
-out-parameters, sentinel values (-1 for unknown), flag fields that are valid
-only when another flag is set, callback tables with a `void *` context,
-hand-maintained tables that a type could replace, `_new`/`_delete` pairs,
-and printf-style logging are all C answers to problems Rust answers
-differently.
+Status-code integers, out-parameters, sentinel values (-1 for unknown), flag
+fields that are valid only when another flag is set, callback tables with a
+`void *` context, hand-maintained tables that a type could replace,
+`_new`/`_delete` pairs and printf-style logging are C answers to problems
+Rust answers differently; do not write them.
 
 A change to anything in the first list is a decision for the owner, never a
-side effect of restructuring. If the C sources and the manual disagree, the
-C sources say what was run on the unit; note the disagreement in your report.
+side effect of restructuring. A golden fixture is changed only by that
+decision: the fixtures cannot be regenerated, and a failing golden test means
+the behaviour changed.
 
 X-Rite's own manuals for the instrument (the RCI command manual, the Target
 Design Guide, the Target Definition Reference and the operator manual) are a
@@ -69,13 +68,11 @@ repository.
 The driver crate is usable on its own: a program that wants reflectances
 from a sheet needs only `dtp70`.
 
-Making a chart (`dtp70 chart`, the CLI's `generate` module) is the one part
-with no counterpart in the C driver: there the chart came from a patch to
-Argyll's `printtarg`. The layout rule of that patch (`../dtp70/docs/chart-format.md`
-section 5: leader, lanes, bars, placement) is kept, since its charts are what
-was read on the unit; it lives in the CLI crate because it is about paper and
-files, and the driver crate's `chart` module remains the judge of what can be
-read: a chart is written only after its `.ti2` has been read back and every
+Making a chart (`dtp70 chart`, the CLI's `generate` module) keeps the layout
+of the charts that were read on the unit (leader, lanes, bars, placement, as
+`docs/reference.md` describes them). It lives in the CLI crate because it is
+about paper and files, and the driver crate's `chart` module remains the judge
+of what can be read: a chart is written only after its `.ti2` has been read back and every
 sheet's grid has passed `Chart::check`. It opens no instrument.
 
 ## 3. The driver crate, by layer
@@ -112,17 +109,16 @@ internal, and what a user needs of them is re-exported at the crate root.
 
 ## 4. Design rules
 
-**The allow list is the type system.** The C driver keeps a table of
-(mnemonic, payload length, range) and refuses at run time what is not in it.
-Here a command that may not be sent cannot be written down: `protocol::command`
+**The allow list is the type system.** A command that may not be sent cannot
+be written down: `protocol::command`
 has one type (or enum variant) per permitted form, parameters are range-checked
 newtypes (`Band`, `HeadSpeed`, `LedState`, `SampleCount`), and the write forms
 of `SN`, `GG`, `UR`, `FS`, `LC`, `LW`, `SS` simply do not exist. Each command
 knows its mnemonic, its payload encoding, whether it is a stream, its timeout
 class and how its reply decodes into a typed value. A test lists every command
-the crate can encode and compares mnemonic, payload length and ranges with
-`../dtp70/docs/command-reference.md` section 11, so that adding a command is a
-visible, reviewed act.
+the crate can encode and compares mnemonic, payload length and ranges with a
+table written out in the test, so that adding a command is a visible,
+reviewed act.
 
 **Illegal states are unrepresentable.** `Option`, enums with data and
 newtypes replace sentinels and paired flags: a head position is
@@ -159,7 +155,7 @@ bytes from the wire and numbers from a chart file are untrusted. Use `get`,
 
 **Logging** is the `log` crate. `error!`: the operation failed and the caller
 is told as well. `warn!`: something the user should know or act on. `info!`:
-what the instrument is doing, a line per step (the C driver's verbose log).
+what the instrument is doing, a line per step.
 `debug!`: commands and replies. `trace!`: packets and hex dumps. The library
 never prints.
 
@@ -191,8 +187,7 @@ inside `InstrumentStatus`.
 | `Option(OptionError)` | A tolerance name or value, a head speed, or a trigger mode the operator cannot serve |
 | `Usb(UsbError)` (feature `usb`) | The instrument could not be found or opened; nothing was sent |
 
-Every error's `Display` is a sentence a user can act on; the texts of
-`../dtp70/docs/user-guide.md` section 9 are the starting point. Methods on
+Every error's `Display` is a sentence a user can act on. Methods on
 `Error` answer what callers branch on: `is_user_abort()`,
 `is_session_dead()`, `is_retryable_by_reinserting()`.
 
@@ -230,16 +225,17 @@ for context on file and argument errors; the CLI library has its own
   get one when the name does not say it all.
 - Comments say what the code does and why, in plain sentences, no longer than
   the reader needs. They state the fact relied on rather than pointing at a
-  page. They carry no reverse-engineering history and no comparison with the
-  C driver or with X-Rite's software. Everything is taken to work on the
+  page. They carry no reverse-engineering history and no comparison with
+  another implementation or with X-Rite's software. Everything is taken to work on the
   instrument unless shown otherwise, so nothing is marked as confirmed or as
   having run there. What has **not** run on the instrument, or is assumed, is
   said in plain words ("never sent to the instrument", "assumed, not
   verified").
 - Tests live next to the code (`#[cfg(test)] mod tests`) for pure modules and
-  in `crates/*/tests/` when they drive the simulated instrument. Expected
-  numbers come from the C project's tests or documents, with the source named
-  in the test.
+  in `crates/*/tests/` when they drive the simulated instrument. An expected
+  number names its source in the test: a golden fixture in `tests/fixtures/`,
+  a measurement on the unit, or a figure stated in `docs/`. Nothing outside
+  this repository is cited.
 - No new dependency without a reason in the commit message. Prefer the
   standard library; prefer well-maintained, widely used crates.
 

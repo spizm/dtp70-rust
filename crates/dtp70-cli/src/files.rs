@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_with_the_old_temporary_name_is_left_alone() {
+    fn a_tmp_file_that_is_not_ours_is_left_alone() {
         let dir = scratch("temporary");
         let path = dir.join("out.ti3");
         let other = dir.join("out.ti3.tmp");

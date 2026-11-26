@@ -1,8 +1,8 @@
 //! The simulated instrument driven through the driver's `Instrument` API: identity,
 //! constants, settings, the paper and the head, the three streams, virtual time and the
-//! recording. Expected values come from the specification's mock
-//! (`../dtp70/driver/test/dtp70_mock.c`) and the reference sequence
-//! (`../dtp70/driver/test/letter-sequence.txt`).
+//! recording. Expected values are the simulated instrument's reference configuration (the
+//! defaults of `sim::Constants`, `Optics`, `Mechanics` and `Timing`, as their
+//! documentation gives them) and the reference sequence `fixtures/letter-sequence.txt`.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
@@ -93,10 +93,10 @@ fn identity_and_factory_constants() {
 
 #[test]
 fn the_recording_has_the_reference_format() {
-    // The first lines of ../dtp70/driver/test/letter-sequence.txt.
+    // The first lines of fixtures/letter-sequence.txt.
     let sim = SimulatedInstrument::new();
     let mut instrument = session(&sim);
-    sim.annotate("init_coms, init_inst (read-only queries), then the LED idle");
+    sim.annotate("session start (read-only queries), then the LED idle");
     instrument.model_name().unwrap();
     instrument.version(VersionId::Firmware).unwrap();
     instrument.version(VersionId::Boot).unwrap();
@@ -110,7 +110,7 @@ fn the_recording_has_the_reference_format() {
     assert_eq!(
         sim.recording().sequence_lines(),
         [
-            "# init_coms, init_inst (read-only queries), then the LED idle",
+            "# session start (read-only queries), then the LED idle",
             "    1  MN",
             "    2  VI 1",
             "    3  VI 0",

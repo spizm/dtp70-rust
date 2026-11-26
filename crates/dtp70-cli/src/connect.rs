@@ -89,9 +89,9 @@ mod simulated {
     /// A simulated Letter sheet with a page of `chart` printed on it, `None`
     /// for a page the chart does not have.
     ///
-    /// The chart's own grid is kept, so a chart made with `printtarg -i 70` is
-    /// read where it says it is, and each patch is a neutral as light as the
-    /// chart expects (a synthetic level when the chart has no expected XYZ).
+    /// The chart's own grid is kept, so any chart is read where it says it
+    /// is, and each patch is a neutral as light as the chart expects (a
+    /// synthetic level when the chart has no expected XYZ).
     #[must_use]
     pub fn printed_sheet(chart: &Chart, page: usize) -> Option<Sheet> {
         printed_page(chart, page).map(|printed| Sheet::letter().with_chart(printed))

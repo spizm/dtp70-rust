@@ -258,8 +258,8 @@ pub(crate) fn nominal_wavelengths() -> Row {
 mod tests {
     use super::*;
 
-    /// Raw `FS` replies of the unit's first and last channels (data-formats.md section 5:
-    /// 399.50 and 698.50 nm; the 660 nm channel is 657.30) with the rest at nominal - 0.5.
+    /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 nm in the first channel
+    /// and 657.30 nm in the 660 nm channel, the rest at nominal - 0.5.
     pub(crate) fn unit_like_wavelengths_raw() -> [u32; 16] {
         let mut raw: [u32; 16] = std::array::from_fn(|i| 39_950 + 2_000 * i as u32);
         raw[13] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn wavelengths_are_scaled_by_a_hundred() {
-        // data-formats.md section 5: FS 0190 raw 00009c0e = 39950 -> 399.50 nm.
+        // The unit's FS 0190 (frame-06.log): raw 00009c0e = 39950 -> 399.50 nm.
         let raw = unit_like_wavelengths_raw();
         let wavelengths = ChannelWavelengths::from_raw(raw).unwrap();
         assert_eq!(wavelengths.nanometres(Band::ALL[0]), 399.5);
@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn plaque_reflectance_is_raw_over_1e8() {
-        // data-formats.md section 5: LW 0190 raw 04acff90 = 78,446,480 -> 0.7845.
+        // The unit's LW 0190 (frame-06.log): raw 04acff90 = 78,446,480 -> 0.7845.
         let mut raw = [80_000_000; 16];
         raw[0] = 78_446_480;
         let plaque = PlaqueReflectance::from_raw(raw).unwrap();
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn cross_talk_off_diagonal_entries_are_row_major() {
-        // data-formats.md section 6: entry k is M[k div 16][k mod 16] / 1e7.
+        // Entry k is M[k div 16][k mod 16] / 1e7.
         let mut raw = [[0_i32; 16]; 16];
         for (i, row) in raw.iter_mut().enumerate() {
             row[i] = 10_000_000;
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn uv_references_are_raw_over_1e7() {
-        // data-formats.md section 5: UR 00 raw 00372d45, UR 01 raw 0021deccc.
+        // The unit's UR 00 raw 00372d45, UR 01 raw 0021deccc (frame-05.log).
         let references = UvReferences::from_raw(3_616_069, 2_219_724);
         assert!((references.zero - 0.361_606_9).abs() < 1e-12);
         assert!((references.one - 0.221_972_4).abs() < 1e-12);

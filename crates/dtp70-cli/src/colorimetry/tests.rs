@@ -1,7 +1,6 @@
-//! Tests of the colour maths. Reference numbers are from the C project's
-//! `test/test_standalone.c`, which got them from `ArgyllCMS` (`xsp2cie` with
-//! D50, the CIE 1931 2 degree observer and clamping; `xspec_convert_xrga()`
-//! unpolarised), printed to 12 digits.
+//! Tests of the colour maths. Reference numbers are `ArgyllCMS` output
+//! (`xsp2cie` with D50, the CIE 1931 2 degree observer and clamping;
+//! `xspec_convert_xrga()` unpolarised), printed to 12 digits.
 
 #![allow(clippy::unreadable_literal, reason = "reference numbers as Argyll printed them")]
 
@@ -11,7 +10,7 @@ use super::*;
 /// Largest difference to Argyll's numbers printed to 12 digits.
 const REFERENCE_LIMIT: f64 = 1.0e-8;
 
-/// The three reference spectra of the C tests, in percent.
+/// The three reference spectra, in percent.
 fn reference_percent(which: usize) -> [f64; BAND_COUNT] {
     std::array::from_fn(|i| match which {
         0 => 10.0 + 5.0 * i as f64,

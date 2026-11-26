@@ -58,8 +58,8 @@ pub(super) fn report_error(console: &mut impl Console, error: &Error) {
     }
 }
 
-/// Reports an error and asks what to do, as `chartread` does, with a skip
-/// added. A dead session is not offered for retry: only a power cycle helps.
+/// Reports an error and asks what to do: retry, skip the sheet (where
+/// `can_skip`) or give up. A dead session is not offered for retry: only a power cycle helps.
 pub(super) fn ask_after_error(console: &mut impl Console, error: &Error, can_skip: bool) -> Choice {
     console.discard_pending_keys();
     report_error(console, error);

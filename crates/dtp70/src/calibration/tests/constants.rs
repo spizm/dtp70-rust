@@ -23,9 +23,9 @@ fn constants_sequence() -> Vec<String> {
 /// Replies to the constants queries, by command as `letter-sequence.txt` writes it.
 pub(super) type Replies = HashMap<String, Vec<u8>>;
 
-/// The replies of the unit, from the frame logs the C test reads them from
-/// (`test_dtp70.c` `load_consts()`: `logs/frame-05.log` for SF, UR, MT and GG, and
-/// `logs/frame-06.log` for FS, LC, LW and the GC blob). Only replies with status 00 count.
+/// The replies of the unit, from the frame logs recorded from it: `frame-05.log` for SF,
+/// UR, MT and GG, and `frame-06.log` for FS, LC, LW and the GC blob. Only replies with
+/// status 00 count.
 pub(super) fn unit_replies() -> Replies {
     let mut replies = Replies::new();
     for log in [
@@ -61,8 +61,8 @@ pub(super) fn unit_replies() -> Replies {
             }
         }
     }
-    // The probe of frame-05.log sent MT with a parameter byte (MT 0, MT 1); the driver
-    // sends it bare. The reply is the same.
+    // frame-05.log holds MT with a parameter byte (MT 0, MT 1); the driver sends it bare,
+    // to the same reply.
     if let Some(temperature) = replies.get("MT 0").cloned() {
         replies.insert("MT".to_owned(), temperature);
     }
@@ -127,8 +127,8 @@ fn the_unit_s_replies_load_in_the_letter_sequence() {
     assert_eq!(script.sent(), constants_sequence());
     assert_eq!(script.unread(), 0);
 
-    // data-formats.md section 5: SF 8198 and 3459; FS 0190 = 399.50 nm; LW 0190 =
-    // 0.78446480; UR 0.3616 and 0.2220; MT 0x01d9 = 29.56 C; GG 4562.
+    // The unit's values in the frame logs: SF 8198 and 3459; FS 0190 = 399.50 nm; LW
+    // 0190 = 0.78446480; UR 0.3616 and 0.2220; MT 0x01d9 = 29.56 C; GG 4562.
     let scale = loaded.scale.clone().unwrap();
     assert_eq!(scale, ScaleFactors::from_raw(UNIT_SF.0, UNIT_SF.1).unwrap());
     assert_eq!(instrument.mechanism().scale(), scale);
@@ -146,7 +146,7 @@ fn the_unit_s_replies_load_in_the_letter_sequence() {
     assert!((uv.zero - 0.361_606_9).abs() < 1e-12 && (uv.one - 0.221_972_4).abs() < 1e-12);
     assert!((loaded.lamp_temperature.unwrap().get() - 29.5625).abs() < 1e-12);
     assert_eq!(loaded.lamp_usage, Some(4_562));
-    // test_dtp70.c test_real prints the factory LC[8] as 0.9938.
+    // The factory LC at 560 nm in frame-06.log, to four decimals.
     let lamp_compensation = loaded.lamp_compensation.unwrap();
     assert!((lamp_compensation[Band::WHITE_BASELINE] - 0.9938).abs() < 5e-5);
     let usable = loaded.usable().unwrap();
@@ -156,8 +156,8 @@ fn the_unit_s_replies_load_in_the_letter_sequence() {
 
 #[test]
 fn a_failed_channel_query_stops_that_constant_and_the_loading_goes_on() {
-    // measurement.md section 2: a failed query leaves its item unloaded and start-up
-    // carries on; the per-channel queries stop at the first failure.
+    // A failed query leaves its item unloaded and start-up carries on; the per-channel
+    // queries stop at the first failure.
     let mut replies = unit_replies();
     replies.remove("FS 440");
     let (script, loaded) = load_with(&replies);
@@ -179,8 +179,8 @@ fn a_failed_channel_query_stops_that_constant_and_the_loading_goes_on() {
 
 #[test]
 fn implausible_constants_are_not_loaded() {
-    // test_core.c: "An implausible LW or FS is not loaded, so the hold is refused" (LW all
-    // 0, FS not increasing).
+    // An implausible LW (all 0) or FS (not increasing) is not loaded, so the hold is
+    // refused.
     let mut replies = unit_replies();
     for band in Band::ALL {
         replies.insert(format!("LW {}", band.wavelength_nm()), vec![0; 4]);
@@ -218,8 +218,8 @@ fn implausible_constants_are_not_loaded() {
 
 #[test]
 fn scale_factors_outside_half_to_twice_nominal_are_not_loaded() {
-    // test_dtp70.c: SF 0/3459, 8198/1, 65535/3459, 8198/7000 not loaded (and the hold
-    // refused with nothing sent); 15576/3459 and 8198/1800 loaded.
+    // SF 0/3459, 8198/1, 65535/3459, 8198/7000 are not loaded (and the hold is refused
+    // with nothing sent); 15576/3459 and 8198/1800 are loaded.
     for (x, y, loaded) in [
         (0_u16, 3_459_u16, false),
         (8_198, 1, false),
@@ -308,7 +308,7 @@ fn a_dead_session_ends_the_loading() {
 
 #[test]
 fn the_sheet_hold_order_of_missing_constants() {
-    // A sheet hold checks SF and LW first, then FS and the matrix (dtp70_core_hold_sheet).
+    // A sheet hold checks SF and LW first, then FS and the matrix.
     let mut replies = unit_replies();
     replies.remove("SF");
     replies.remove("LW 400");

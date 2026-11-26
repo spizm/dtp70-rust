@@ -43,8 +43,8 @@ pub struct DateCode {
 }
 
 impl DateCode {
-    /// The date of a four character code `ymdd`, in the vendor's encoding (see the
-    /// module documentation). Only the characters the encoding uses are accepted: digits
+    /// The date of a four character code `ymdd`, in the encoding the module documentation
+    /// gives. Only the characters the encoding uses are accepted: digits
     /// and capital letters, so `g718` is not a date code. `None` for a code that is not
     /// four characters, has a character outside its position's alphabet, or has a day of
     /// 00 or above 31.
@@ -110,9 +110,10 @@ mod tests {
         DateCode { year, month, day }
     }
 
-    // The three examples are from the vendor's RCI manual, "Interpreting Date Codes".
+    // D704, DB21 and E401 are worked examples of the encoding; G718 is the firmware
+    // version on the unit.
     #[test]
-    fn the_vendors_examples_decode() {
+    fn example_codes_decode() {
         assert_eq!(DateCode::from_code("D704"), Some(date(2003, 7, 4)));
         assert_eq!(DateCode::from_code("DB21"), Some(date(2003, 11, 21)));
         assert_eq!(DateCode::from_code("E401"), Some(date(2004, 4, 1)));

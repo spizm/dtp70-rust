@@ -1,8 +1,7 @@
-//! The scenarios of the C driver's device-free tests (`../dtp70/driver/test/test_core.c`
-//! and `test_dtp70.c`) that exercise the page read and the core's public functions,
-//! driven through [`Dtp70`] against the simulated instrument and its fault injection.
-//! After each scenario the sim must have seen nothing the driver may not send and no move
-//! beyond the guards.
+//! Scenarios of the page read and of the session's other operations, driven through
+//! [`Dtp70`] against the simulated instrument and its fault injection. After each
+//! scenario the sim must have seen nothing the driver may not send and no move beyond the
+//! guards.
 
 #![allow(
     clippy::unwrap_used,
@@ -56,9 +55,9 @@ fn assert_error_clean_up(commands: &[String]) {
 
 #[test]
 fn a_skewed_and_offset_sheet() {
-    // test_dtp70.c, test_vendor_skew: 0.5 degrees, X +1.5 mm, Y +0.7 mm: the rotation is
-    // found, every row scan is diagonal (a row toward +X feeds back), and the patches are
-    // read; test_diag_miss: the same with diagonal moves ending a tick off.
+    // 0.5 degrees, X +1.5 mm, Y +0.7 mm: the rotation is found, every row scan is
+    // diagonal (a row toward +X feeds back), and the patches are read; then the same with
+    // diagonal moves ending a tick off.
     for diagonal_moves in
         [DiagonalMoves::Exact, DiagonalMoves::XOneShort, DiagonalMoves::YOneFurther]
     {
@@ -95,9 +94,9 @@ fn a_skewed_and_offset_sheet() {
 
 #[test]
 fn an_a4_chart_over_two_pages() {
-    // test_dtp70.c, test_chart_geometry: an A4 page as printtarg -i 70 lays it out, 17 x 25
-    // patches of 10 mm with the grid top at 32 mm, then the chart's short last page: 3
-    // passes, the last part filled (60 patches), its bars where the full page's are.
+    // An A4 page of 17 x 25 patches of 10 mm with the grid top at 32 mm, then the chart's
+    // short last page: 3 passes, the last part filled (60 patches), its bars where the
+    // full page's are.
     let placement = Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 };
     let page = |columns: usize, patches: usize, shift: i64| {
         Sheet::a4()
@@ -169,9 +168,9 @@ fn a_chart_longer_than_a4() {
 
 #[test]
 fn the_head_speed_options() {
-    // test_dtp70.c, test_vendor_paths: ExpectedReads 5 gives HS 412 and 4 to 6 readings
-    // per patch; the cap at 300 gives HS 300; ExpectedReads 6 under a cap of 400, 356;
-    // 20 mm patches are capped at 659 by default, faster with the cap at 1000.
+    // ExpectedReads 5 gives HS 412 and 4 to 6 readings per patch; the cap at 300 gives
+    // HS 300; ExpectedReads 6 under a cap of 400, 356; 20 mm patches are capped at 659 by
+    // default, faster with the cap at 1000.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -216,8 +215,8 @@ fn the_head_speed_options() {
 
 #[test]
 fn a_wide_chart_shortens_the_run_up() {
-    // test_dtp70.c: 18 columns centred on a Letter sheet; the left to right rows' run-up
-    // would cross X 940, so it is shortened (3 rows), and the head stays within 940.
+    // 18 columns centred on a Letter sheet; the left to right rows' run-up would cross
+    // X 940, so it is shortened (3 rows), and the head stays within 940.
     let wide = Sheet::letter_calibration()
         .with_chart(PrintedChart::grid(18, 6).top_left_mm(-90.0, 160.0).synthetic_patches(0));
     let sim = SimulatedInstrument::builder().sheet(wide).build();
@@ -236,8 +235,8 @@ fn a_wide_chart_shortens_the_run_up() {
 
 #[test]
 fn rows_with_an_empty_patch_are_scanned_again() {
-    // test_dtp70.c, improvements item 8: the readings over column 5 are lost in every row
-    // scan at HS 550 or more; each row is scanned again at HS 488, which sees them.
+    // The readings over column 5 are lost in every row scan at HS 550 or more; each row
+    // is scanned again at HS 488, which sees them.
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
@@ -263,7 +262,7 @@ fn rows_with_an_empty_patch_are_scanned_again() {
 
 #[test]
 fn readings_the_instrument_skipped() {
-    // test_dtp70.c, improvements: a 14 mm hole in row 3's scan empties column 9.
+    // A 14 mm hole in row 3's scan empties column 9.
     let hole = || Injection::DropReadings { from_mm: 9.0, to_mm: 23.0, min_head_speed: None };
 
     // With rescans off: the error that says the instrument skipped readings.
@@ -323,7 +322,7 @@ fn readings_the_instrument_skipped() {
 
 #[test]
 fn min_reads_makes_a_short_patch_an_error() {
-    // test_dtp70.c, improvements item 7: MinReads 3 and a patch left 1 or 2 readings.
+    // MinReads 3 and a patch left 1 or 2 readings.
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
@@ -345,8 +344,8 @@ fn min_reads_makes_a_short_patch_an_error() {
 
 #[test]
 fn a_button_press_aborts_the_read() {
-    // test_dtp70.c, test_vendor_paths: a press after row 1 aborts at the next check: two
-    // rows scanned, 4 + 1 alignment scans, no red LED, lamp off and eject at once.
+    // A press after row 1 aborts at the next check: two rows scanned, 4 + 1 alignment
+    // scans, no red LED, lamp off and eject at once.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -378,8 +377,8 @@ fn a_button_press_aborts_the_read() {
 
 #[test]
 fn the_operator_aborts_the_read() {
-    // test_core.c: the operator aborts at its first question (after AF): a user abort, no
-    // red LED, the sheet ejected.
+    // The operator aborts at its first question (after AF): a user abort, no red LED, the
+    // sheet ejected.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -420,8 +419,8 @@ fn a_button_hold_cancels() {
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
 
-    // While waiting for the trigger (test_dtp70.c, A2-05): XY polls, the 0x14 period
-    // waited out with IS 1, nothing mechanical sent; the next trigger starts at once.
+    // While waiting for the trigger: XY polls, the 0x14 period waited out with IS 1,
+    // nothing mechanical sent; the next trigger starts at once.
     dtp70.options_mut().trigger = TriggerMode::OperatorOrButton;
     let mut operator = TestOperator::default();
     let before = sent_count(&sim);
@@ -471,8 +470,8 @@ fn a_button_hold_cancels() {
     let error = sheet.read(&chart, &mut NoOperator).unwrap_err();
     assert_eq!(error, Error::Aborted(AbortSource::ButtonHold));
     let page = sent_since(&sim, before);
-    // test_dtp70.c, (g): the command after the MS (here the mid-page update's MR) is
-    // answered 0x14 after the hold's silence, then IS 1 polls: 0x14, 0x14, OK.
+    // The command after the MS (here the mid-page update's MR) is answered 0x14 after
+    // the hold's silence, then IS 1 polls: 0x14, 0x14, OK.
     let row = page.iter().rposition(|command| command.starts_with("MS ")).unwrap();
     assert_eq!(page[row + 1], "MR");
     assert_hold_clean_up(&page[row + 2..]);
@@ -499,8 +498,7 @@ fn a_button_hold_cancels() {
 
 #[test]
 fn a_button_never_released() {
-    // test_dtp70.c: 0x14 for good after a hold in a row: 20 s of polls, then the
-    // clean-up anyway.
+    // 0x14 for good after a hold in a row: 20 s of polls, then the clean-up anyway.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -525,8 +523,8 @@ fn a_button_never_released() {
 
 #[test]
 fn the_lamp_goes_off_in_the_read() {
-    // test_dtp70.c: event 5 after row 2: a full calibration before row 3 (between the
-    // third and the fourth MS), and the patches are right.
+    // Event 5 after row 2: a full calibration before row 3 (between the third and the
+    // fourth MS), and the patches are right.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -553,8 +551,7 @@ fn the_lamp_goes_off_in_the_read() {
 
 #[test]
 fn a_hot_lamp() {
-    // test_core.c, review fixes, and session: a lamp above 48 C at the page start refuses
-    // the page before anything moves.
+    // A lamp above 48 C at the page start refuses the page before anything moves.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let before = sent_count(&sim);
@@ -563,8 +560,8 @@ fn a_hot_lamp() {
     assert!(matches!(error, Error::Sheet(SheetError::LampTooHot { .. })), "{error:?}");
     assert_eq!(sent_since(&sim, before), ["IS 1", "MT"]);
 
-    // test_dtp70.c: a stream header above 50 C: the cool-down (ML 0, XY, MH 50 0, MT
-    // until 48 C), then the read goes on.
+    // A stream header above 50 C: the cool-down (ML 0, XY, MH 50 0, MT until 48 C), then
+    // the read goes on.
     let chart = letter(&dtp70);
     let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
     let before = sent_count(&sim);
@@ -586,8 +583,8 @@ fn a_hot_lamp() {
 
 #[test]
 fn eject_failures() {
-    // test_core.c, review fixes: an EP answered with an error is sent again; after three
-    // failures the sheet may still be gripped and the next hold, or a read, ejects first.
+    // An EP answered with an error is sent again; after three failures the sheet may
+    // still be gripped and the next hold, or a read, ejects first.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -702,7 +699,7 @@ fn the_cleaning_position_is_refused_with_a_sheet_held() {
 #[test]
 fn a_read_after_a_failed_read_grips_again() {
     // A failed read ejects the sheet; a read on the same guard grips it again without a
-    // trigger wait (as read_xy without a held sheet), and reads.
+    // trigger wait, and reads.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -729,7 +726,7 @@ fn a_read_after_a_failed_read_grips_again() {
 
 #[test]
 fn a_sheet_read_already_is_refused() {
-    // test_dtp70.c, A4-09: a second read of the sheet just read sends nothing.
+    // A second read of the sheet just read sends nothing.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -772,8 +769,8 @@ fn a_sheet_dropped_without_its_release_is_ejected() {
 
 #[test]
 fn a_chart_refused_with_a_sheet_held_ejects_it() {
-    // test_core.c, chart refusals: a chart the instrument cannot read, with a sheet held:
-    // the LED red, the sheet ejected; the previous read's diagnostics are kept.
+    // A chart the instrument cannot read, with a sheet held: the LED red, the sheet
+    // ejected; the previous read's diagnostics are kept.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let letter_chart = letter(&dtp70);
@@ -814,8 +811,8 @@ fn a_chart_refused_with_a_sheet_held_ejects_it() {
 
 #[test]
 fn missing_constants_refuse_the_sheet() {
-    // test_dtp70.c: SF outside 0.5 to 2 times nominal is not loaded, and the hold is
-    // refused with nothing sent; test_core.c: LW all 0 likewise.
+    // SF outside 0.5 to 2 times nominal is not loaded, and the hold is refused with
+    // nothing sent; LW all 0 likewise.
     let sim = SimulatedInstrument::new();
     sim.update_constants(|constants| constants.scale_raw = [0, 3459]);
     let mut dtp70 = start(&sim, Options::default());
@@ -853,9 +850,8 @@ fn missing_constants_refuse_the_sheet() {
 
 #[test]
 fn a_dead_session_sends_nothing_more() {
-    // test_core.c and test_dtp70.c: a reply lost in the read kills the session: nothing
-    // more is sent, not even the clean-up; the hold, the read, the release and the close
-    // are refused.
+    // A reply lost in the read kills the session: nothing more is sent, not even the
+    // clean-up; the hold, the read, the release and the close are refused.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -886,8 +882,8 @@ fn a_dead_session_sends_nothing_more() {
 
 #[test]
 fn a_failed_start_closes_the_session() {
-    // test_core.c: MN answering another model is that answer, not a dead session, and
-    // nothing else is sent.
+    // MN answering another model is that answer, not a dead session, and nothing else is
+    // sent.
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::next(Mnemonic::Mn), Injection::Payload(b"DTP41\0".to_vec()));
     let error = Dtp70::start(sim.clone(), sim.clone(), Options::default()).unwrap_err();
@@ -910,9 +906,8 @@ fn a_failed_start_closes_the_session() {
 
 #[test]
 fn no_eject_at_the_initialisation() {
-    // test_core.c, test_no_eject_at_init: the initialisation's commands without EP, no
-    // EP at a close without a page, a page gripped with GP alone and ejected by the
-    // release.
+    // The initialisation's commands without EP, no EP at a close without a page, a page
+    // gripped with GP alone and ejected by the release.
     let sim = SimulatedInstrument::new();
     let dtp70 = start(&sim, Options::default());
     let default_init = sim.recording().command_texts();
@@ -946,8 +941,8 @@ fn no_eject_at_the_initialisation() {
 
 #[test]
 fn no_led() {
-    // test_dtp70.c, (b): with the LED off no IS is sent, and the page is otherwise the
-    // default one, to the bit.
+    // With the LED off no IS is sent, and the page is otherwise the default one, to the
+    // bit.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -1004,8 +999,8 @@ fn the_trigger_modes() {
     );
     assert_eq!(sent_count(&sim), before);
 
-    // The operator or the button (test_dtp70.c, (c)): XY every 250 ms until a press,
-    // which then does not abort the page.
+    // The operator or the button: XY every 250 ms until a press, which then does not
+    // abort the page.
     dtp70.options_mut().trigger = TriggerMode::OperatorOrButton;
     let mut operator = TestOperator::default();
     let chart = letter(&dtp70);
@@ -1034,8 +1029,8 @@ fn the_trigger_modes() {
 
 #[test]
 fn the_detection_required() {
-    // test_dtp70.c, test_vendor_paths: the UV filter or the backer detected is not the
-    // one required: the read fails after the full calibration, before any row.
+    // The UV filter or the backer detected is not the one required: the read fails after
+    // the full calibration, before any row.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -1063,9 +1058,9 @@ fn the_detection_required() {
 
 #[test]
 fn a_slipped_sheet_and_no_edge_light_the_error_led() {
-    // test_dtp70.c: the paper slips 4 mm after row 1 (limit 3.3 mm): two rows scanned,
-    // then IS 2, LP 0, EP; (f): no top edge, the same clean-up, and the release turns
-    // the LED back to ready.
+    // The paper slips 4 mm after row 1 (limit 3.3 mm): two rows scanned, then IS 2, LP 0,
+    // EP, and the release turns the LED back to ready; then no top edge, the same
+    // clean-up.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -1080,8 +1075,8 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     let page = sent_since(&sim, before);
     assert_eq!(count(&page, "MS "), 2);
     assert_error_clean_up(&page);
-    // The diagnostics of the failed read: the alignment found, and the row 2 offset
-    // beyond its limit as in the C's read info.
+    // The diagnostics of the failed read: the alignment found, and the row 2 offset that
+    // was beyond its limit.
     let Error::Alignment(AlignmentError::RowOffsetExceeded { offset, .. }) = error else {
         unreachable!()
     };
@@ -1105,7 +1100,7 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     assert_eq!(count(&page, "AS 540 189 2 0"), 8);
     assert_eq!(count(&page, "AS 540 378 2 0"), 8);
     assert_error_clean_up(&page);
-    // test_dtp70.c: the read info counts the 16 scans of the left mark after "no edge".
+    // The read info counts the 16 scans of the left mark after "no edge".
     let info = sheet.device().last_read_info().unwrap();
     assert_eq!((info.top_edge_scans, info.chart_found), ([16, 0], None));
     assert_eq!(info.forward_offset_runout, None);
@@ -1117,9 +1112,9 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
 
 #[test]
 fn the_calibration_checks_in_a_read() {
-    // test_dtp70.c, test_vendor_paths: the health check fails (SS so high that the 560 nm
-    // white is below 65 % of it), warns (below 70 %, and the lamp life), the dark
-    // reference reads 3 %, the other UV filter outcome, a white backer.
+    // The health check fails (SS so high that the 560 nm white is below 65 % of it), warns
+    // (below 70 %, and the lamp life), the dark reference reads 3 %, the other UV filter
+    // outcome, a white backer.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -1163,8 +1158,7 @@ fn the_calibration_checks_in_a_read() {
 
 #[test]
 fn an_led_that_fails_is_not_used_again() {
-    // test_dtp70.c, (h): IS answered with an error: the read goes on and no IS is sent
-    // again in the session.
+    // IS answered with an error: the read goes on and no IS is sent again in the session.
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::next(Mnemonic::Is), Injection::Status { status: 0x01, performed: false });
     let mut dtp70 = start(&sim, Options::default());
@@ -1195,10 +1189,10 @@ fn a_failed_read(sim: &SimulatedInstrument, failed_eps: u32) -> SimDtp70 {
 
 #[test]
 fn after_a_failed_read_the_drop_sends_nothing_and_the_release_finishes() {
-    // test_core.c: the error exit of a read sends one clean-up (the LED red, LP 00, EP and
-    // its retries); the application's clear then sends what is left (dtp70_core_clear_sheet:
-    // EP again only if every EP failed, then the LED ready), and its next hold ejects again
-    // before it grips if every EP failed. Dropping the guard is no clear: it sends nothing.
+    // The error exit of a read sends one clean-up (the LED red, LP 00, EP and its
+    // retries); the release then sends what is left (EP again only if every EP failed,
+    // then the LED ready), and the next hold ejects again before it grips if every EP
+    // failed. Dropping the guard is no release: it sends nothing.
     for (failed_eps, release) in [(0, false), (0, true), (3, false), (3, true)] {
         let sim = SimulatedInstrument::new();
         let mut dtp70 = a_failed_read(&sim, failed_eps);

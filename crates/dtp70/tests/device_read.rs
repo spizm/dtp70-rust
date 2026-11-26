@@ -44,8 +44,8 @@ fn read_page(dtp70: &mut SimDtp70) -> SheetReading {
 
 #[test]
 fn the_letter_sheet_sends_the_reference_sequence() {
-    // letter-sequence.txt: the session start, one page (hold, read, clear), and after a
-    // second page the close, as test_core.c compares them.
+    // fixtures/letter-sequence.txt: the session start and one page (hold, read,
+    // release), then, after a second page, the close.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_page(&mut dtp70);
@@ -77,9 +77,9 @@ fn the_letter_sheet_sends_the_reference_sequence() {
 
 #[test]
 fn the_letter_sheet_reads_the_charts_reflectances() {
-    // test_core.c and test_dtp70.c, the Letter read: every real patch within 0.003 of the
-    // synthetic chart, 2 to 4 readings per patch, HS 599, one full calibration and two
-    // updates, the UV index 1 and a black backer, the alignment near the truth.
+    // The Letter read: every real patch within 0.003 of the synthetic chart, 2 to 4
+    // readings per patch, HS 599, one full calibration and two updates, the UV index 1 and
+    // a black backer, the alignment near the truth.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_page(&mut dtp70);

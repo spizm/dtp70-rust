@@ -5,14 +5,13 @@
 #   sudo udevadm control --reload-rules
 # then unplug the instrument and plug it in again.
 #
-# Modelled on the DTP70 entry that the ArgyllCMS patch adds to
-# usb/55-Argyll.rules (same vendor and product id, same COLORD_SENSOR_*
-# values, which Argyll's own rules file sets for GNOME Color Manager).
-# Argyll's file makes the device accessible to the group "colord"; this
-# file uses the "uaccess" tag instead, which gives the user at the
-# local seat access through an ACL, and needs no group. A system that
-# already has Argyll's 55-Argyll.rules with the DTP70 entry needs no
-# second file; installing both does no harm. Hex ids are lower case.
+# The COLORD_SENSOR_* values are the ones ArgyllCMS's usb/55-Argyll.rules
+# sets for its instruments, for GNOME Color Manager. Argyll's file makes
+# a device accessible to the group "colord"; this file uses the "uaccess"
+# tag instead, which gives the user at the local seat access through an
+# ACL and needs no group. A 55-Argyll.rules that already has a DTP70
+# entry makes this file unnecessary; installing both does no harm. Hex ids
+# are lower case.
 
 ACTION!="add", GOTO="dtp70_rules_end"
 SUBSYSTEM!="usb", GOTO="dtp70_rules_end"

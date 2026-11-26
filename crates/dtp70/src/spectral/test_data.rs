@@ -2,7 +2,7 @@
 
 use crate::protocol::command::MeasurementRecord;
 
-/// Record 0 of the annotated stream in data-formats.md section 2.1 (header: dark offsets
+/// Record 0 of a stream the unit sent on the white plaque (header: dark offsets
 /// -48 -35 -2 -6 -15 -9 0 0 0 -1 6 -1 -3 0 -1 -15, 481 temperature counts, X 32, Y 274).
 pub(crate) const HEADER_RECORD: MeasurementRecord = hex_record(
     "ffd0 ffdd fffe fffa fff1 fff7 0000 0000 0000 ffff 0006 ffff fffd 0000 ffff fff1 \

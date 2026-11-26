@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn displays_as_chartread_writes_created() {
-        // From logs/chartread-03/test400.ti3 of the C project.
+        // The CREATED of the fixture test400.ti3, which chartread wrote.
         let t = Timestamp::new(2026, 11, 20, 18, 56, 29).unwrap();
         assert_eq!(t.to_string(), "Fri Nov 20 18:56:29 2026");
         assert_eq!(t.to_iso8601(), "2026-11-20T18:56:29+00:00");

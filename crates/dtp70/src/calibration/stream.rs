@@ -16,20 +16,24 @@ use crate::spectral::{MeasurementStream, Sample, StreamHeader};
 use crate::transport::{Clock, Transport};
 use crate::units::{Celsius, XTicks, YTicks};
 
-/// A stream header reporting the lamp above this temperature starts the cool-down (the
-/// vendor's limit).
+/// A stream header reporting the lamp above this temperature starts the cool-down. Taken as
+/// given, not varied on the instrument.
 pub(crate) const LAMP_HOT: Celsius = Celsius(50.0);
 
-/// The cool-down ends when `MT` reads this temperature or less (the vendor's limit).
+/// The cool-down ends when `MT` reads this temperature or less. Taken as given, not varied
+/// on the instrument.
 pub(crate) const LAMP_COOLED: Celsius = Celsius(48.0);
 
 /// The longest wait for the lamp to cool, a safety limit of the driver: the lamp stays on
 /// through the wait and starts no new lamp timer epoch, so the wait must stay under the
 /// 163.8 s (32,768 timer units) that the lamp timer unwrap can bridge between two
-/// readings. A lamp that needs longer fails the page.
+/// readings. A lamp that needs longer fails the page. The wait is timed in whole
+/// milliseconds: the time waited is the difference of two host clock readings, each
+/// truncated to whole milliseconds.
 pub(crate) const COOLDOWN_MAX_WAIT: Duration = Duration::from_secs(150);
 
-/// Interval between the `MT` polls of the cool-down (the vendor's).
+/// Interval between the `MT` polls of the cool-down. Taken as given, not varied on the
+/// instrument.
 pub(crate) const COOLDOWN_POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The head's move away from the park location while the lamp cools, `MH +50 0`.

@@ -7,10 +7,10 @@ use dtp70::{ChartGrid, ChartPoint};
 /// description of passes (columns across the feed), steps (rows along it) and
 /// where the first patch is.
 ///
-/// All lengths are in mm in the device frame of `docs/chart-format.md`: `x`
-/// from the centre line of the sheet as fed (positive to the right), `y` from
-/// the leading edge. Patch `i` of a sheet is the cell of row `i % steps` and
-/// column `i / steps` (pass major).
+/// All lengths are in mm in the device frame: `x` from the centre line of
+/// the sheet as fed (positive to the right), `y` from the leading edge.
+/// Patch `i` of a sheet is the cell of row `i % steps` and column
+/// `i / steps` (pass major).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SheetGrid {
     /// Passes (columns) on the sheet.
@@ -45,7 +45,7 @@ impl SheetGrid {
 
 impl From<&SheetGrid> for ChartGrid {
     /// The grid as the driver is asked to read it. The passes are not
-    /// staggered, so the pass offset is zero, as `chartread` passes it.
+    /// staggered, so the pass offset is zero.
     fn from(grid: &SheetGrid) -> Self {
         Self {
             passes: grid.passes,

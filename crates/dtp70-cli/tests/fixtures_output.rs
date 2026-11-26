@@ -44,7 +44,7 @@ fn ti3_is_byte_for_byte_chartreads() {
 }
 
 /// XYZ computed here from the file's spectra agrees with the XYZ Argyll wrote
-/// to the file: the C project's limit is 1e-4 (percent units).
+/// to the file, within 1e-4 (percent units).
 #[test]
 fn xyz_agrees_with_argyll_on_real_reads() {
     const LIMIT: f64 = 1.0e-4;

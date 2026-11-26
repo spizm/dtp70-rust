@@ -1,17 +1,17 @@
 //! Streams saved from the unit, replayed through the calibration and the conversion.
 //!
-//! The fixtures in `tests/fixtures/` are copies of the C project's `logs/`:
+//! The fixtures in `tests/fixtures/`, all recorded from the unit:
 //!
-//! - `cal-*.bin`: the Letter calibration sheet read on the unit (a row scan, the dark and
-//!   white of two calibrations, the six rows), which `test_dtp70.c` `test_real()` replays;
+//! - `cal-*.bin`: the Letter calibration sheet read (a row scan, the dark and white of two
+//!   calibrations, the six rows);
 //! - `drift-cold-*.bin`: the full calibration's four reads and three of the 31 row scans
-//!   of the lamp drift measurement (NOTES.md "Drift after one calibration", 2026-11-21),
-//!   which `driver/test/run.sh --drift drift-cold` converts;
-//! - `frame-05.log`, `frame-06.log`: the unit's replies to the constants queries, from
-//!   which the C test takes the factory constants.
+//!   of a lamp drift measurement (one calibration, then the same row scanned repeatedly);
+//! - `frame-05.log`, `frame-06.log`: the unit's replies to the constants queries, which
+//!   give the factory constants.
 //!
-//! Expected numbers are the C test's checks, and the values it prints (the C binary was
-//! built from the C project's sources at commit 8b4e3df and run on these files).
+//! Expected numbers are the golden values of `golden-numerics.txt`, rounded to the
+//! decimals given at each constant, and an independent reference measured from the unit's
+//! streams.
 
 use super::constants::{unit_loaded, unit_replies};
 use super::{AbortAt, queue_position, queue_stream, start};
@@ -36,7 +36,7 @@ fn records(bytes: &[u8]) -> Vec<MeasurementRecord> {
 }
 
 /// A saved file's streams: files hold streams back to back, and every record with side
-/// sensor 0 is a header (`test_dtp70.c` `load()`).
+/// sensor 0 is a header.
 fn streams(bytes: &[u8]) -> Vec<MeasurementStream> {
     let mut groups: Vec<Vec<MeasurementRecord>> = Vec::new();
     for record in records(bytes) {
@@ -62,7 +62,7 @@ fn average(stream: &StampedStream) -> ScanAverage {
 }
 
 /// The saved streams of the Letter calibration sheet read, in time order on one lamp
-/// timer (`test_dtp70.c` `test_real()`).
+/// timer.
 struct LetterRead {
     timer: LampTimer,
     dark2: StampedStream,
@@ -96,7 +96,7 @@ fn unit_constants() -> CalibrationConstants {
     unit_loaded().usable().unwrap()
 }
 
-/// `test_dtp70.c` `test_real()`'s calibration: cal2 as the full calibration and cal3 as an
+/// The calibration of the golden values: cal2 as the full calibration and cal3 as an
 /// update after the rows, so the lamp model is fitted across them. The lamp-off dark is
 /// the dark stream's header (its dark offsets), the dark reference the cal2 dark.
 fn letter_calibration(read: &LetterRead) -> ScanCalibration {
@@ -112,25 +112,26 @@ fn letter_calibration(read: &LetterRead) -> ScanCalibration {
         &average(&read.white2),
         &average(&read.white3),
     );
-    // The C test puts the model on the side sensor if 5 ms x W3.t < 40 s, as an update
-    // would; from_full_calibration always does. W3 was read 38.6 s into the lamp epoch.
+    // An update puts the lamp model on the side sensor only if 5 ms x W3.t < 40 s;
+    // from_full_calibration always does. W3 was read 38.6 s into the lamp epoch, so the
+    // two agree here.
     assert!(5.0 * average(&read.white3).lamp_time.units() < 40_000.0);
     state
 }
 
 #[test]
 fn the_saved_read_keeps_one_lamp_timer() {
-    // test_dtp70.c test_real: "lamp timer restarted %d times" must be 0 over the eleven
-    // files in time order.
+    // No unexpected restart of the lamp timer over the eleven files in time order (golden
+    // `letter.unexpected_restarts`).
     let read = letter_read();
     assert_eq!(read.timer.unexpected_restarts(), 0);
 }
 
 #[test]
 fn the_saved_calibration_fits_the_lamp_model_and_passes_its_checks() {
-    // test_dtp70.c test_real prints: "lamp model on the side sensor, LC[8] 1.3818 (factory
-    // 0.9938), dark reference 0.77 % (band 420 nm)" and "R400/R700 0.1271 -> index 1",
-    // and checks that the dark reference passes.
+    // Golden, rounded: the lamp model on the side sensor with LC at 560 nm 1.3818
+    // (`letter.lc`), the dark reference 0.77 % at 420 nm (`letter.dark_reference`), which
+    // passes, and R400/R700 0.1271, index 1 (`letter.uv`).
     let read = letter_read();
     let constants = unit_constants();
     let state = letter_calibration(&read);
@@ -148,15 +149,18 @@ fn the_saved_calibration_fits_the_lamp_model_and_passes_its_checks() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The patch cutting of the C driver (dtp70_scan.c cut_row(), find_patch_windows(),
-// accumulate_patch()), here only to compare the conversion with the C test's numbers.
+// A patch cut of the Letter sheet's rows, written out in the test so that the conversion
+// alone is compared with the golden patches: each column's window is searched in the
+// direction of the scan, its readings weighted by their distance from the window's edges,
+// and the readings that differ by more than 10 % from their neighbour trimmed from both
+// ends.
 
 /// The Letter sheet's grid: 14 columns of 10 mm from 215.9 / 2 - 70 mm.
 const LETTER_COLUMNS: usize = 14;
 const LETTER_LEFT_MM: f64 = 215.9 / 2.0 - 70.0;
 const LETTER_PITCH_MM: f64 = 10.0;
 const APERTURE_MM: f64 = 3.4;
-/// `test_dtp70.c` `vendor_cut()`: chart x = carriage x - 20.95 mm, HS 200 at SR 100.
+/// The cut of the golden values: chart x = carriage x - 20.95 mm, HS 200 at SR 100.
 const CUT_X_OFFSET_MM: f64 = 20.95;
 const READING_STEP_MM: f64 = SFX * 200.0 / 100.0;
 
@@ -247,8 +251,8 @@ fn accumulate(
     (sum.map(|total| if weight_sum == 0.0 { 0.0 } else { total / weight_sum }), end - begin)
 }
 
-/// 560 nm of the Letter sheet's patches by `probe/analyze_calsheet.rb` (+-2.3 mm cut,
-/// printed to 0.1), `test_dtp70.c` `ref560`.
+/// An independent reference: the 560 nm reflectance of the Letter sheet's patches in
+/// percent, measured from the unit's streams with a +-2.3 mm cut, to 0.1.
 const REFERENCE_560: [[f64; 14]; 6] = [
     [75.6, 70.7, 61.6, 53.4, 43.5, 37.6, 33.0, 27.5, 22.0, 17.5, 14.5, 10.0, 6.9, 3.5],
     [4.1, 7.9, 11.3, 14.9, 18.3, 23.3, 28.1, 32.8, 37.5, 44.6, 53.0, 61.0, 69.5, 74.6],
@@ -258,8 +262,9 @@ const REFERENCE_560: [[f64; 14]; 6] = [
     [6.4, 36.9, 2.5, 39.3, 31.9, 3.0, 2.1, 2.9, 11.9, 55.1, 2.9, 44.9, 1.6, 8.5],
 ];
 
-/// The 560 nm values the C test prints for the same rows ("row r R560 vendor:", %5.2f).
-const C_DRIVER_560: [[f64; 14]; 6] = [
+/// The golden 560 nm reflectance of the same patches in percent
+/// (`letter.row<r>.patch.<column>`), to two decimals.
+const GOLDEN_560: [[f64; 14]; 6] = [
     [
         75.59, 70.77, 61.71, 53.59, 43.77, 37.92, 33.38, 27.95, 22.49, 17.95, 14.94, 10.62, 7.48,
         4.07,
@@ -275,11 +280,11 @@ const C_DRIVER_560: [[f64; 14]; 6] = [
 ];
 
 #[test]
-fn the_saved_rows_convert_as_the_c_driver_converts_them() {
-    // test_dtp70.c test_real: the vendor conversion of the six rows against
-    // analyze_calsheet.rb at 560 nm, max < 3.0 reflectance points (the C test prints max
-    // 1.613, mean 0.647, 11 to 12 samples per patch); and each patch against the value the
-    // C test prints, to its two decimals.
+fn the_saved_rows_convert_to_the_golden_patches() {
+    // The six rows converted and cut: every patch at 560 nm against the golden value, to
+    // its two decimals; against the independent reference within 3.0 reflectance points,
+    // with the largest and mean differences of the golden patches (1.613 and 0.647) and
+    // 11 to 12 readings per patch (golden `letter.row<r>.used`).
     let read = letter_read();
     let constants = unit_constants();
     let state = letter_calibration(&read);
@@ -294,10 +299,10 @@ fn the_saved_rows_convert_as_the_c_driver_converts_them() {
             total += difference;
             fewest = fewest.min(*used);
             most = most.max(*used);
-            let printed = C_DRIVER_560[row][column];
+            let golden = GOLDEN_560[row][column];
             assert!(
-                (percent - printed).abs() <= 0.005 + 1e-9,
-                "row {row} column {column}: {percent:.4} against the C driver's {printed}"
+                (percent - golden).abs() <= 0.005 + 1e-9,
+                "row {row} column {column}: {percent:.4} against the golden {golden}"
             );
         }
     }
@@ -310,10 +315,10 @@ fn the_saved_rows_convert_as_the_c_driver_converts_them() {
 // ---------------------------------------------------------------------------------------
 // A full calibration through the driver, on the streams the unit sent.
 
-/// The values `run.sh --drift drift-cold` prints for the scans kept as fixtures: the
-/// mean 560 nm reflectance over the middle 80 % of each scan (printed %.5f), and
-/// its change from scan 0 in percent (%+.3f).
-const C_DRIFT: [(usize, f64, f64); 3] =
+/// The golden values of the drift scans kept as fixtures: the mean 560 nm reflectance over
+/// the middle 80 % of each scan (`drift.scan<nn>.middle_mean_560`, to five decimals), and its
+/// change from scan 0 in percent (to three decimals).
+const GOLDEN_DRIFT: [(usize, f64, f64); 3] =
     [(0, 0.24616, 0.0), (1, 0.24488, -0.520), (28, 0.24695, 0.324)];
 
 fn middle_mean_560(calibration: &crate::calibration::Calibration, samples: &[Sample]) -> f64 {
@@ -354,7 +359,7 @@ pub(super) fn queue_saved_full_calibration(
     queue_stream(script, &[w0[0], w0[1]]); // CS 1 (t2)
     queue_stream(script, w0);
     queue_stream(script, w1);
-    script.ok(&15_961_u16.to_be_bytes()); // SS (letter-sequence.txt: as the real unit)
+    script.ok(&15_961_u16.to_be_bytes()); // SS (the unit's reply, letter-sequence.txt)
     script.ok(&replies["GG 0"]);
     script.ok(&replies["UR 0"]);
     script.ok(&replies["UR 1"]);
@@ -372,12 +377,10 @@ pub(super) fn queue_saved_full_calibration(
 }
 
 #[test]
-fn a_full_calibration_on_the_saved_reads_converts_the_drift_scans_as_the_c_driver() {
-    // run.sh --drift drift-cold (test_dtp70.c analyze_drift()) builds the full
-    // calibration from drift-cold-F, -BR, -W0 and -W1 as dtp70_calibrate_full() stores it
-    // and converts the row scans: here the same reads go through the driver's own full
-    // calibration, and the scans through the same lamp clock. NOTES.md: "the same scans
-    // stayed within -0.52 % to +0.32 % of the first".
+fn a_full_calibration_on_the_saved_reads_converts_the_drift_scans_to_the_golden_means() {
+    // The reads drift-cold-F, -BR, -W0 and -W1 go through the driver's own full
+    // calibration, and the row scans through the same lamp clock. The scans stay within
+    // -0.52 % to +0.32 % of the first.
     let f = records(include_bytes!("../../../tests/fixtures/drift-cold-F.bin"));
     let br = records(include_bytes!("../../../tests/fixtures/drift-cold-BR.bin"));
     let w0 = records(include_bytes!("../../../tests/fixtures/drift-cold-W0.bin"));
@@ -401,7 +404,7 @@ fn a_full_calibration_on_the_saved_reads_converts_the_drift_scans_as_the_c_drive
     assert!(info.health.clone().unwrap().verdict.is_ok());
 
     let mut first = None;
-    for ((scan, value, change), records) in C_DRIFT.into_iter().zip(&scans) {
+    for ((scan, value, change), records) in GOLDEN_DRIFT.into_iter().zip(&scans) {
         queue_stream(&script, records);
         let readings = u16::try_from(records.len() - 1).unwrap();
         let stream = page

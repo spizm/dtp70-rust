@@ -1,7 +1,6 @@
 //! The USB transport, over nusb.
 //!
-//! Written from the instrument's documented USB layout and from the nusb 0.2
-//! documentation. Used on macOS; Linux and Windows have not been tried.
+//! Used on macOS; it has not run on Linux or Windows.
 //!
 //! # What it does
 //!
@@ -248,9 +247,9 @@ fn list(devices: &[DeviceInfo]) -> String {
 
 /// The failure of an opening step, from nusb's error kind and description.
 ///
-/// The classes are those of the libusb host: access denied or busy is [`UsbError::AccessDenied`];
-/// unsupported or not found is [`UsbError::NoDriver`]; a device that went away is
-/// [`UsbError::NoDevice`]; the rest is [`UsbError::Failed`].
+/// Access denied or busy is [`UsbError::AccessDenied`]; unsupported or not found is
+/// [`UsbError::NoDriver`]; a device that went away is [`UsbError::NoDevice`]; the rest is
+/// [`UsbError::Failed`].
 fn classify_open_failure(step: OpenStep, kind: ErrorKind, detail: String) -> UsbError {
     match kind {
         ErrorKind::PermissionDenied => {

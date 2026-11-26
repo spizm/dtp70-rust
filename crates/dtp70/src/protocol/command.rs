@@ -123,7 +123,7 @@ impl fmt::Display for Mnemonic {
 // Timeouts
 
 /// Reply timeout of a query or setting. The firmware stays silent for about 4.8 s while
-/// it acts on a button hold, so a short timeout would kill a live session (3 s did).
+/// it acts on a button hold, so a short timeout would kill a live session.
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Reply timeout of a mechanical command (`GP`, `EP`, `ML`, `MH`, `MR`). No observed move
@@ -932,9 +932,9 @@ pub struct ReadBlob {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampTemperature;
 
-/// `GG 00`: the lamp usage counter, seconds of lamp-on time. Gauges 1 and 2 (the vendor's
-/// reserved X and Y tick odometers) do not exist here: the unit answers both with 0x04
-/// (bad parameters), so firmware G718 does not implement them.
+/// `GG 00`: the lamp usage counter, seconds of lamp-on time. Gauges 1 and 2 do not exist
+/// here: the unit answers both with 0x04 (bad parameters), so firmware G718 does not
+/// implement them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadLampUsage;
 
@@ -1080,7 +1080,7 @@ fn action(payload: &[u8]) -> Result<(), ReplyError> {
 }
 
 impl Command {
-    /// The payload, big endian, in the order the command reference gives.
+    /// The payload, big endian, in wire order.
     #[must_use]
     pub fn payload(&self) -> Payload {
         match *self {
@@ -1374,10 +1374,10 @@ mod tests {
     use super::*;
     use crate::protocol::frame::encode;
 
-    /// The allow list as `../dtp70/docs/command-reference.md` section 11 gives it:
-    /// mnemonic, payload bytes, stream, and the parameter values allowed (for one-byte and
-    /// two-byte parameters), or `None` where a guard, not a range, decides.
-    fn documented_allow_list() -> BTreeMap<(String, usize, bool), Option<BTreeSet<u32>>> {
+    /// The allow list, written out: mnemonic, payload bytes, stream, and the parameter
+    /// values allowed (for one-byte and two-byte parameters), or `None` where a guard, not a
+    /// range, decides.
+    fn allow_list() -> BTreeMap<(String, usize, bool), Option<BTreeSet<u32>>> {
         let range = |values: std::ops::RangeInclusive<u32>| Some(values.collect::<BTreeSet<_>>());
         let bands = Some((400..=700).step_by(20).collect::<BTreeSet<u32>>());
         let mut table = BTreeMap::new();
@@ -1577,9 +1577,8 @@ mod tests {
 
     #[test]
     fn the_fixed_fields_and_layouts_of_the_move_and_scan_payloads() {
-        // command-reference.md section 11: MH and MS carry dx then dy as signed 32-bit big
-        // endian; AS carries 540 nm (u16), the steps (u16), the direction byte and step
-        // code 0, and nothing else.
+        // MH and MS carry dx then dy as signed 32-bit big endian; AS carries 540 nm (u16), the
+        // steps (u16), the direction byte and step code 0, and nothing else.
         for request in every_encodable_request() {
             let payload = request.payload().to_vec();
             match request {
@@ -1614,8 +1613,8 @@ mod tests {
     }
 
     #[test]
-    fn every_encodable_command_is_on_the_documented_allow_list() {
-        let documented = documented_allow_list();
+    fn every_encodable_command_is_on_the_allow_list() {
+        let expected = allow_list();
         let mut seen: BTreeMap<(String, usize, bool), BTreeSet<u32>> = BTreeMap::new();
         for request in every_encodable_request() {
             let frame = encode(&request);
@@ -1636,10 +1635,10 @@ mod tests {
             };
             seen.entry((mnemonic, size, request.is_stream())).or_default().insert(value);
         }
-        let documented_keys: BTreeSet<_> = documented.keys().cloned().collect();
+        let expected_keys: BTreeSet<_> = expected.keys().cloned().collect();
         let seen_keys: BTreeSet<_> = seen.keys().cloned().collect();
-        assert_eq!(seen_keys, documented_keys, "forms the crate can encode != section 11");
-        for (key, allowed) in documented {
+        assert_eq!(seen_keys, expected_keys, "forms the crate can encode != the allow list");
+        for (key, allowed) in expected {
             if let Some(allowed) = allowed {
                 assert_eq!(seen[&key], allowed, "values of {key:?}");
             }
@@ -1648,7 +1647,7 @@ mod tests {
 
     #[test]
     fn forms_never_sent_cannot_be_built() {
-        // MH 0 0 and an MS with dx 0 were never sent (test_dtp70.c, A1-13).
+        // MH 0 0 and an MS with dx 0 were never sent to the instrument.
         assert_eq!(HeadMove::new(XTicks::ZERO, YTicks::ZERO), Err(FormError::NullMove));
         assert_eq!(
             RowScan::new(XTicks::ZERO, YTicks::new(5), HeadSpeed::BASE),
@@ -1726,8 +1725,8 @@ mod tests {
         let row =
             RowScan::new(XTicks::new(-600), YTicks::new(3), HeadSpeed::new(200).unwrap()).unwrap();
         assert_eq!(stream(StreamCommand::Moving(row)), Duration::from_secs(16));
-        // A speed the instrument reported outside 50..=1000 times the scan as it is
-        // (dtp70_scan.c: head_speed > 0 ? head_speed : 50).
+        // A speed the instrument reported outside 50..=1000 times the scan as it is; a
+        // reported 0 times it as the slowest speed, 50 ticks/s.
         let reported = |speed| {
             let row = RowScan::with_reported_speed(XTicks::new(600), YTicks::ZERO, speed).unwrap();
             stream(StreamCommand::Moving(row))

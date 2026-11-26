@@ -1,6 +1,6 @@
 //! What the instrument received, in order, and the reference sequence's text format.
 //!
-//! [`Recording::sequence_lines`] writes the lines of `../dtp70/driver/test/letter-sequence.txt`
+//! [`Recording::sequence_lines`] writes the lines of `tests/fixtures/letter-sequence.txt`
 //! (without its header comment): every frame numbered from 1 (`    1  MN`), payloads shown
 //! by their length (`VI 1`, `FS 400`, `GC 0 1280`, `AS 540 189 2 0`, `MH 187 1146`), a
 //! `*` after a stream, `      (wait 50 ms)` for every sleep of the clock and `# text` for
@@ -191,8 +191,8 @@ impl fmt::Display for Recording {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViolationKind {
     /// A well-formed frame whose form (mnemonic, payload length, values, reply id) is not
-    /// on the driver's allow list (`../dtp70/docs/command-reference.md` section 11). A
-    /// write form is not carried out; the sim answers status 0x01.
+    /// on the driver's allow list (the command forms of `protocol::command`). A write
+    /// form is not carried out; the sim answers status 0x01.
     NotOnAllowList,
     /// A lone 0x0D byte where a frame should start (answered on id 0x0D, status 0x01).
     LoneCarriageReturn,
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn lines_have_the_reference_format() {
-        // Lines of ../dtp70/driver/test/letter-sequence.txt.
+        // Lines of tests/fixtures/letter-sequence.txt.
         let mut recording = Recording::default();
         recording.push(Entry::Note("init".to_owned()));
         recording.push(command(1, 2, *b"MN", &[]));

@@ -1,12 +1,9 @@
 //! The reference read, replayed command by command against the simulated instrument.
 //!
-//! `fixtures/letter-sequence.txt` is `../dtp70/driver/test/letter-sequence.txt`: every
-//! command the C driver sends to read the Letter calibration sheet against the
-//! specification's mock. `fixtures/letter-mock-replay.txt` is what that mock answered to
-//! each of those commands (its clock after the command, and hashes of its frames), made
-//! by `fixtures/mock_replay.c`. Replaying the same commands here must give the same
-//! frames at the same times, so that a driver that sends the reference sequence against
-//! the simulation sees exactly what the C driver saw.
+//! `fixtures/letter-sequence.txt` is every command the driver sends to read the Letter
+//! calibration sheet; `fixtures/letter-replay.txt` holds the golden answers to each of
+//! those commands (the clock after the command, and hashes of the frames). Replaying the
+//! same commands here must give the same frames at the same times.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
 
@@ -18,7 +15,7 @@ use dtp70::sim::{Rollers, SimulatedInstrument};
 use dtp70::{Clock, Transport};
 
 const SEQUENCE: &str = include_str!("fixtures/letter-sequence.txt");
-const MOCK_REPLAY: &str = include_str!("fixtures/letter-mock-replay.txt");
+const REPLAY: &str = include_str!("fixtures/letter-replay.txt");
 
 /// A line of the first page of the reference sequence.
 enum Line {
@@ -29,7 +26,7 @@ enum Line {
 /// Mnemonics whose one parameter is a byte (the others' one parameter is a u16).
 const BYTE_PARAMETER: [&str; 8] = ["VI", "SN", "UR", "GG", "IS", "LM", "LP", "ML"];
 
-/// The first page's lines: commands (encoded as the C driver sent them) and waits.
+/// The first page's lines: commands (encoded as they are sent) and waits.
 fn first_page() -> Vec<Line> {
     let mut lines = Vec::new();
     for text in SEQUENCE.lines() {
@@ -136,9 +133,9 @@ fn hashes(frames: &[ReceivedFrame]) -> (u64, u64) {
 }
 
 #[test]
-fn the_reference_read_gets_the_specification_mocks_answers() {
+fn the_reference_read_gets_the_golden_answers() {
     let mut sim = SimulatedInstrument::new();
-    let mut mock = MOCK_REPLAY.lines().map(|line| {
+    let mut golden = REPLAY.lines().filter(|line| !line.starts_with('#')).map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
         let hash = |word: &str| u64::from_str_radix(word, 16).unwrap();
         (
@@ -160,35 +157,35 @@ fn the_reference_read_gets_the_specification_mocks_answers() {
             Line::Command { number, mnemonic, frame, stream } => (number, mnemonic, frame, stream),
         };
         let frames = exchange(&mut sim, &frame, stream);
-        let (mock_number, mock_mnemonic, mock_time_us, mock_full, mock_masked) =
-            mock.next().unwrap();
-        assert_eq!((number, mnemonic.as_str()), (mock_number, mock_mnemonic.as_str()));
-        // Every frame comes when the mock's clock says (to the microsecond: the mock adds
-        // floating-point milliseconds).
-        assert!(sim.now().as_micros().abs_diff(mock_time_us) <= 1, "{number} {mnemonic}");
+        let (golden_number, golden_mnemonic, golden_time_us, golden_full, golden_masked) =
+            golden.next().unwrap();
+        assert_eq!((number, mnemonic.as_str()), (golden_number, golden_mnemonic.as_str()));
+        // Every frame comes when the golden clock says (to the microsecond: the golden
+        // clock adds floating-point milliseconds).
+        assert!(sim.now().as_micros().abs_diff(golden_time_us) <= 1, "{number} {mnemonic}");
         assert!(
             frames.iter().all(|frame| frame.status == 0 || frame.status == 0x7F),
             "{number} {mnemonic}: {frames:?}"
         );
         let (full, masked) = hashes(&frames);
         match (number, mnemonic.as_str()) {
-            // Deliberate differences: VI 0 is the unit's boot string (the mock answers
-            // every VI with the firmware string); GG counts the lamp's seconds on (the
-            // mock's is constant).
+            // Deliberate differences: VI 0 is the unit's boot string (the golden answers
+            // have the firmware string for every VI); GG counts the lamp's seconds on
+            // (constant in the golden answers).
             (3, "VI") | (_, "GG") => {}
-            // The mock's lamp timer is a sum of floating-point seconds, sometimes a unit
+            // The golden lamp timer is a sum of floating-point seconds, sometimes a unit
             // low after truncation; everything else must be the same.
-            (_, "CS") if full != mock_full => {
-                assert_eq!(masked, mock_masked, "{number} {mnemonic}");
+            (_, "CS") if full != golden_full => {
+                assert_eq!(masked, golden_masked, "{number} {mnemonic}");
                 timer_only.push(number);
             }
-            _ => assert_eq!(full, mock_full, "{number} {mnemonic}"),
+            _ => assert_eq!(full, golden_full, "{number} {mnemonic}"),
         }
         compared += 1;
     }
     assert_eq!(compared, 194);
     assert_eq!(timer_only, [95, 97, 112]);
-    assert!(mock.next().is_none());
+    assert!(golden.next().is_none());
     assert!(sim.violations().is_empty(), "{:?}", sim.violations());
     assert!(sim.breaches_of_guards().is_empty(), "{:?}", sim.breaches_of_guards());
     let state = sim.state();

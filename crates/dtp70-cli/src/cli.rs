@@ -83,11 +83,11 @@ Used on macOS; Linux and Windows have not been tried.";
     long_about = "Make and read printed charts for an X-Rite DTP70 chart-reading \
         spectrophotometer.\n\n\
         `dtp70 chart` lays a patch set (the .ti1 ArgyllCMS's `targen` writes) out as a chart \
-        the instrument can read: a .ti2 and a PDF to print. `dtp70 read` reads such a chart \
-        (or one made with a `printtarg -i 70`), sheet by sheet, and writes the spectrum and \
-        D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` writes (which \
-        `colprof` reads), or as JSON or CSV. `info`, `list` and `eject` look at, and clear, \
-        the instrument; `head` moves the head for cleaning.\n\n\
+        the instrument can read: a .ti2 and a PDF to print. `dtp70 read` reads such a chart, \
+        sheet by sheet, and writes the spectrum and D50 XYZ of every patch as the .ti3 file \
+        ArgyllCMS's `chartread` writes (which `colprof` reads), or as JSON or CSV. `info`, \
+        `list` and `eject` look at, and clear, the instrument; `head` moves the head for \
+        cleaning.\n\n\
         Only `--help`, `--version`, `chart` and `list` leave the instrument alone: `read`, \
         `info`, `eject` and `head` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
@@ -487,7 +487,7 @@ impl From<StandardArg> for CalibrationStandard {
 )]
 #[derive(Debug, Clone, Args)]
 pub struct ReadArgs {
-    /// The chart: the .ti2 `dtp70 chart` or `printtarg -i 70` made
+    /// The chart: the .ti2 `dtp70 chart` made
     #[arg(value_name = "CHART.ti2")]
     pub chart: PathBuf,
 

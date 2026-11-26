@@ -9,8 +9,8 @@ pub(crate) mod flow;
 
 use dtp70_cli::output::Timestamp;
 
-/// A chart and the `.ti3` that Argyll's `chartread` wrote for it on the
-/// instrument (the C project's `logs/chartread-*`).
+/// A chart and the `.ti3` that `ArgyllCMS` `chartread` wrote when it was
+/// measured on the instrument.
 pub(crate) struct Fixture {
     /// The name of both files without the extension.
     pub(crate) name: &'static str,
@@ -42,7 +42,8 @@ impl Fixture {
     }
 }
 
-/// The fixtures, from the C project's chartread logs.
+/// The fixtures: charts measured on the instrument, with the `.ti3` files
+/// `ArgyllCMS` `chartread` wrote.
 pub(crate) const FIXTURES: [Fixture; 5] = [
     Fixture {
         name: "calsheet",

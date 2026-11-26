@@ -17,7 +17,7 @@
 //! Reflectance is a fraction (0 to 1) throughout; only the dark-reference check works in
 //! percent. Wavelengths are nm. Channel `c` has the nominal wavelength 400 + 20 c nm and
 //! the actual wavelength the constant `FS` gives. The formulas keep the operand order of
-//! the vendor chain: the colour values depend on it to several decimals.
+//! the golden numerics: the colour values depend on it to several decimals.
 
 pub mod bands;
 pub mod calibration;

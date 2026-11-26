@@ -507,9 +507,9 @@ enum WindowScan {
 
 /// The forward-offset pair from 61 ticks right of the start of a right to left window
 /// of `steps` ticks (where the move put the head): `AS` right to left over the window
-/// plus 61 ticks at each end (rule RISING: the outer edge of the left mark), then left to
-/// right back over the same span (FALLING: the same edge the other way), each with the
-/// run-up and run-out records dropped. A run-out that would cross X -9 is shortened to
+/// plus 61 ticks at each end ([`EdgeKind::Rising`]: the outer edge of the left mark), then
+/// left to right back over the same span ([`EdgeKind::Falling`]: the same edge the other
+/// way), each with the run-up and run-out records dropped. A run-out that would cross X -9 is shortened to
 /// fit. **Moves the head** and lights the lamp.
 ///
 /// Returns the right to left edge and the offset, `None` if either scan has no edge, as
@@ -603,7 +603,7 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
 
 /// One edge scan over a window: planned ([`plan_window`]); if allowed, a move to its
 /// start (the forward-offset pair's 61 ticks of run-up to the right included) and the
-/// scan, rule ANY, or the pair. **Moves the head and the paper** and lights the lamp.
+/// scan ([`EdgeKind::Any`]), or the pair. **Moves the head and the paper** and lights the lamp.
 fn scan_edge_window<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     divisor: AlignmentDivisor,
@@ -926,7 +926,7 @@ pub(crate) enum RowCheck {
 }
 
 /// One alignment check before a row: `XY`, one `AS` from where the head is (top to
-/// bottom for [`RowCheck::Y`], right to left for [`RowCheck::X`]), the edge rule ANY,
+/// bottom for [`RowCheck::Y`], right to left for [`RowCheck::X`]), [`EdgeKind::Any`],
 /// and the edge, truncated to whole ticks and converted to chart mm, compared with where
 /// the chart puts it. If the offset is within half the scan's length less the aperture,
 /// it is added to the mapping. No retry, no widened window. **Moves the head or the

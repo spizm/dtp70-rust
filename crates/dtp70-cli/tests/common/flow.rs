@@ -145,7 +145,7 @@ impl Work {
     }
 }
 
-/// The Letter calibration chart of the C project.
+/// The Letter calibration chart: 14 passes of 6 patches, the fixture `calsheet.ti2`.
 pub(crate) fn calsheet_text() -> String {
     super::read("calsheet.ti2")
 }

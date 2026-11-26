@@ -185,7 +185,7 @@ fn resume_of_a_chart_with_a_padding_patch() {
 }
 
 /// The partial file of [`CHART`] with both sheets, without its fingerprint
-/// line, as `dtp70read` writes it.
+/// line, as a `.ti3` from another program would be.
 fn partial_without_fingerprint(chart: &Chart) -> String {
     let text = partial::render(chart, &full(chart), &provenance()).unwrap();
     let kept: Vec<&str> =

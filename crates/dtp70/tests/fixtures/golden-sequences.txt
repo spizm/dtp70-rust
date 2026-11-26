@@ -1,10 +1,20 @@
-## rescan.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+# Golden: what the driver sends in the scenarios off the happy path that
+# tests/device_sequences.rs runs, each in a fresh session with the simulated
+# instrument's reference configuration (the Letter sheet at carriage X
+# 21.2 mm, Y 1.4 mm unless the scenario says otherwise, the dark reference
+# 0.8 %, virtual clock). Generated once from an earlier implementation and
+# not regenerable here: changing it is the owner's decision.
+# One section per step of a scenario: "## name: ok" or "## name: fails:
+# why", then the step's sequence lines as letter-sequence.txt writes them
+# (commands numbered from the session start, '*' = stream, host waits, and
+# the driver's phases as '#' lines).
+## rescan.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## rescan.read: dtp70_core_read_chart; returned: OK
+## rescan.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -201,21 +211,21 @@
   220  HS 488
   221  MS -599 0 *
   222  HS 599
-## rescan.clear: dtp70_core_clear_sheet; returned: OK
+## rescan.clear: ok
 # finish: lamp off, eject
   223  LP 0
   224  EP
-# xy_clear: LED ready (IS 01 if not already)
-## rescan.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## rescan.close: ok
+# close: LED idle (IS 00 if not already)
   225  IS 0
-## wide.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## wide.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## wide.read: dtp70_core_read_chart; returned: OK
+## wide.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -376,21 +386,21 @@
   190  XY
   191  MH 0 1
   192  MS -759 0 *
-## wide.clear: dtp70_core_clear_sheet; returned: OK
+## wide.clear: ok
 # finish: lamp off, eject
   193  LP 0
   194  EP
-# xy_clear: LED ready (IS 01 if not already)
-## wide.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## wide.close: ok
+# close: LED idle (IS 00 if not already)
   195  IS 0
-## lamp-off.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## lamp-off.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## lamp-off.read: dtp70_core_read_chart; returned: OK
+## lamp-off.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -591,21 +601,21 @@
   220  XY
   221  MH 0 1
   222  MS -599 0 *
-## lamp-off.clear: dtp70_core_clear_sheet; returned: OK
+## lamp-off.clear: ok
 # finish: lamp off, eject
   223  LP 0
   224  EP
-# xy_clear: LED ready (IS 01 if not already)
-## lamp-off.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## lamp-off.close: ok
+# close: LED idle (IS 00 if not already)
   225  IS 0
-## slip.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## slip.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## slip.read: dtp70_core_read_chart; returned: 0x39 (Maximum offset exceeded)
+## slip.read: fails: Maximum offset exceeded
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -711,16 +721,16 @@
 # error clean-up: lamp off, eject
   145  LP 0
   146  EP
-## slip.clear: dtp70_core_clear_sheet; returned: OK
+## slip.clear: ok
 # finish: lamp off, eject
-# xy_clear: LED ready (IS 01 if not already)
+# release: LED ready (IS 01 if not already)
   147  IS 1
-## slip-next.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## slip-next.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
   148  MT
 # grip the sheet
   149  GP
-## slip-next.read: dtp70_core_read_chart; returned: OK
+## slip-next.read: ok
   150  HS 1000
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
   151  ML 1
@@ -880,21 +890,21 @@
   272  XY
   273  MH 0 1
   274  MS -599 0 *
-## slip-next.clear: dtp70_core_clear_sheet; returned: OK
+## slip-next.clear: ok
 # finish: lamp off, eject
   275  LP 0
   276  EP
-# xy_clear: LED ready (IS 01 if not already)
-## slip.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## slip.close: ok
+# close: LED idle (IS 00 if not already)
   277  IS 0
-## stream-abort.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## stream-abort.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## stream-abort.read: dtp70_core_read_chart; returned: 0x14 (Aborted by user)
+## stream-abort.read: fails: Aborted by user
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -1008,15 +1018,15 @@
 # error clean-up: lamp off, eject
   152  LP 0
   153  EP
-## stream-abort.clear: dtp70_core_clear_sheet; returned: OK
+## stream-abort.clear: ok
 # finish: lamp off, eject
-# xy_clear: LED ready (IS 01 if not already)
-## stream-abort-next.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+# release: LED ready (IS 01 if not already)
+## stream-abort-next.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
   154  MT
 # grip the sheet
   155  GP
-## stream-abort-next.read: dtp70_core_read_chart; returned: OK
+## stream-abort-next.read: ok
   156  HS 1000
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
   157  ML 1
@@ -1177,21 +1187,21 @@
   279  XY
   280  MH 0 1
   281  MS -599 0 *
-## stream-abort-next.clear: dtp70_core_clear_sheet; returned: OK
+## stream-abort-next.clear: ok
 # finish: lamp off, eject
   282  LP 0
   283  EP
-# xy_clear: LED ready (IS 01 if not already)
-## stream-abort.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## stream-abort.close: ok
+# close: LED idle (IS 00 if not already)
   284  IS 0
-## a4.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## a4.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## a4.read: dtp70_core_read_chart; returned: OK
+## a4.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -1669,21 +1679,21 @@
   444  XY
   445  MH -22 0
   446  MS 841 0 *
-## a4.clear: dtp70_core_clear_sheet; returned: OK
+## a4.clear: ok
 # finish: lamp off, eject
   447  LP 0
   448  EP
-# xy_clear: LED ready (IS 01 if not already)
-## a4.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## a4.close: ok
+# close: LED idle (IS 00 if not already)
   449  IS 0
-## first.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## first.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## first.read: dtp70_core_read_chart; returned: OK
+## first.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -1844,17 +1854,17 @@
   190  XY
   191  MH 0 1
   192  MS -599 0 *
-## first.clear: dtp70_core_clear_sheet; returned: OK
+## first.clear: ok
 # finish: lamp off, eject
   193  LP 0
   194  EP
-# xy_clear: LED ready (IS 01 if not already)
-## second.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+# release: LED ready (IS 01 if not already)
+## second.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
   195  MT
 # grip the sheet
   196  GP
-## second.read: dtp70_core_read_chart; returned: OK
+## second.read: ok
   197  HS 1000
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
   198  ML 1
@@ -2014,21 +2024,21 @@
   319  XY
   320  MH 0 1
   321  MS -599 0 *
-## second.clear: dtp70_core_clear_sheet; returned: OK
+## second.clear: ok
 # finish: lamp off, eject
   322  LP 0
   323  EP
-# xy_clear: LED ready (IS 01 if not already)
-## second.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## second.close: ok
+# close: LED idle (IS 00 if not already)
   324  IS 0
-## edge-retry.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## edge-retry.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## edge-retry.read: dtp70_core_read_chart; returned: OK
+## edge-retry.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -2201,21 +2211,21 @@
   202  XY
   203  MH 0 1
   204  MS -599 0 *
-## edge-retry.clear: dtp70_core_clear_sheet; returned: OK
+## edge-retry.clear: ok
 # finish: lamp off, eject
   205  LP 0
   206  EP
-# xy_clear: LED ready (IS 01 if not already)
-## edge-retry.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## edge-retry.close: ok
+# close: LED idle (IS 00 if not already)
   207  IS 0
-## button-press.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## button-press.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## button-press.read: dtp70_core_read_chart; returned: 0x9d (Aborted by the DTP70 button - the sheet was ejected)
+## button-press.read: fails: Aborted by the DTP70 button - the sheet was ejected
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -2313,19 +2323,19 @@
 # error clean-up: lamp off, eject
   139  LP 0
   140  EP
-## button-press.clear: dtp70_core_clear_sheet; returned: OK
+## button-press.clear: ok
 # finish: lamp off, eject
-# xy_clear: LED ready (IS 01 if not already)
-## button-press.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## button-press.close: ok
+# close: LED idle (IS 00 if not already)
   141  IS 0
-## cool-down.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## cool-down.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## cool-down.read: dtp70_core_read_chart; returned: OK
+## cool-down.read: ok
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -2496,21 +2506,21 @@
   198  XY
   199  MH 0 1
   200  MS -599 0 *
-## cool-down.clear: dtp70_core_clear_sheet; returned: OK
+## cool-down.clear: ok
 # finish: lamp off, eject
   201  LP 0
   202  EP
-# xy_clear: LED ready (IS 01 if not already)
-## cool-down.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+# release: LED ready (IS 01 if not already)
+## cool-down.close: ok
+# close: LED idle (IS 00 if not already)
   203  IS 0
-## skipped.hold: dtp70_core_hold_sheet; returned: OK
-# xy_sheet_hold: LED ready (IS 01 if not already), trigger, page start
+## skipped.hold: ok
+# hold: LED ready (IS 01 if not already), trigger, page start
    65  IS 1
    66  MT
 # grip the sheet
    67  GP
-## skipped.read: dtp70_core_read_chart; returned: 0xa3 (The DTP70 skipped readings in a row and a patch got none - the sheet was ejected, read it again)
+## skipped.read: fails: The DTP70 skipped readings in a row and a patch got none - the sheet was ejected, read it again
 # nominal origin: ML 01, XY (plaque X sets the nominal origin)
    68  ML 1
    69  XY
@@ -2634,10 +2644,10 @@
 # error clean-up: lamp off, eject
   160  LP 0
   161  EP
-## skipped.clear: dtp70_core_clear_sheet; returned: OK
+## skipped.clear: ok
 # finish: lamp off, eject
-# xy_clear: LED ready (IS 01 if not already)
+# release: LED ready (IS 01 if not already)
   162  IS 1
-## skipped.close: dtp70_core_close_session; returned: OK
-# del: LED idle (IS 00 if not already)
+## skipped.close: ok
+# close: LED idle (IS 00 if not already)
   163  IS 0

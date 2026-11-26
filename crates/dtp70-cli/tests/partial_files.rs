@@ -69,7 +69,7 @@ fn a_partial_file_of_an_edited_chart_is_refused() {
     assert_eq!(run.connect.starts(), 0);
     assert_eq!(work.read("chart.ti3.partial"), partial_text, "the partial file is kept");
 
-    // Without its fingerprint (a file `dtp70read` wrote), the device values tell.
+    // Without its fingerprint (a .ti3 from another program), the device values tell.
     let without: String = partial_text
         .lines()
         .filter(|line| !line.starts_with(partial::FINGERPRINT_KEYWORD))
@@ -93,9 +93,9 @@ fn a_partial_file_of_an_edited_chart_is_refused() {
     assert_eq!(run.connect.starts(), 0);
 }
 
-/// The reproduction of the review: a complete chartread result as the partial
-/// file of a chart whose device values were all changed to 0 was taken as
-/// complete ("nothing to read", status 0) and written under the new values.
+/// A complete chartread result as the partial file of a chart whose device
+/// values were all changed to 0 is refused, not taken as complete ("nothing
+/// to read") and written under the new values.
 #[test]
 fn a_foreign_ti3_as_partial_file_is_refused() {
     let work = Work::new();

@@ -17,9 +17,9 @@ const HEADER_BYTES: usize = 7;
 const TERMINATOR: u8 = 0x0D;
 
 /// The largest payload the simulated firmware waits for, bytes. Every command's payload
-/// is at most 8 bytes; a larger declared size is taken as the firmware would: it keeps
-/// counting bytes that never come (the stray `GI\r` that wedged the unit declared
-/// 1.2 GB).
+/// is at most 8 bytes; a larger declared size is taken as the firmware takes it: it keeps
+/// counting bytes that never come (stray ASCII such as `GI\r`, read as a header, declares
+/// about 1.2 GB).
 const MAX_PAYLOAD: u32 = 256;
 
 /// A frame the firmware took from its input.
