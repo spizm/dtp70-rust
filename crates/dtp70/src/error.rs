@@ -395,6 +395,16 @@ pub enum CalibrationError {
     /// The dark reference reads above 2 %.
     #[error("Calibration failed: the dark reference reads above 2 %")]
     DarkReferenceHigh,
+    /// The dark reference's mean in a band is NaN or infinite, so it cannot be judged
+    /// against the 2 % limit.
+    #[error(
+        "Calibration failed: the dark reference gives no finite reading in the {band} band; \
+         calibrate again"
+    )]
+    DarkReferenceNotFinite {
+        /// The first band whose mean is not finite.
+        band: Band,
+    },
     /// The lamp went off, or its timer restarted, during the read.
     #[error("DTP70 lamp went off during the read")]
     LampReset,
