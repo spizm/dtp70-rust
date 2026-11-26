@@ -313,13 +313,6 @@ impl Console for TerminalConsole {
         }
     }
 
-    fn warn(&mut self, text: &str) {
-        let mut err = io::stderr().lock();
-        let _ = err.write_all(log_line_start().as_bytes());
-        let _ = err.write_all(Self::terminal_text(text).as_bytes());
-        let _ = err.write_all(line_ending().as_bytes());
-    }
-
     fn discard_pending_keys(&mut self) {
         // What is piped in is meant for the prompts: it is not type-ahead.
         self.ensure_raw();

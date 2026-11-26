@@ -137,6 +137,8 @@ fn a_whole_read_against_the_simulated_instrument_with_the_keys_piped_in() {
     let ti3 = std::fs::read_to_string(dir.path().join("calsheet.ti3")).unwrap();
     assert!(ti3.starts_with("CTI3"));
     assert!(ti3.contains("ORIGINATOR \"dtp70\""));
+    // The session closed cleanly: no warning, and no error.
+    assert!(read.stderr.is_empty(), "{}", read.stderr);
 
     // `q` instead gives up before anything moves: status 7, nothing written.
     let quit = dtp70(&["--simulate", "read", "calsheet.ti2", "again.ti3"], "q", dir.path());
@@ -154,6 +156,38 @@ fn a_whole_read_against_the_simulated_instrument_with_the_keys_piped_in() {
         dtp70(&["--simulate", "-q", "read", "calsheet.ti2", "fourth.csv"], "\n", dir.path());
     assert_eq!(silent.code, 0);
     assert!(silent.stderr.is_empty(), "{}", silent.stderr);
+}
+
+/// Warnings are printed as `warning: ...` on standard error, and `-q`
+/// silences them while the files are still written; `-q` is documented in
+/// `docs/reference.md` as "errors only".
+#[test]
+fn warnings_are_printed_unless_quiet() {
+    let dir = tempfile::tempdir().unwrap();
+    // A patch set without expected XYZ: `chart` warns that a read cannot tell
+    // the wrong sheet.
+    std::fs::write(
+        dir.path().join("plain.ti1"),
+        "CTI1\nCOLOR_REP \"K\"\nNUMBER_OF_FIELDS 2\nBEGIN_DATA_FORMAT\nSAMPLE_ID GRAY_K\n\
+         END_DATA_FORMAT\nNUMBER_OF_SETS 3\nBEGIN_DATA\n1 0\n2 50\n3 100\nEND_DATA\n",
+    )
+    .unwrap();
+    let warned = dtp70(&["--simulate", "chart", "plain.ti1", "warned.ti2"], "", dir.path());
+    assert_eq!(warned.code, 0, "{}", warned.stderr);
+    assert_eq!(
+        warned.stderr,
+        "warning: plain.ti1 has no XYZ_X, XYZ_Y and XYZ_Z fields: a read of this chart cannot \
+         tell when the wrong sheet is in the feeder\n"
+    );
+    let quiet = dtp70(&["--simulate", "-q", "chart", "plain.ti1", "quiet.ti2"], "", dir.path());
+    assert_eq!(quiet.code, 0, "{}", quiet.stderr);
+    assert!(quiet.stderr.is_empty(), "{}", quiet.stderr);
+    assert!(dir.path().join("quiet.ti2").exists() && dir.path().join("quiet.pdf").exists());
+    // A patch set with expected XYZ draws no warning.
+    std::fs::write(dir.path().join("set.ti1"), common::read("test400.ti1")).unwrap();
+    let plain = dtp70(&["--simulate", "chart", "set.ti1", "set.ti2"], "", dir.path());
+    assert_eq!(plain.code, 0, "{}", plain.stderr);
+    assert!(plain.stderr.is_empty(), "{}", plain.stderr);
 }
 
 #[test]

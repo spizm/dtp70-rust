@@ -70,11 +70,9 @@ pub enum Phase {
 /// A terminal as the command uses it. See the module documentation.
 pub trait Console {
     /// Writes dialogue to standard output: the prompts and the messages
-    /// about the read. A write that fails is ignored.
+    /// about the read. A write that fails is ignored. Warnings are not
+    /// dialogue: they go to the log (`log::warn!`), which `-q` silences.
     fn say(&mut self, text: &str);
-
-    /// Writes a line to standard error.
-    fn warn(&mut self, text: &str);
 
     /// Drops the keys typed so far, so that an old key does not answer the
     /// next question.
@@ -102,10 +100,6 @@ pub trait Console {
 impl<K: Console + ?Sized> Console for &mut K {
     fn say(&mut self, text: &str) {
         (**self).say(text);
-    }
-
-    fn warn(&mut self, text: &str) {
-        (**self).warn(text);
     }
 
     fn discard_pending_keys(&mut self) {
@@ -174,8 +168,6 @@ impl<K: Console + ?Sized> Operator for ConsoleOperator<'_, K> {
 pub enum Transcript {
     /// Text written to standard output.
     Said(String),
-    /// A line written to standard error.
-    Warned(String),
     /// The keys typed so far were dropped.
     KeysDiscarded,
 }
@@ -273,19 +265,7 @@ impl ScriptedConsole {
             .iter()
             .filter_map(|entry| match entry {
                 Transcript::Said(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Every line written to standard error.
-    #[must_use]
-    pub fn warned(&self) -> Vec<&str> {
-        self.transcript
-            .iter()
-            .filter_map(|entry| match entry {
-                Transcript::Warned(text) => Some(text.as_str()),
-                _ => None,
+                Transcript::KeysDiscarded => None,
             })
             .collect()
     }
@@ -306,10 +286,6 @@ impl ScriptedConsole {
 impl Console for ScriptedConsole {
     fn say(&mut self, text: &str) {
         self.transcript.push(Transcript::Said(text.to_owned()));
-    }
-
-    fn warn(&mut self, text: &str) {
-        self.transcript.push(Transcript::Warned(text.to_owned()));
     }
 
     fn discard_pending_keys(&mut self) {

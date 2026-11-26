@@ -289,7 +289,7 @@ pub fn read<C: Connect, K: Console>(
     let grids = match check_grids(plan, &chart, &to_read, |grid| session.dtp70.check_chart(grid)) {
         Ok(grids) => grids,
         Err(error) => {
-            warn_on_close_error(console, close_session(session));
+            warn_on_close_error(close_session(session));
             return Err(error.into());
         }
     };
@@ -302,7 +302,7 @@ pub fn read<C: Connect, K: Console>(
     if matches!(end, LoopEnd::Done) && sheets_read > 0 {
         console.say("\nPlease remove the last sheet from the instrument\n");
     }
-    warn_on_close_error(console, close_session(session));
+    warn_on_close_error(close_session(session));
     finish(plan, &chart, &measurement, sheets_read, end, console, &now)
 }
 
