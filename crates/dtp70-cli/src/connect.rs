@@ -112,10 +112,10 @@ mod simulated {
         let steps = grid.steps.max(1);
         Some(
             PrintedChart::grid(grid.passes, grid.steps)
-                .pitch_mm(grid.pass_increment_x_mm.abs(), grid.step_increment_y_mm.abs())
+                .pitch_mm(grid.pass_increment.x.get().abs(), grid.step_increment.y.get().abs())
                 .top_left_mm(
-                    grid.origin_x_mm - grid.pass_increment_x_mm.abs() / 2.0,
-                    grid.origin_y_mm - grid.step_increment_y_mm.abs() / 2.0,
+                    grid.origin.x.get() - grid.pass_increment.x.get().abs() / 2.0,
+                    grid.origin.y.get() - grid.step_increment.y.get().abs() / 2.0,
                 )
                 .patch_count(grid.patch_count)
                 .patches_from_fn(move |row, column| {

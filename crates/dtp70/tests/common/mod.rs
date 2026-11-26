@@ -7,8 +7,8 @@
 use dtp70::protocol::command::{HeadMove, MeasurementRecord};
 use dtp70::sim::{SimulatedInstrument, synthetic_patch};
 use dtp70::{
-    Armed, Band, Chart, ChartGrid, ChartPoint, Dtp70, Instrument, Measuring, Operator, Options,
-    SheetAtStart, SheetReading, XTicks, YTicks,
+    Armed, Band, Chart, ChartGrid, ChartOffset, ChartPoint, Dtp70, Instrument, Measuring, Operator,
+    Options, SheetAtStart, SheetReading, XTicks, YTicks,
 };
 
 /// The driver's `Instrument` on the simulated instrument.
@@ -66,9 +66,9 @@ pub(crate) fn grid(
         steps,
         patch_count,
         origin: ChartPoint::new(left + pitch / 2.0, top + pitch / 2.0),
-        pass_increment: ChartPoint::new(pitch, 0.0),
-        pass_offset: ChartPoint::new(0.0, 0.0),
-        step_increment: ChartPoint::new(0.0, pitch),
+        pass_increment: ChartOffset::new(pitch, 0.0),
+        pass_offset: ChartOffset::new(0.0, 0.0),
+        step_increment: ChartOffset::new(0.0, pitch),
     }
 }
 

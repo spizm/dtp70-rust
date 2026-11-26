@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub(crate) use crate::sim::{event, frame};
 
-use crate::chart::{ChartGrid, ChartPoint};
+use crate::chart::{ChartGrid, ChartOffset, ChartPoint};
 use crate::instrument::Instrument;
 use crate::link::Link;
 use crate::mechanism::SheetAtStart;
@@ -308,9 +308,9 @@ pub(crate) fn letter_grid() -> ChartGrid {
         steps: 6,
         patch_count: 84,
         origin: ChartPoint::new(-65.0, 165.0),
-        pass_increment: ChartPoint::new(10.0, 0.0),
-        pass_offset: ChartPoint::new(0.0, 0.0),
-        step_increment: ChartPoint::new(0.0, 10.0),
+        pass_increment: ChartOffset::new(10.0, 0.0),
+        pass_offset: ChartOffset::new(0.0, 0.0),
+        step_increment: ChartOffset::new(0.0, 10.0),
     }
 }
 

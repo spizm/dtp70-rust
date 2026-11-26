@@ -69,7 +69,7 @@ fn a_skewed_and_offset_sheet() {
         let chart = letter(&dtp70);
         let reading = read_and_release(&mut dtp70, &chart).unwrap();
         let found = reading.info().chart_found.unwrap();
-        assert!((found.rotation_deg - 0.5).abs() < 0.03, "{found:?}");
+        assert!((found.rotation.degrees() - 0.5).abs() < 0.03, "{found:?}");
         let error = patch_error(&reading, 0);
         assert!(error < PATCH_TOLERANCE, "{diagonal_moves:?}: {error}");
         let rows: Vec<(i32, i32)> = sim

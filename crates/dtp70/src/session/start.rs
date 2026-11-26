@@ -6,7 +6,7 @@ use log::{debug, info};
 
 use super::is_user_abort_status;
 use super::page::{eject_sheet, finish_page};
-use super::panel::{FirstPoll, poll_while_user_abort, set_led, wait_button_release};
+use super::panel::{FirstPoll, HOLD_MAX_WAIT, poll_while_user_abort, set_led, wait_button_release};
 use crate::error::{AbortSource, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{Lamp, SheetAtStart};
@@ -112,8 +112,9 @@ pub(crate) const fn sheet_at_start(options: &Options) -> SheetAtStart {
 ///
 /// If a read for a further reply finds nothing (a clean timeout, which leaves the session
 /// alive), the last reply was `MN`'s own: if it was status 0x14 (a button hold's 0x14
-/// period), `MN` is sent again every 500 ms while it is answered 0x14, for at most 20 s;
-/// any other answer is `MN`'s result. This recovery has not run on the instrument.
+/// period), `MN` is sent again every 500 ms while it is answered 0x14, for at most
+/// [`HOLD_MAX_WAIT`]; any other answer is `MN`'s result. This recovery has not run on the
+/// instrument.
 ///
 /// The events queued with stale replies belong to the earlier session and are
 /// forgotten.
@@ -121,7 +122,7 @@ pub(crate) const fn sheet_at_start(options: &Options) -> SheetAtStart {
 /// # Errors
 ///
 /// `MN`'s error (a dead session among them: power-cycle the instrument);
-/// [`AbortSource::ButtonStuck`] if `MN` is still answered 0x14 after 20 s;
+/// [`AbortSource::ButtonStuck`] if `MN` is still answered 0x14 after [`HOLD_MAX_WAIT`];
 /// [`Error::UnknownModel`] if the reply is not "DTP70".
 pub(crate) fn start_session<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
@@ -181,7 +182,8 @@ fn describe(answer: &Result<TextReply, Error>) -> String {
 }
 
 /// Waits out a 0x14 answer to `MN` at the session start: sends `MN` again every 500 ms,
-/// the first time after one interval, while it is answered 0x14, for at most 20 s.
+/// the first time after one interval, while it is answered 0x14, for at most
+/// [`HOLD_MAX_WAIT`].
 fn ask_model_again_while_aborted<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<TextReply, Error> {
@@ -190,7 +192,11 @@ fn ask_model_again_while_aborted<T: Transport, C: Clock>(
         poll_while_user_abort(instrument, FirstPoll::AfterInterval, Instrument::model_name);
     match &polled.result {
         Err(Error::Aborted(AbortSource::ButtonStuck)) => {
-            debug!("MN still answered 0x14 after {} polls (20 s)", polled.polls);
+            debug!(
+                "MN still answered 0x14 after {} polls ({} s)",
+                polled.polls,
+                HOLD_MAX_WAIT.as_secs()
+            );
         }
         _ => debug!("MN answered after {} polls", polled.polls),
     }
@@ -268,7 +274,7 @@ fn read_identity<T: Transport, C: Clock>(
 /// A button hold during these queries makes the instrument answer 0x14 for a few
 /// seconds, and an item answered 0x14 would stay unread for the session. So if any query
 /// was answered 0x14 (or the hold's event came), the 0x14 period is waited out
-/// ([`wait_button_release`], at most 20 s) and everything is read again, at most
+/// ([`wait_button_release`], at most [`HOLD_MAX_WAIT`]) and everything is read again, at most
 /// [`INIT_ROUNDS`] times. This has not run on the instrument. Returns the identity and
 /// the constants of the last round.
 ///

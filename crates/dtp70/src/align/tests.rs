@@ -3,17 +3,29 @@
 //! sent. One check of an alignment scan's end runs against a scripted reply instead: the
 //! simulated instrument always stops a scan where it was sent.
 
+use super::edge::AlignmentSample;
+use super::page::{AlignmentProgress, ChartLocation, ChartSearch, TopEdgeSearch};
+use super::row::{RowCheck, correct_row_offset};
+use super::scan::{ScanRecords, alignment_scan, records_fit_scan};
+use super::window::{
+    EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
+};
 use super::*;
-use crate::chart::{ChartGrid, PLAQUE_TO_CENTRE_MM};
-use crate::error::AbortSource;
-use crate::mechanism::SheetAtStart;
-use crate::operator::NoOperator;
-use crate::protocol::command::{Mnemonic, Position, ScanDirection};
+use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE_MM};
+use crate::error::{AbortSource, AlignmentAxis, AlignmentError, CalibrationError, Error};
+use crate::instrument::Instrument;
+use crate::mechanism::{Refusal, SheetAtStart};
+use crate::operator::{NoOperator, Operator};
+use crate::options::Tolerances;
+use crate::protocol::command::{
+    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection,
+};
 use crate::sim::{
     DiagonalMoves, Injection, Matcher, Mechanics, Placement, PrintedChart, Sheet,
     SimulatedInstrument, Trigger,
 };
 use crate::test_support::{Script, ScriptedOperator, event, frame, letter_grid, unit_scale};
+use crate::units::{Angle, Millimetres, XSubTicks, XTicks, YSubTicks, YTicks};
 
 type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
 
@@ -114,7 +126,7 @@ fn the_letter_page_sends_the_letter_sequence() {
     let mapping = location.mapping;
     assert!((mapping.offset().x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{mapping:?}");
     assert!((mapping.offset().y.get() + 1.4).abs() < 0.2, "{mapping:?}");
-    assert!(mapping.rotation_deg().abs() < 0.05);
+    assert!(mapping.rotation().degrees().abs() < 0.05);
     assert!(location.forward_offset.get().abs() < 0.3);
     assert_eq!(search.progress.top_edge_scans, [1, 1]);
     assert_eq!(search.progress.forward_offset_runout, Some(XTicks::new(RUNUP_TICKS)));
@@ -175,13 +187,11 @@ fn a_rotated_sheet() {
         let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
         let (true_x, true_y) = true_offset(placement, 215.9, -70.0);
         let mapping = location.mapping;
-        assert!((mapping.rotation_deg() - 0.5).abs() < 0.03, "{mapping:?}");
+        assert!((mapping.rotation().degrees() - 0.5).abs() < 0.03, "{mapping:?}");
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping
-            .chart_offset_to_instrument(Millimetres::new(150.0), Millimetres::new(0.0))
-            .unwrap();
+        let (dx, dy) = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
         assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
     }
 }
@@ -192,10 +202,11 @@ fn a_sheet_rotated_beyond_the_limit_is_refused() {
     let sim = SimulatedInstrument::builder().sheet(letter_sheet(21.2, 1.4, 1.5)).build();
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let error = locate(&mut instrument, &chart, &mut NoOperator).unwrap_err();
-    let Error::Alignment(AlignmentError::SkewTooLarge { rotation_deg }) = error else {
+    let Error::Alignment(AlignmentError::SkewTooLarge { rotation, limit }) = error else {
         panic!("{error:?}");
     };
-    assert!((rotation_deg - 1.5).abs() < 0.05);
+    assert!((rotation.degrees() - 1.5).abs() < 0.05);
+    assert_eq!(limit.degrees(), 1.0);
     assert!(error.is_retryable_by_reinserting());
     assert_eq!(scans(&sim).len(), 2);
     assert!(error.to_string().starts_with("Alignment failed: the sheet is rotated 1.5"));
@@ -222,7 +233,7 @@ fn the_search_tries_further_probes() {
         .map(|command| (command.x.get(), command.y.get()))
         .collect();
     for (start, x) in starts.iter().zip([-75.0, -70.0, -80.0, -65.0]) {
-        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0)).unwrap();
+        let expected = nominal.to_instrument(ChartPoint::new(x, 150.0)).unwrap();
         assert_eq!(*start, (expected.x.get(), expected.y.get()), "{x}");
     }
 }
@@ -458,12 +469,12 @@ fn windows_outside_the_limits_send_nothing() {
     // An edge window beyond the limits is refused before anything is sent, and a search
     // of only such windows fails with the refusal.
     let (sim, mut instrument) = held_at(100, 500, None);
-    let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), 0.0, unit_scale());
+    let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), Angle::ZERO, unit_scale());
     let before = sent(&sim).len();
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
-        dx_mm: 0.0,
-        dy_mm: 20.0,
+        dx: Millimetres::new(0.0),
+        dy: Millimetres::new(20.0),
         forward_offset_pair: false,
     };
     // X 944 ticks.
@@ -478,16 +489,17 @@ fn windows_outside_the_limits_send_nothing() {
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, vertical(0.0, 280.0));
     assert!(matches!(outcome, Ok(WindowScan::OutsideLimits(_))), "{outcome:?}");
     // A search whose every probe lies past X 939.
-    let mut window_mm = 20.0;
-    let (result, scans) = search_top_edge(
+    let mut search = TopEdgeSearch {
+        divisor: divisor(),
+        mapping: &mapping,
+        top_y: Millimetres::new(100.0),
+        window: Millimetres::new(20.0),
+    };
+    let (result, scans) = search.search(
         &mut instrument,
         &mut NoOperator,
-        divisor(),
-        &mapping,
         Millimetres::new(140.0),
-        Millimetres::new(100.0),
         Millimetres::new(5.0),
-        &mut window_mm,
     );
     let error = result.unwrap_err();
     assert!(matches!(error, Error::Alignment(AlignmentError::EdgeWindowOutsideLimits { .. })));
@@ -496,7 +508,7 @@ fn windows_outside_the_limits_send_nothing() {
     ));
     assert!(error.is_retryable_by_reinserting());
     assert_eq!(scans, 0);
-    assert_eq!(window_mm, 80.0);
+    assert_eq!(search.window, Millimetres::new(80.0));
     assert_eq!(sent(&sim).len(), before);
 }
 
@@ -506,12 +518,12 @@ fn a_window_raised_past_its_end_sends_nothing() {
     let (sim, mut instrument) = held_at(400, 1000, Some(1000));
     assert_eq!(instrument.mechanism().y_floor(), Some(YTicks::new(1000)));
     let mapping =
-        ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), unit_scale());
+        ChartMapping::new(ChartPoint::new(-100.0, -28.0), Angle::from_degrees(0.5), unit_scale());
     let before = sent(&sim).len();
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
-        dx_mm: 0.0,
-        dy_mm: 4.0,
+        dx: Millimetres::new(0.0),
+        dy: Millimetres::new(4.0),
         forward_offset_pair: false,
     };
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
@@ -528,8 +540,8 @@ fn window_plans() {
     // The Letter top-edge window of the left mark: 189 steps forward from (-75, 150).
     let top = EdgeWindow {
         centre: ChartPoint::new(-75.0, 160.0),
-        dx_mm: 0.0,
-        dy_mm: 20.0,
+        dx: Millimetres::new(0.0),
+        dy: Millimetres::new(20.0),
         forward_offset_pair: false,
     };
     assert_eq!(
@@ -546,8 +558,9 @@ fn window_plans() {
     let WindowPlan::Scan { start, steps, .. } = plan_window(&nominal, mechanism, high) else {
         panic!();
     };
-    let floor_y = nominal.chart_y_at_instrument_y(Millimetres::new(0.0), 275.0).get();
-    assert!((start.y.get() - floor_y).abs() < 1e-12 && floor_y > MIN_SCAN_Y_MM);
+    let floor_y = nominal.chart_y_at_instrument_y(Millimetres::new(0.0), YSubTicks::new(275.0));
+    assert!((start.y - floor_y).abs().get() < 1e-12 && floor_y > MIN_SCAN_Y);
+    let floor_y = floor_y.get();
     assert_eq!(
         steps,
         u16::try_from(((30.0 - floor_y) / unit_scale().y_mm_per_tick()) as i32).unwrap()
@@ -555,8 +568,8 @@ fn window_plans() {
     // The outer edge of the left mark: the pair, 79 ticks right to left from -70 mm.
     let outer = EdgeWindow {
         centre: ChartPoint::new(-80.0, 165.0),
-        dx_mm: -20.0,
-        dy_mm: 0.0,
+        dx: Millimetres::new(-20.0),
+        dy: Millimetres::new(0.0),
         forward_offset_pair: true,
     };
     assert_eq!(
@@ -569,14 +582,14 @@ fn window_plans() {
         }
     );
     // The pair's limit counts its run-ups: 118 steps + 122 fit 240, 119 do not.
-    let wide = |dx_mm: f64| EdgeWindow { dx_mm, ..outer };
+    let wide = |dx_mm: f64| EdgeWindow { dx: Millimetres::new(dx_mm), ..outer };
     assert!(matches!(plan_window(&nominal, mechanism, wide(-29.6)), WindowPlan::Scan { .. }));
     assert_eq!(plan_window(&nominal, mechanism, wide(-29.8)), WindowPlan::NoEdge);
     // As one scan the same window fits.
     let single = EdgeWindow { forward_offset_pair: false, ..wide(-29.8) };
     assert!(matches!(plan_window(&nominal, mechanism, single), WindowPlan::Scan { .. }));
     // An empty window.
-    let empty = EdgeWindow { dx_mm: 0.1, ..single };
+    let empty = EdgeWindow { dx: Millimetres::new(0.1), ..single };
     assert_eq!(plan_window(&nominal, mechanism, empty), WindowPlan::NoEdge);
     // The pair's run-up on the right counts: a window starting at 939 - 61 ticks fits,
     // one tick further right does not.
@@ -601,7 +614,7 @@ fn long_reverse_feeds_are_split() {
     let (sim, mut instrument) = held_at(100, 1500, None);
     let nominal = ChartMapping::nominal(XTicks::new(32), unit_scale());
     let target = ChartPoint::new(0.0, 100.0);
-    let ticks = nominal.chart_to_instrument(target).unwrap();
+    let ticks = nominal.to_instrument(target).unwrap();
     let before = sent(&sim).len();
     move_to_chart_point(&mut instrument, &nominal, target).unwrap();
     let dx = ticks.x.get() - 100;
@@ -613,9 +626,9 @@ fn long_reverse_feeds_are_split() {
     assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
     // No move is sent when none is needed.
     let before = sent(&sim).len();
-    let here = nominal.instrument_to_chart(InstrumentPoint {
-        x_ticks: f64::from(ticks.x.get()) + 0.5,
-        y_ticks: f64::from(ticks.y.get()) + 0.5,
+    let here = nominal.to_chart(InstrumentPoint {
+        x: XSubTicks::new(f64::from(ticks.x.get()) + 0.5),
+        y: YSubTicks::new(f64::from(ticks.y.get()) + 0.5),
     });
     move_to_chart_point(&mut instrument, &nominal, here).unwrap();
     assert_eq!(sent(&sim)[before..], ["XY"]);

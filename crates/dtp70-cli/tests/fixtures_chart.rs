@@ -3,7 +3,8 @@
 mod common;
 
 use common::FIXTURES;
-use dtp70_cli::chart::{Chart, SheetGrid};
+use dtp70::{ChartGrid, ChartOffset, ChartPoint};
+use dtp70_cli::chart::Chart;
 
 #[test]
 fn sheets_follow_the_passes_keyword() {
@@ -30,16 +31,14 @@ fn the_calibration_sheet_is_one_sheet_in_location_order() {
     assert_eq!(chart.sheets().len(), 1);
     assert_eq!(
         chart.sheets()[0].grid,
-        SheetGrid {
+        ChartGrid {
             passes: 14,
             steps: 6,
             patch_count: 84,
-            origin_x_mm: -65.0,
-            origin_y_mm: 165.0,
-            pass_increment_x_mm: 10.0,
-            pass_increment_y_mm: 0.0,
-            step_increment_x_mm: 0.0,
-            step_increment_y_mm: 10.0,
+            origin: ChartPoint::new(-65.0, 165.0),
+            pass_increment: ChartOffset::new(10.0, 0.0),
+            pass_offset: ChartOffset::new(0.0, 0.0),
+            step_increment: ChartOffset::new(0.0, 10.0),
         }
     );
     // Pass A step 1 first, then A2 ... A6, then B1.
@@ -64,9 +63,9 @@ fn the_two_sheet_chart_has_a_short_last_sheet() {
     assert_eq!((second.patch_count, second.first_patch, second.first_pass), (48, 352, 16));
     assert_eq!((second.grid.passes, second.grid.steps, second.grid.patch_count), (3, 22, 48));
     // One origin serves both sheets.
-    assert_eq!(first.grid.origin_x_mm, -81.475);
-    assert_eq!(second.grid.origin_x_mm, -81.475);
-    assert_eq!(second.grid.origin_y_mm, 47.7);
+    assert_eq!(first.grid.origin.x.get(), -81.475);
+    assert_eq!(second.grid.origin.x.get(), -81.475);
+    assert_eq!(second.grid.origin.y.get(), 47.7);
     // Reading order is pass major: the sheet's cell i is pass i / 22, step i % 22.
     let order = chart.reading_order();
     assert_eq!(chart.sheet_patch_indexes(0), &order[..352]);

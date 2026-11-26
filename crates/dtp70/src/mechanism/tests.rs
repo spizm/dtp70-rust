@@ -204,7 +204,7 @@ fn diagonal_row_scans() {
     // it, the same in both directions.
     mechanism.set_scale(ScaleFactors::from_raw(0x2006, 3150).unwrap());
     let scale = mechanism.scale();
-    let skew = (MAX_SKEW_DEG * std::f64::consts::PI / 180.0).tan();
+    let skew = (MAX_SKEW.degrees() * std::f64::consts::PI / 180.0).tan();
     let needed = (918.0 * scale.x_mm_per_tick() * skew / scale.y_mm_per_tick()).ceil();
     assert!(needed > 40.0);
     let limit = mechanism.max_diagonal_dy(XTicks::new(918));

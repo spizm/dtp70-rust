@@ -127,7 +127,7 @@ fn every_paper_and_patch_size_gives_a_chart_the_driver_accepts() {
             let made = make(count, &layout, PatchOrder::Random { seed: 1 });
             assert_eq!(made.chart.sheets().len(), 2, "{paper} {patch_mm}");
             for sheet in made.chart.sheets() {
-                let checked = dtp70::Chart::check(&sheet.grid.into(), &Tolerances::default());
+                let checked = dtp70::Chart::check(&sheet.grid, &Tolerances::default());
                 let chart = checked.unwrap_or_else(|error| panic!("{paper} {patch_mm}: {error}"));
                 // The paper reaches past the trailer the driver counts on.
                 assert!(chart.bottom_with_trailer().get() <= paper.length_mm);

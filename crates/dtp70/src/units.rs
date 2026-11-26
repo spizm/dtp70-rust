@@ -4,12 +4,13 @@
 //! head's travel across the sheet, Y the paper's travel along the feed. A tick on one
 //! axis is not a tick on the other (0.25018 mm against 0.10556 mm on the unit), so the
 //! two are different types, [`XTicks`] and [`YTicks`], converted to and from
-//! [`Millimetres`] only through [`ScaleFactors`].
+//! [`Millimetres`] only through [`ScaleFactors`]. A position computed between whole ticks
+//! (an edge found between two readings) is a [`SubTicks`] of the same axis.
 
 use std::fmt;
 use std::hash::Hash;
 use std::marker::PhantomData;
-use std::ops::{Add, Mul, Neg, Sub};
+use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 /// A value outside the range a quantity allows. Nothing was sent.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -170,6 +171,75 @@ impl<A: Axis> From<i16> for Ticks<A> {
     }
 }
 
+/// A position or distance on one axis in ticks, not whole: an edge found between two
+/// readings, or a chart position converted to ticks before it is truncated.
+#[derive(Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct SubTicks<A: Axis> {
+    ticks: f64,
+    axis: PhantomData<A>,
+}
+
+/// Sub-tick positions on the head axis (across the feed).
+pub type XSubTicks = SubTicks<AxisX>;
+
+/// Sub-tick positions on the paper axis (along the feed).
+pub type YSubTicks = SubTicks<AxisY>;
+
+impl<A: Axis> SubTicks<A> {
+    /// A position of `ticks` ticks.
+    #[must_use]
+    pub const fn new(ticks: f64) -> Self {
+        Self { ticks, axis: PhantomData }
+    }
+
+    /// The position as a number of ticks.
+    #[must_use]
+    pub const fn get(self) -> f64 {
+        self.ticks
+    }
+
+    /// The whole part, rounded toward zero (still a sub-tick value).
+    #[must_use]
+    pub fn trunc(self) -> Self {
+        Self::new(self.ticks.trunc())
+    }
+}
+
+/// The same text as [`Display`](fmt::Display): the axis marker has nothing to show.
+impl<A: Axis> fmt::Debug for SubTicks<A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl<A: Axis> fmt::Display for SubTicks<A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {} ticks", self.ticks, A::NAME)
+    }
+}
+
+impl<A: Axis> From<Ticks<A>> for SubTicks<A> {
+    fn from(ticks: Ticks<A>) -> Self {
+        Self::new(f64::from(ticks.get()))
+    }
+}
+
+impl<A: Axis> Add for SubTicks<A> {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::new(self.ticks + other.ticks)
+    }
+}
+
+impl<A: Axis> Sub for SubTicks<A> {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self::new(self.ticks - other.ticks)
+    }
+}
+
 /// A length in millimetres. Positions on the sheet and sizes of the chart are in mm;
 /// moves are in ticks, converted through [`ScaleFactors`].
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
@@ -186,6 +256,18 @@ impl Millimetres {
     #[must_use]
     pub const fn get(self) -> f64 {
         self.0
+    }
+
+    /// The magnitude.
+    #[must_use]
+    pub const fn abs(self) -> Self {
+        Self(self.0.abs())
+    }
+
+    /// The larger of the two lengths (the other if one is NaN).
+    #[must_use]
+    pub const fn max(self, other: Self) -> Self {
+        Self(self.0.max(other.0))
     }
 }
 
@@ -221,9 +303,83 @@ impl Mul<f64> for Millimetres {
     }
 }
 
+impl Div<f64> for Millimetres {
+    type Output = Self;
+
+    fn div(self, divisor: f64) -> Self {
+        Self(self.0 / divisor)
+    }
+}
+
+impl AddAssign for Millimetres {
+    fn add_assign(&mut self, other: Self) {
+        self.0 += other.0;
+    }
+}
+
+impl SubAssign for Millimetres {
+    fn sub_assign(&mut self, other: Self) {
+        self.0 -= other.0;
+    }
+}
+
 impl fmt::Display for Millimetres {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} mm", self.0)
+    }
+}
+
+/// An angle: the sheet's rotation the alignment fits, or a limit on it. Held in radians,
+/// the unit the fit computes in; degrees are derived.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct Angle {
+    radians: f64,
+}
+
+impl Angle {
+    /// No rotation.
+    pub const ZERO: Self = Self::from_radians(0.0);
+
+    /// An angle of `radians` radians.
+    #[must_use]
+    pub const fn from_radians(radians: f64) -> Self {
+        Self { radians }
+    }
+
+    /// An angle of `degrees` degrees.
+    #[must_use]
+    pub const fn from_degrees(degrees: f64) -> Self {
+        Self::from_radians(degrees.to_radians())
+    }
+
+    /// The angle in radians.
+    #[must_use]
+    pub const fn radians(self) -> f64 {
+        self.radians
+    }
+
+    /// The angle in degrees.
+    #[must_use]
+    pub const fn degrees(self) -> f64 {
+        self.radians.to_degrees()
+    }
+
+    /// The sine.
+    #[must_use]
+    pub fn sin(self) -> f64 {
+        self.radians.sin()
+    }
+
+    /// The cosine.
+    #[must_use]
+    pub fn cos(self) -> f64 {
+        self.radians.cos()
+    }
+
+    /// The tangent.
+    #[must_use]
+    pub fn tan(self) -> f64 {
+        self.radians.tan()
     }
 }
 
@@ -296,10 +452,17 @@ impl ScaleFactors {
         self.y_mm_per_tick
     }
 
-    /// A tick count on axis `A` in millimetres.
+    /// A position or distance on axis `A`, whole ticks or not, in millimetres: ticks x mm
+    /// per tick.
     #[must_use]
-    pub fn to_mm<A: Axis>(&self, ticks: Ticks<A>) -> Millimetres {
-        Millimetres::new(f64::from(ticks.get()) * A::mm_per_tick(self))
+    pub fn to_mm<A: Axis>(&self, ticks: impl Into<SubTicks<A>>) -> Millimetres {
+        Millimetres::new(ticks.into().get() * A::mm_per_tick(self))
+    }
+
+    /// A length in millimetres as ticks on axis `A`, not truncated: mm / mm per tick.
+    #[must_use]
+    pub fn to_ticks<A: Axis>(&self, length: Millimetres) -> SubTicks<A> {
+        SubTicks::new(length.get() / A::mm_per_tick(self))
     }
 }
 
@@ -510,6 +673,26 @@ mod tests {
         assert!((scale.x_mm_per_tick() - 0.250_183).abs() < 1e-6);
         assert!((scale.y_mm_per_tick() - 0.105_56).abs() < 1e-5);
         assert!((scale.to_mm(XTicks::new(32)).get() - 8.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn sub_ticks_and_angles() {
+        let scale = ScaleFactors::NOMINAL;
+        let edge = XSubTicks::new(418.54);
+        assert_eq!(edge.trunc(), XSubTicks::new(418.0));
+        assert_eq!(XSubTicks::from(XTicks::new(-9)), XSubTicks::new(-9.0));
+        assert_eq!(format!("{}", YSubTicks::new(1.5)), "1.5 Y ticks");
+        assert_eq!(scale.to_mm(XSubTicks::new(4.0)).get(), 4.0 * 0.25018);
+        assert_eq!(scale.to_mm(XTicks::new(4)), scale.to_mm(XSubTicks::new(4.0)));
+        assert_eq!(scale.to_ticks::<AxisY>(Millimetres::new(20.0)).get(), 20.0 / 0.10556);
+        assert_eq!(XSubTicks::new(1.25) + XSubTicks::new(2.5), XSubTicks::new(3.75));
+        // Whole degrees survive the round trip through radians.
+        assert_eq!(Angle::from_degrees(1.0).degrees(), 1.0);
+        assert_eq!(
+            Angle::from_radians(0.5_f64.to_radians()).degrees(),
+            0.5_f64.to_radians().to_degrees()
+        );
+        assert_eq!(Angle::ZERO.sin(), 0.0);
     }
 
     #[test]

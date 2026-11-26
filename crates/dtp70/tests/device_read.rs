@@ -98,7 +98,7 @@ fn the_letter_sheet_reads_the_charts_reflectances() {
     // x from the centre line: the true offset is -(21.2 + 215.9 / 2), y -1.4.
     assert!((found.offset.x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{found:?}");
     assert!((found.offset.y.get() + 1.4).abs() < 0.2, "{found:?}");
-    assert!(found.rotation_deg.abs() < 0.05);
+    assert!(found.rotation.degrees().abs() < 0.05);
     assert!(found.forward_offset.get().abs() < 0.3);
     assert_eq!(info.top_edge_scans, [1, 1]);
     assert_eq!(info.row_info.len(), 6);
@@ -156,7 +156,7 @@ fn a_page_on_the_units_timing_and_alignment_stamps() {
     let found = info.chart_found.unwrap();
     assert!((found.offset.x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{found:?}");
     assert!((found.offset.y.get() + 1.4).abs() < 0.2, "{found:?}");
-    assert!(found.rotation_deg.abs() < 0.05, "{found:?}");
+    assert!(found.rotation.degrees().abs() < 0.05, "{found:?}");
     assert!(found.forward_offset.get().abs() < 0.3, "{found:?}");
     assert_eq!(info.calibration.backer.unwrap().backer, Backer::White);
     assert_eq!(info.rows_rescanned(), 0);

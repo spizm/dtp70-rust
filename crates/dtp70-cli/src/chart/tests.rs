@@ -37,23 +37,23 @@ fn small_chart_is_sorted_and_split_into_sheets() {
     // The last sheet's grid keeps the left position of the others.
     assert_eq!(
         sheets[1].grid,
-        SheetGrid {
+        ChartGrid {
             passes: 1,
             steps: 2,
             patch_count: 1,
-            origin_x_mm: -65.0,
-            origin_y_mm: 165.0,
-            pass_increment_x_mm: 10.0,
-            pass_increment_y_mm: 0.0,
-            step_increment_x_mm: 0.0,
-            step_increment_y_mm: 10.0,
+            origin: ChartPoint::new(-65.0, 165.0),
+            pass_increment: ChartOffset::new(10.0, 0.0),
+            pass_offset: ChartOffset::new(0.0, 0.0),
+            step_increment: ChartOffset::new(0.0, 10.0),
         }
     );
     let locations: Vec<&str> = chart.sheet_patches(0).map(|p| p.location.as_str()).collect();
     assert_eq!(locations, ["A1", "A2", "B1", "B2"]);
     assert_eq!(chart.sheet_patch_indexes(1), [0]);
     assert_eq!(chart.sheet_patch_indexes(2), [] as [usize; 0]);
-    assert_eq!(sheets[0].grid.cell_of(3), Some(GridCell { pass: 1, step: 1 }));
+    // Patch 3 of the first sheet is the cell of step (row) 1, pass (column) 1.
+    let grid = dtp70::Chart::check(&sheets[0].grid, &dtp70::Tolerances::default()).unwrap().grid();
+    assert_eq!(grid.patch_cells().nth(3), Some((1, 1)));
     assert_eq!(chart.color_rep(), "RGB");
     assert_eq!(chart.device_fields(), [] as [String; 0]);
     assert!(!chart.has_expected_xyz());

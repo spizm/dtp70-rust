@@ -12,7 +12,9 @@ use crate::protocol::command::{FormError, Mnemonic, ReplyError};
 use crate::protocol::frame::FramingLost;
 use crate::protocol::status::{InstrumentStatus, UnexpectedStatusDetail};
 use crate::transport::TransportError;
-use crate::units::{Band, Celsius, ImplausibleScale, Millimetres, OutOfRange, XTicks, YTicks};
+use crate::units::{
+    Angle, Band, Celsius, ImplausibleScale, Millimetres, OutOfRange, XSubTicks, XTicks, YTicks,
+};
 
 /// Everything that can go wrong in the driver.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -252,16 +254,19 @@ pub enum ChartError {
          staggered (ay, px, aax and aay must be 0)"
     )]
     RotatedOrStaggered,
-    /// Check 3: passes or steps outside 1 to 300.
+    /// Check 3: passes or steps outside 1 to their most.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: passes and steps must be \
-         1..300 (the chart has {passes} passes of {steps} steps)"
+         1..{max} (the chart has {passes} passes of {steps} steps)"
     )]
     GridSize {
         /// The passes (columns) given.
         passes: usize,
         /// The steps (rows) given.
         steps: usize,
+        /// The most passes, and the most steps
+        /// ([`MAX_COLS`](crate::chart::MAX_COLS), [`MAX_ROWS`](crate::chart::MAX_ROWS)).
+        max: usize,
     },
     /// Check 4: the real patches are not 1 to passes x steps.
     #[error(
@@ -274,53 +279,76 @@ pub enum ChartError {
         /// Passes x steps.
         cells: usize,
     },
-    /// Check 5: the pass pitch (the patch width) is not 6 to 20 mm.
+    /// Check 5: the pass pitch (the patch width) is outside its range.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the pass pitch (patch \
-         width) must be 6..20 mm (it is {:.2} mm)",
+         width) must be {}..{} mm (it is {:.2} mm)",
+        .min.get(),
+        .max.get(),
         .pitch.get()
     )]
     PassPitch {
         /// The pitch given.
         pitch: Millimetres,
+        /// The smallest pitch accepted ([`MIN_PITCH_MM`](crate::chart::MIN_PITCH_MM)).
+        min: Millimetres,
+        /// The largest pitch accepted ([`MAX_PITCH_MM`](crate::chart::MAX_PITCH_MM)).
+        max: Millimetres,
     },
-    /// Check 6: the step pitch (the patch height) is not 6 to 20 mm.
+    /// Check 6: the step pitch (the patch height) is outside its range.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the step pitch (patch \
-         height) must be 6..20 mm (it is {:.2} mm)",
+         height) must be {}..{} mm (it is {:.2} mm)",
+        .min.get(),
+        .max.get(),
         .pitch.get()
     )]
     StepPitch {
         /// The pitch given.
         pitch: Millimetres,
+        /// The smallest pitch accepted ([`MIN_PITCH_MM`](crate::chart::MIN_PITCH_MM)).
+        min: Millimetres,
+        /// The largest pitch accepted ([`MAX_PITCH_MM`](crate::chart::MAX_PITCH_MM)).
+        max: Millimetres,
     },
-    /// Check 7: the grid starts less than 30.5 mm from the leading edge.
+    /// Check 7: the grid starts nearer the leading edge than the shortest leader.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the leader (grid top) \
-         must be at least 30.5 mm (the grid starts {:.1} mm from the leading edge)",
+         must be at least {} mm (the grid starts {:.1} mm from the leading edge)",
+        .min.get(),
         .top.get()
     )]
     LeaderTooShort {
         /// The grid's top edge.
         top: Millimetres,
+        /// The shortest leader accepted ([`MIN_LEADER_MM`](crate::chart::MIN_LEADER_MM)).
+        min: Millimetres,
     },
-    /// Check 8: the grid bottom plus the 6.5 mm trailer is beyond 381 mm, the longest
-    /// sheet the instrument takes.
+    /// Check 8: the grid bottom plus the trailer is beyond the longest sheet the
+    /// instrument takes.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the grid bottom plus the \
-         6.5 mm trailer is more than 381 mm from the leading edge (longer than the longest \
+         {} mm trailer is more than {} mm from the leading edge (longer than the longest \
          sheet the DTP70 takes); it is {:.1} mm",
+        .trailer.get(),
+        .max.get(),
         .end.get()
     )]
     LongerThanSheet {
         /// The grid bottom plus the trailer.
         end: Millimetres,
+        /// The trailer ([`MIN_TRAILER_MM`](crate::chart::MIN_TRAILER_MM)).
+        trailer: Millimetres,
+        /// The longest sheet ([`MAX_SHEET_LENGTH_MM`](crate::chart::MAX_SHEET_LENGTH_MM)).
+        max: Millimetres,
     },
-    /// Check 9: a bar's outer edge is more than 112.5 mm from the centre line.
+    /// Check 9: a bar's outer edge is further from the centre line than half the widest
+    /// sheet.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: an alignment bar's outer \
-         edge is more than 112.5 mm from the sheet's centre line (wider than the widest sheet \
+         edge is more than {} mm from the sheet's centre line (wider than the widest sheet \
          the DTP70 takes); the bars reach from {:.2} to {:.2} mm",
+        .max.get(),
         .left.get(),
         .right.get()
     )]
@@ -329,25 +357,36 @@ pub enum ChartError {
         left: Millimetres,
         /// The right bar's outer edge.
         right: Millimetres,
+        /// Half the widest sheet ([`MAX_HALF_WIDTH_MM`](crate::chart::MAX_HALF_WIDTH_MM)).
+        max: Millimetres,
     },
     /// Check 10: at the nominal position the bars' outer edges lie outside the head's X
     /// range.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the alignment bars lie \
-         outside the head's X range (-10 .. 940 ticks); at the nominal position they reach \
-         {left_ticks:.0} .. {right_ticks:.0} ticks"
+         outside the head's X range ({} .. {} ticks); at the nominal position they reach \
+         {:.0} .. {:.0} ticks",
+        .min_x.get(),
+        .max_x.get(),
+        .left.get(),
+        .right.get()
     )]
     OutsideHeadTravel {
-        /// The left bar's outer edge, head X ticks, not rounded.
-        left_ticks: f64,
-        /// The right bar's outer edge, head X ticks, not rounded.
-        right_ticks: f64,
+        /// The left bar's outer edge, head X, not rounded.
+        left: XSubTicks,
+        /// The right bar's outer edge, head X, not rounded.
+        right: XSubTicks,
+        /// The lowest head X of the travel.
+        min_x: XTicks,
+        /// The highest head X of the travel.
+        max_x: XTicks,
     },
     /// Check 11: the patch width leaves no window for the readings.
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the patch width leaves \
          no window for readings with the HeadSlowdown and PatchExclusion tolerances (patch \
-         width - 3.4 mm aperture - both must be above 0); a {:.2} mm patch leaves {:.2} mm",
+         width - {} mm aperture - both must be above 0); a {:.2} mm patch leaves {:.2} mm",
+        .aperture.get(),
         .patch_width.get(),
         .window.get()
     )]
@@ -356,22 +395,30 @@ pub enum ChartError {
         patch_width: Millimetres,
         /// What the aperture and the tolerances leave of it.
         window: Millimetres,
+        /// The measuring aperture the window leaves out.
+        aperture: Millimetres,
     },
     /// A row, with its run-up, would take the head outside its X travel where the sheet
     /// lies (checked in the read, from the chart's position found on the sheet; nothing
     /// was sent for the row).
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: a row would take the \
-         head from X {} to {} ticks, outside its travel (-10 .. 940 ticks) - is the sheet \
+         head from X {} to {} ticks, outside its travel ({} .. {} ticks) - is the sheet \
          fed straight and centred?",
         .start_x.get(),
-        .end_x.get()
+        .end_x.get(),
+        .min_x.get(),
+        .max_x.get()
     )]
     RowOutsideHeadTravel {
         /// Where the row would start.
         start_x: XTicks,
         /// Where it would end.
         end_x: XTicks,
+        /// The lowest head X of the travel.
+        min_x: XTicks,
+        /// The highest head X of the travel.
+        max_x: XTicks,
     },
 }
 
@@ -547,14 +594,18 @@ pub enum AlignmentError {
         /// The highest Y allowed, if a chart set one.
         ceiling: Option<YTicks>,
     },
-    /// The marks' top edges put the sheet at more than the 1 degree the driver accepts.
+    /// The marks' top edges put the sheet at more rotation than the driver accepts.
     #[error(
-        "Alignment failed: the sheet is rotated {rotation_deg:.2} degrees, more than 1 - feed \
-         it again, straight"
+        "Alignment failed: the sheet is rotated {:.2} degrees, more than {} - feed it again, \
+         straight",
+        .rotation.degrees(),
+        .limit.degrees()
     )]
     SkewTooLarge {
-        /// The rotation found, degrees.
-        rotation_deg: f64,
+        /// The rotation found.
+        rotation: Angle,
+        /// The largest rotation accepted, either way (1 degree).
+        limit: Angle,
     },
     /// The left bar's outer edge read more than 2 mm apart in the two scan directions:
     /// one scan took another crossing (a mark, dirt, the paper edge).
@@ -653,8 +704,11 @@ pub enum AbortSource {
     /// The operator (the application) aborted.
     #[error("Aborted by user")]
     Operator,
-    /// The instrument kept answering "aborted by user" for 20 s.
-    #[error("DTP70 still answers 'aborted' (button held?) after 20 s - release the button")]
+    /// The instrument kept answering "aborted by user" for the hold wait (20 s).
+    #[error(
+        "DTP70 still answers 'aborted' (button held?) after {} s - release the button",
+        crate::session::HOLD_MAX_WAIT.as_secs()
+    )]
     ButtonStuck,
 }
 
@@ -765,6 +819,84 @@ mod tests {
             })
             .is_session_dead()
         );
+    }
+
+    #[test]
+    fn a_stuck_button_gives_the_hold_wait() {
+        assert_eq!(
+            AbortSource::ButtonStuck.to_string(),
+            "DTP70 still answers 'aborted' (button held?) after 20 s - release the button"
+        );
+    }
+
+    #[test]
+    fn chart_messages_give_their_limits() {
+        // The limits are carried in the variants; the texts are as the user guide has them.
+        let mm = Millimetres::new;
+        let prefix = "DTP70 chart geometry invalid or doesn't fit the instrument: ";
+        let cases = [
+            (
+                ChartError::GridSize { passes: 301, steps: 6, max: 300 },
+                "passes and steps must be 1..300 (the chart has 301 passes of 6 steps)",
+            ),
+            (
+                ChartError::PassPitch { pitch: mm(5.0), min: mm(6.0), max: mm(20.0) },
+                "the pass pitch (patch width) must be 6..20 mm (it is 5.00 mm)",
+            ),
+            (
+                ChartError::StepPitch { pitch: mm(21.0), min: mm(6.0), max: mm(20.0) },
+                "the step pitch (patch height) must be 6..20 mm (it is 21.00 mm)",
+            ),
+            (
+                ChartError::LeaderTooShort { top: mm(25.0), min: mm(30.5) },
+                "the leader (grid top) must be at least 30.5 mm (the grid starts 25.0 mm from \
+                 the leading edge)",
+            ),
+            (
+                ChartError::LongerThanSheet { end: mm(381.5), trailer: mm(6.5), max: mm(381.0) },
+                "the grid bottom plus the 6.5 mm trailer is more than 381 mm from the leading \
+                 edge (longer than the longest sheet the DTP70 takes); it is 381.5 mm",
+            ),
+            (
+                ChartError::WiderThanSheet { left: mm(-115.0), right: mm(25.0), max: mm(112.5) },
+                "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre \
+                 line (wider than the widest sheet the DTP70 takes); the bars reach from \
+                 -115.00 to 25.00 mm",
+            ),
+            (
+                ChartError::OutsideHeadTravel {
+                    left: XSubTicks::new(320.4),
+                    right: XSubTicks::new(959.4),
+                    min_x: XTicks::new(-10),
+                    max_x: XTicks::new(940),
+                },
+                "the alignment bars lie outside the head's X range (-10 .. 940 ticks); at the \
+                 nominal position they reach 320 .. 959 ticks",
+            ),
+            (
+                ChartError::NoPatchWindow {
+                    patch_width: mm(6.0),
+                    window: mm(-0.4),
+                    aperture: mm(3.4),
+                },
+                "the patch width leaves no window for readings with the HeadSlowdown and \
+                 PatchExclusion tolerances (patch width - 3.4 mm aperture - both must be above \
+                 0); a 6.00 mm patch leaves -0.40 mm",
+            ),
+            (
+                ChartError::RowOutsideHeadTravel {
+                    start_x: XTicks::new(-30),
+                    end_x: XTicks::new(900),
+                    min_x: XTicks::new(-10),
+                    max_x: XTicks::new(940),
+                },
+                "a row would take the head from X -30 to 900 ticks, outside its travel (-10 .. \
+                 940 ticks) - is the sheet fed straight and centred?",
+            ),
+        ];
+        for (error, reason) in cases {
+            assert_eq!(error.to_string(), format!("{prefix}{reason}"));
+        }
     }
 
     #[test]

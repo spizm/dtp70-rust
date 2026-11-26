@@ -31,7 +31,7 @@ pub(crate) mod pdf;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use dtp70::{ChartGrid, Tolerances};
+use dtp70::Tolerances;
 use thiserror::Error;
 
 use self::layout::{LABEL_LINE_MM, PageLayout};
@@ -364,7 +364,7 @@ pub(crate) fn generate(
         ));
     }
     for (index, sheet) in chart.sheets().iter().enumerate() {
-        dtp70::Chart::check(&ChartGrid::from(&sheet.grid), &Tolerances::default())
+        dtp70::Chart::check(&sheet.grid, &Tolerances::default())
             .map_err(|error| GenerateError::Unreadable(format!("sheet {}: {error}", index + 1)))?;
     }
 

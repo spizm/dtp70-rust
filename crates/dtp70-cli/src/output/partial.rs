@@ -107,14 +107,14 @@ pub(crate) fn fingerprint(chart: &Chart) -> String {
     if let Some(sheet) = chart.sheets().first() {
         let grid = &sheet.grid;
         for value in [
-            grid.origin_x_mm,
-            grid.origin_y_mm,
-            grid.pass_increment_x_mm,
-            grid.pass_increment_y_mm,
-            grid.step_increment_x_mm,
-            grid.step_increment_y_mm,
+            grid.origin.x,
+            grid.origin.y,
+            grid.pass_increment.x,
+            grid.pass_increment.y,
+            grid.step_increment.x,
+            grid.step_increment.y,
         ] {
-            hash.number(value);
+            hash.number(value.get());
         }
     }
     hash.count(chart.patches().len());

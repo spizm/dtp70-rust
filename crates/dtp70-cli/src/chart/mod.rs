@@ -11,7 +11,7 @@
 //! - the **sheets**: each takes the next `passes x steps` patches of that
 //!   order, so the last sheet may be part filled. Patch `i` of a sheet is
 //!   the grid cell of row `i % steps`, column `i / steps`;
-//! - the [`SheetGrid`] each sheet is read with: one origin and increments
+//! - the [`ChartGrid`] each sheet is read with: one origin and increments
 //!   serve every sheet, so a short last sheet keeps the others' left
 //!   position.
 //!
@@ -23,10 +23,9 @@ mod pattern;
 mod sheets;
 
 pub(crate) use check::SheetCheck;
+use dtp70::{ChartGrid, ChartOffset, ChartPoint};
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
-#[cfg(test)]
-pub(crate) use sheets::GridCell;
-pub use sheets::{Sheet, SheetGrid};
+pub use sheets::Sheet;
 use thiserror::Error;
 
 use crate::cgats::{self, Cell, Document, Keyword, ParseError, Table};
@@ -470,16 +469,20 @@ fn derive_sheets(
             patch_count: sheet_patches,
             first_patch: next_patch,
             first_pass: next_pass,
-            grid: SheetGrid {
+            grid: ChartGrid {
                 passes: pass_count,
                 steps,
                 patch_count: sheet_patches,
-                origin_x_mm: geometry.origin.x_mm,
-                origin_y_mm: geometry.origin.y_mm,
-                pass_increment_x_mm: geometry.pass_increment.x_mm,
-                pass_increment_y_mm: geometry.pass_increment.y_mm,
-                step_increment_x_mm: geometry.step_increment.x_mm,
-                step_increment_y_mm: geometry.step_increment.y_mm,
+                origin: ChartPoint::new(geometry.origin.x_mm, geometry.origin.y_mm),
+                pass_increment: ChartOffset::new(
+                    geometry.pass_increment.x_mm,
+                    geometry.pass_increment.y_mm,
+                ),
+                pass_offset: ChartOffset::new(0.0, 0.0),
+                step_increment: ChartOffset::new(
+                    geometry.step_increment.x_mm,
+                    geometry.step_increment.y_mm,
+                ),
             },
         });
         next_patch += sheet_patches;

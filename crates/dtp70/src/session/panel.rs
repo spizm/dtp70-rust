@@ -265,8 +265,8 @@ fn forget_button<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
 /// # Errors
 ///
 /// [`AbortSource::Operator`] when the operator aborts; [`AbortSource::ButtonHold`] on a
-/// hold; [`AbortSource::ButtonStuck`] if its 0x14 answers last 20 s; the `XY` error (status
-/// 0x14 among them).
+/// hold; [`AbortSource::ButtonStuck`] if its 0x14 answers last [`HOLD_MAX_WAIT`]; the `XY`
+/// error (status 0x14 among them).
 pub(crate) fn wait_for_trigger<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     options: &Options,
