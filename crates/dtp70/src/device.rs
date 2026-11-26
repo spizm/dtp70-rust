@@ -121,7 +121,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
                 last_read: None,
             }),
             Err(error) => {
-                debug!("dtp70: the initialisation failed ({error}): closing the session");
+                debug!("the initialisation failed ({error}): closing the session");
                 close_session(&mut instrument, &options, SessionStage::Started);
                 Err(error)
             }
@@ -242,12 +242,10 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         operator: &mut impl Operator,
     ) -> Result<HeldSheet<'_, T, C>, Error> {
         self.constants.usable().inspect_err(|error| {
-            debug!("dtp70: sheet hold refused: {error}");
+            debug!("sheet hold refused: {error}");
         })?;
         if self.options.trigger == TriggerMode::Operator && !operator.can_trigger() {
-            debug!(
-                "dtp70: sheet hold refused: the operator trigger, but the operator cannot trigger"
-            );
+            debug!("sheet hold refused: the operator trigger, but the operator cannot trigger");
             return Err(OptionError::OperatorCannotTrigger.into());
         }
         if let Some(cause) = self.instrument.link().death() {
@@ -255,14 +253,14 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         }
         if self.instrument.mechanism().cleaning_position() == CleaningPosition::MayBeThere {
             let refusal = Refusal::HeadAtCleaningPosition { command: Mnemonic::Gp };
-            debug!("dtp70: sheet hold refused: {refusal}");
+            debug!("sheet hold refused: {refusal}");
             return Err(refusal.into());
         }
         eject_again_after_failed_eject(&mut self.instrument)?;
         if self.instrument.mechanism().sheet().is_held() {
-            debug!("dtp70: sheet hold: a sheet is held already");
+            debug!("sheet hold: a sheet is held already");
         } else {
-            info!("dtp70: sheet hold: LED ready, trigger, page start");
+            info!("sheet hold: LED ready, trigger, page start");
             start_page(&mut self.instrument, &self.options, operator, self.options.trigger)?;
         }
         Ok(HeldSheet { device: self, on_drop: OnDrop::FinishPage })
@@ -286,7 +284,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// error (the head may then be anywhere between: it is treated as at the cleaning
     /// position).
     pub fn move_head_to_cleaning_position(&mut self) -> Result<(), Error> {
-        info!("dtp70: head to the optics cleaning position (ML 04)");
+        info!("head to the optics cleaning position (ML 04)");
         self.instrument.move_to_location(Location::OpticsCleaning)
     }
 
@@ -307,10 +305,10 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         if self.instrument.mechanism().sheet().is_held() {
             let refusal =
                 Refusal::MoveWhileBusy { location: Location::Park, reason: Busy::SheetHeld };
-            debug!("dtp70: head park refused: {refusal}");
+            debug!("head park refused: {refusal}");
             return Err(refusal.into());
         }
-        info!("dtp70: park the head (ML 00)");
+        info!("park the head (ML 00)");
         self.instrument.move_to_location(Location::Park)
     }
 
@@ -336,13 +334,13 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// lamp off and the sheet ejected first, so that it does not stay gripped through
     /// retries that cannot succeed. Returns `error`.
     fn refuse_read(&mut self, error: Error) -> Error {
-        debug!("dtp70: chart read refused: {error}");
+        debug!("chart read refused: {error}");
         if self.instrument.mechanism().sheet().is_held() && !self.instrument.is_session_dead() {
-            info!("dtp70: chart read refused with a sheet held: LED red, lamp off, eject");
+            info!("chart read refused with a sheet held: LED red, lamp off, eject");
             // A dead session is reported by the finish's own check.
             let _ = set_led(&mut self.instrument, &self.options, LedState::Error);
             if let Err(finish) = finish_page(&mut self.instrument) {
-                debug!("dtp70: the eject after the refusal failed: {finish}");
+                debug!("the eject after the refusal failed: {finish}");
             }
         }
         error
@@ -356,7 +354,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     ) -> Result<SheetReading, Error> {
         let sheet = self.instrument.mechanism().sheet();
         if matches!(sheet, Sheet::Held(held) if held.read) && !self.instrument.is_session_dead() {
-            debug!("dtp70: the sheet held was read already: release it first");
+            debug!("the sheet held was read already: release it first");
             return Err(SheetError::AlreadyRead.into());
         }
         let scale = self.constants.scale.as_ref().ok();
@@ -380,10 +378,10 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         // grip: a button hold read during it forgets the sheet's bounds.
         let ceiling = chart.y_ceiling(&constants.scale());
         if !self.instrument.set_y_ceiling(ceiling) {
-            debug!("dtp70: no sheet held for the Y ceiling: every forward move is refused");
+            debug!("no sheet held for the Y ceiling: every forward move is refused");
         }
         debug!(
-            "dtp70: {} x {} patches ({} real) of {:.2} x {:.2} mm at {:.2}, {:.2}; Y ceiling {}",
+            "{} x {} patches ({} real) of {:.2} x {:.2} mm at {:.2}, {:.2}; Y ceiling {}",
             chart.cols(),
             chart.rows(),
             chart.patch_count(),
@@ -407,7 +405,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     fn clear_sheet(&mut self) -> Result<(), Error> {
         let result = finish_page(&mut self.instrument);
         if !self.instrument.is_session_dead() {
-            info!("dtp70: sheet clear: LED ready (IS 01 if not already)");
+            info!("sheet clear: LED ready (IS 01 if not already)");
             // A death here is the next command's error.
             let _ = set_led(&mut self.instrument, &self.options, LedState::Ready);
         }
@@ -520,7 +518,7 @@ impl<T: Transport, C: Clock> Drop for HeldSheet<'_, T, C> {
             return;
         }
         if let Err(error) = finish_page(&mut self.device.instrument) {
-            warn!("dtp70: a sheet dropped without its release could not be ejected: {error}");
+            warn!("a sheet dropped without its release could not be ejected: {error}");
         }
     }
 }

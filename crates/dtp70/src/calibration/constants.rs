@@ -138,17 +138,17 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
     let uv_one = soft(instrument, |i| i.uv_ratio(UvRatioIndex::One), "UR 01")?;
     let uv_references = uv_zero.zip(uv_one).map(|(zero, one)| UvReferences::from_raw(zero, one));
     if let Some(references) = uv_references {
-        debug!("dtp70: UR 00 = {}, UR 01 = {}", references.zero, references.one);
+        debug!("UR 00 = {}, UR 01 = {}", references.zero, references.one);
     }
     let cross_talk = load_cross_talk(instrument)?;
     log_rejected(&cross_talk);
     let lamp_temperature = soft(instrument, Instrument::lamp_temperature, "MT")?;
     if let Some(temperature) = lamp_temperature {
-        info!("dtp70: lamp temperature: {temperature}");
+        info!("lamp temperature: {temperature}");
     }
     let lamp_usage = soft(instrument, Instrument::lamp_usage, "GG 00")?;
     if let Some(usage) = lamp_usage {
-        info!("dtp70: lamp usage counter: {usage}");
+        info!("lamp usage counter: {usage}");
     }
     let constants = LoadedConstants {
         scale,
@@ -161,7 +161,7 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
         lamp_usage,
     };
     debug!(
-        "dtp70: calibration constants loaded: SF {} FS {} LC {} LW {} UR {} CT {}",
+        "calibration constants loaded: SF {} FS {} LC {} LW {} UR {} CT {}",
         constants.scale.is_ok(),
         constants.wavelengths.is_ok(),
         constants.lamp_compensation.is_some(),
@@ -182,10 +182,10 @@ fn load_scale<T: Transport, C: Clock>(
     let scale = ScaleFactors::from_raw(raw.x, raw.y).map_err(CalibrationError::from);
     match &scale {
         Ok(scale) => {
-            debug!("dtp70: SF mm/tick X {} Y {}", scale.x_mm_per_tick(), scale.y_mm_per_tick());
+            debug!("SF mm/tick X {} Y {}", scale.x_mm_per_tick(), scale.y_mm_per_tick());
             instrument.set_scale_factors(*scale);
         }
-        Err(error) => debug!("dtp70: {error}: not loaded"),
+        Err(error) => debug!("{error}: not loaded"),
     }
     Ok(scale)
 }
@@ -198,7 +198,7 @@ fn load_cross_talk<T: Transport, C: Clock>(
     let Some(size) = soft(instrument, Instrument::blob_size, "GC size")? else {
         return Ok(Err(not_read(Constant::CrossTalk)));
     };
-    debug!("dtp70: GC blob size {size}");
+    debug!("GC blob size {size}");
     if size < CROSS_TALK_MATRIX_BYTES {
         return Ok(Err(CalibrationError::BlobTooSmall { size }));
     }
@@ -243,7 +243,7 @@ fn soft<T: Transport, C: Clock, V>(
             if let Some(death) = instrument.link().death() {
                 return Err(death.clone().into());
             }
-            debug!("dtp70: {what} failed ({error}), not loaded");
+            debug!("{what} failed ({error}), not loaded");
             Ok(None)
         }
     }
@@ -258,6 +258,6 @@ fn log_rejected<V>(constant: &Result<V, CalibrationError>) {
     if let Err(error) = constant
         && !matches!(error, CalibrationError::ConstantNotRead { .. })
     {
-        debug!("dtp70: {error}: not loaded");
+        debug!("{error}: not loaded");
     }
 }

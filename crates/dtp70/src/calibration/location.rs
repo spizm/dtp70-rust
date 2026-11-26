@@ -31,7 +31,7 @@ pub(super) fn move_to_calibration_location<T: Transport, C: Clock>(
 ) -> Result<(), Error> {
     instrument.set_head_speed(HeadSpeed::BASE)?;
     if instrument.mechanism().location() == Some(location) {
-        debug!("dtp70: the head is at ML location {} already", location.byte());
+        debug!("the head is at ML location {} already", location.byte());
         return Ok(());
     }
     let position = instrument.head_position()?;

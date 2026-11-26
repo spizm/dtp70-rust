@@ -97,9 +97,7 @@ fn status_error(command: crate::protocol::command::Mnemonic, status: u8) -> Erro
     match WireStatus::from_byte(status) {
         WireStatus::Failed(status) => Error::Instrument { command, status },
         WireStatus::Ok | WireStatus::Event | WireStatus::Unexpected(_) => {
-            debug!(
-                "dtp70: {command} answered status {status:#04x}, which the driver does not expect"
-            );
+            debug!("{command} answered status {status:#04x}, which the driver does not expect");
             Error::Protocol(ProtocolError::UnexpectedStatus { command, status })
         }
     }
@@ -277,7 +275,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         let prepared = self.link.prepare()?;
         record_drained(&mut self.mechanism, &mut self.led, prepared.drained());
         if let Err(refusal) = self.mechanism.check(&request) {
-            debug!("dtp70: {request} refused: {refusal}");
+            debug!("{request} refused: {refusal}");
             return Err(refusal.into());
         }
         let reply = prepared.exchange(&command)?;
@@ -352,7 +350,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         let prepared = self.link.prepare()?;
         record_drained(&mut self.mechanism, &mut self.led, prepared.drained());
         if let Err(refusal) = self.mechanism.check(&request) {
-            debug!("dtp70: {request} refused: {refusal}");
+            debug!("{request} refused: {refusal}");
             return Err(refusal.into());
         }
         self.mechanism.note_stream_sent(&stream);
@@ -721,7 +719,6 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
     use crate::mechanism::{HeadPosition, Lamp, Refusal, Sheet, TrackedSettings, YFloor};
