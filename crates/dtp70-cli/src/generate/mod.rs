@@ -31,10 +31,10 @@ pub(crate) mod pdf;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use dtp70::Tolerances;
+use dtp70::{Millimetres, Tolerances};
 use thiserror::Error;
 
-use self::layout::{LABEL_LINE_MM, PageLayout};
+use self::layout::{LABEL_LINE, PageLayout};
 use self::patches::{PatchSet, TargetPatch, XYZ_FIELDS};
 use self::pdf::Page;
 use crate::cgats::{Cell, Document, Keyword, Table};
@@ -61,11 +61,11 @@ pub(crate) const MAX_PASSES: usize = PASS_LETTERS * (PASS_LETTERS + 1);
 /// signed 32-bit number by `ArgyllCMS`.
 pub(crate) const MAX_SEED: u32 = i32::MAX.cast_unsigned();
 
-/// Size of the labels' type, mm.
-const LABEL_SIZE_MM: f64 = 3.0;
+/// Size of the labels' type.
+const LABEL_SIZE: Millimetres = Millimetres::new(3.0);
 
-/// How far below the top of its line a label's baseline is, mm.
-const LABEL_BASELINE_MM: f64 = 3.2;
+/// How far below the top of its line a label's baseline is.
+const LABEL_BASELINE: Millimetres = Millimetres::new(3.2);
 
 /// More passes than can be named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -174,9 +174,9 @@ fn passes_per_sheet(total_passes: usize, layout: &PageLayout) -> Vec<usize> {
     sheets
 }
 
-/// Two lengths as an `XY_` keyword holds them.
-fn xy(x_mm: f64, y_mm: f64) -> String {
-    format!("{x_mm:.6} {y_mm:.6}")
+/// Two lengths as an `XY_` keyword holds them, in mm.
+fn xy(x: Millimetres, y: Millimetres) -> String {
+    format!("{:.6} {:.6}", x.get(), y.get())
 }
 
 /// The text of the `.ti2`.
@@ -190,7 +190,8 @@ fn ti2_text(
 ) -> Result<String, GenerateError> {
     let internal = |error: &dyn std::fmt::Display| GenerateError::Unreadable(error.to_string());
     let paper = layout.paper();
-    let origin_mm = layout.origin_mm();
+    let (origin_x, origin_y) = layout.origin();
+    let zero = Millimetres::new(0.0);
 
     let mut keywords = vec![
         Keyword::new("DESCRIPTOR", DESCRIPTOR),
@@ -200,17 +201,17 @@ fn ti2_text(
     ];
     keywords.extend(set.carried_keywords().iter().cloned());
     keywords.push(Keyword::new("COLOR_REP", set.color_rep()));
-    keywords
-        .push(Keyword::new("PAPER_SIZE", format!("{:.1}x{:.1}", paper.width_mm, paper.length_mm)));
+    let paper_size = format!("{:.1}x{:.1}", paper.width.get(), paper.length.get());
+    keywords.push(Keyword::new("PAPER_SIZE", paper_size));
     if let PatchOrder::Random { seed } = order {
         keywords.push(Keyword::new("RANDOM_START", seed.to_string()));
     }
     let passes: Vec<String> = sheets.iter().map(ToString::to_string).collect();
     keywords.extend([
-        Keyword::new("XY_ORIGIN", xy(origin_mm.0, origin_mm.1)),
-        Keyword::new("XY_PASS_INCREMENT", xy(layout.patch_mm(), 0.0)),
-        Keyword::new("XY_STEP_INCREMENT", xy(0.0, layout.patch_mm())),
-        Keyword::new("XY_SHEET_SIZE", xy(paper.width_mm, paper.length_mm)),
+        Keyword::new("XY_ORIGIN", xy(origin_x, origin_y)),
+        Keyword::new("XY_PASS_INCREMENT", xy(layout.patch(), zero)),
+        Keyword::new("XY_STEP_INCREMENT", xy(zero, layout.patch())),
+        Keyword::new("XY_SHEET_SIZE", xy(paper.width, paper.length)),
         Keyword::new("STEPS_IN_PASS", layout.steps().to_string()),
         Keyword::new("PASSES_IN_STRIPS2", passes.join(",")),
         Keyword::new("STRIP_INDEX_PATTERN", DEFAULT_PASS_PATTERN),
@@ -256,14 +257,14 @@ fn label_tail(order: PatchOrder, created: Timestamp) -> String {
     }
 }
 
-/// How many characters of a label fit in `room_mm`.
+/// How many characters of a label fit in `room`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the quotient is finite, not negative and a few hundred at most"
 )]
-fn label_capacity(room_mm: f64) -> usize {
-    (room_mm / (pdf::COURIER_ADVANCE * LABEL_SIZE_MM)).floor().max(0.0) as usize
+fn label_capacity(room: Millimetres) -> usize {
+    (room.get() / (pdf::COURIER_ADVANCE * LABEL_SIZE.get())).floor().max(0.0) as usize
 }
 
 /// The label under the grid of a sheet, cut to `capacity` characters.
@@ -283,11 +284,11 @@ fn pages(
     label_tail: &str,
 ) -> Vec<Page> {
     let paper = layout.paper();
-    let patch_mm = layout.patch_mm();
+    let side = layout.patch();
     let mark = set.mark();
-    let label_left_mm = layout.lane_mm() - 0.5 * paper.width_mm;
-    let label_capacity = label_capacity(-2.0 * label_left_mm);
-    let pass_baseline_mm = layout.grid_bottom_mm() + LABEL_BASELINE_MM;
+    let label_left = layout.lane() - paper.width * 0.5;
+    let label_capacity = label_capacity(label_left * -2.0);
+    let pass_baseline = layout.grid_bottom() + LABEL_BASELINE;
 
     let mut pages = Vec::with_capacity(chart.sheets().len());
     for (index, sheet) in chart.sheets().iter().enumerate() {
@@ -296,29 +297,28 @@ fn pages(
             let Some(patch) = set.patches().get(patch) else { continue };
             page.rectangle(
                 set.model().fill(&patch.device),
-                layout.pass_left_mm(place / layout.steps()),
-                layout.step_top_mm(place % layout.steps()),
-                patch_mm,
-                patch_mm,
+                layout.pass_left(place / layout.steps()),
+                layout.step_top(place % layout.steps()),
+                side,
+                side,
             );
         }
         // The bars: black beside the even steps, the first included, paper beside
         // the odd ones; the right bar after this sheet's last pass.
-        let bars_left_mm =
-            [layout.grid_left_mm() - patch_mm, layout.pass_left_mm(sheet.pass_count)];
+        let bars_left = [layout.grid_left() - side, layout.pass_left(sheet.pass_count)];
         for step in (0..layout.steps()).step_by(2) {
-            for left_mm in bars_left_mm {
-                page.rectangle(mark, left_mm, layout.step_top_mm(step), patch_mm, patch_mm);
+            for left in bars_left {
+                page.rectangle(mark, left, layout.step_top(step), side, side);
             }
         }
         for pass in 0..sheet.pass_count {
             if let Some(name) = pass_name(sheet.first_pass + pass) {
-                let centre_mm = layout.pass_left_mm(pass) + 0.5 * patch_mm;
-                page.centred_text(mark, centre_mm, pass_baseline_mm, LABEL_SIZE_MM, &name);
+                let centre = layout.pass_left(pass) + side * 0.5;
+                page.centred_text(mark, centre, pass_baseline, LABEL_SIZE, &name);
             }
         }
         let label = page_label(name, index + 1, chart.sheets().len(), label_tail, label_capacity);
-        page.text(mark, label_left_mm, pass_baseline_mm + LABEL_LINE_MM, LABEL_SIZE_MM, &label);
+        page.text(mark, label_left, pass_baseline + LABEL_LINE, LABEL_SIZE, &label);
         pages.push(page);
     }
     pages
@@ -402,7 +402,7 @@ fn summary(
         set.color_rep(),
         set.model().print_space(),
         layout.paper(),
-        layout.patch_mm(),
+        layout.patch().get(),
         layout.passes(),
         layout.steps(),
         sheets.len(),

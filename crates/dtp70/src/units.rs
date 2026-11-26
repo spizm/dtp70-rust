@@ -269,6 +269,12 @@ impl Millimetres {
     pub const fn max(self, other: Self) -> Self {
         Self(self.0.max(other.0))
     }
+
+    /// The smaller of the two lengths (the other if one is NaN).
+    #[must_use]
+    pub const fn min(self, other: Self) -> Self {
+        Self(self.0.min(other.0))
+    }
 }
 
 impl Add for Millimetres {

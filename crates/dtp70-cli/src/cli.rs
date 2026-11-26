@@ -6,16 +6,19 @@
 //! refuses become usage errors.
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use clap::builder::TypedValueParser as _;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dtp70::usb::DeviceSelector;
-use dtp70::{Options, Tolerance, TriggerMode};
+use dtp70::{HeadSpeed, Millimetres, Options, Tolerance, TriggerMode};
 
 use crate::colorimetry::CalibrationStandard;
 use crate::error::CliError;
 use crate::generate::MAX_SEED;
-use crate::generate::layout::{DEFAULT_MARGIN_MM, DEFAULT_PATCH_MM, Paper};
+use crate::generate::layout::{DEFAULT_MARGIN, DEFAULT_PATCH, Paper};
 use crate::output::OutputFormat;
+use crate::read::SheetNumber;
 
 /// What `--version` prints after the name.
 const LONG_VERSION: &str = concat!(
@@ -318,6 +321,17 @@ pub struct ToleranceSetting {
     pub(crate) value: f64,
 }
 
+/// `--patch-size`'s default as the help shows it and clap parses it: the number of mm.
+static DEFAULT_PATCH_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_PATCH.get().to_string());
+
+/// `--margin`'s default as the help shows it and clap parses it: the number of mm.
+static DEFAULT_MARGIN_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_MARGIN.get().to_string());
+
+/// Parses a length in mm: a number, such as `7.5`.
+fn parse_millimetres(text: &str) -> Result<Millimetres, std::num::ParseFloatError> {
+    text.parse().map(Millimetres::new)
+}
+
 /// Parses `NAME=VALUE`, such as `PatchOffset=8`.
 fn parse_tolerance(text: &str) -> Result<ToleranceSetting, String> {
     let names = Tolerance::ALL.map(Tolerance::name).join(", ");
@@ -343,8 +357,15 @@ pub struct DriverArgs {
     ///
     /// The default is 659. 1000 gives 1 or 2 readings per 10 mm patch
     /// instead of 3, and about twice the scatter.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(50..=1000), help_heading = "Driver")]
-    pub(crate) max_head_speed: Option<u16>,
+    #[arg(
+        long,
+        value_name = "N",
+        // clap checks the range first so that its message gives it ("49 is not in
+        // 50..=1000"); `HeadSpeed::new` then accepts every value it passes.
+        value_parser = clap::value_parser!(u16).range(50..=1000).try_map(HeadSpeed::new),
+        help_heading = "Driver"
+    )]
+    pub(crate) max_head_speed: Option<HeadSpeed>,
 
     /// Readings per patch the head speed allows for (tolerance ExpectedReads, 1 to 50)
     #[arg(long, value_name = "N", help_heading = "Driver")]
@@ -390,7 +411,7 @@ impl DriverArgs {
             |option: &str, error: dtp70::OptionError| CliError::Usage(format!("{option}: {error}"));
         let mut options = Options { trigger, ..Options::default() };
         if let Some(speed) = self.max_head_speed {
-            options.set_max_head_speed(speed).map_err(|error| usage("--max-head-speed", error))?;
+            options.max_head_speed = speed;
         }
         if let Some(reads) = self.expected_reads {
             options
@@ -508,8 +529,14 @@ pub struct ReadArgs {
     ///
     /// The sheets from N on are read even if the partial file holds them. A
     /// read that leaves sheets out writes OUTPUT.partial, not OUTPUT.
-    #[arg(short, long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..), help_heading = "Sheets")]
-    pub sheet: Option<u32>,
+    #[arg(
+        short,
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u32).range(1..).try_map(SheetNumber::try_from),
+        help_heading = "Sheets"
+    )]
+    pub sheet: Option<SheetNumber>,
 
     /// Continue a read that stopped: take the sheets in OUTPUT.partial
     ///
@@ -580,16 +607,28 @@ pub struct ChartArgs {
     ///
     /// Smaller patches put more on a sheet and leave less room for a sheet
     /// that lies askew: a reading spot is 3.4 mm wide.
-    #[arg(long, value_name = "MM", default_value_t = DEFAULT_PATCH_MM, help_heading = "Layout")]
-    pub patch_size: f64,
+    #[arg(
+        long,
+        value_name = "MM",
+        value_parser = parse_millimetres,
+        default_value = DEFAULT_PATCH_TEXT.as_str(),
+        help_heading = "Layout"
+    )]
+    pub patch_size: Millimetres,
 
     /// What the printer leaves unprinted at the paper's edges, mm
     ///
     /// The paper beside the alignment bars is kept clear for this or
     /// 10 mm, whichever is more, and the labels end this far above the
     /// trailing edge.
-    #[arg(long, value_name = "MM", default_value_t = DEFAULT_MARGIN_MM, help_heading = "Layout")]
-    pub margin: f64,
+    #[arg(
+        long,
+        value_name = "MM",
+        value_parser = parse_millimetres,
+        default_value = DEFAULT_MARGIN_TEXT.as_str(),
+        help_heading = "Layout"
+    )]
+    pub margin: Millimetres,
 
     /// Place the patches in the order of the .ti1, not in a random order
     #[arg(long, help_heading = "Patch order")]

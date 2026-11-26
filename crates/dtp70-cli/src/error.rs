@@ -19,6 +19,7 @@ use crate::generate::TooManyPasses;
 use crate::generate::patches::PatchSetError;
 use crate::output::OutputError;
 use crate::output::partial::PartialError;
+use crate::read::SheetNumber;
 
 /// How the program ends. The numbers are part of the interface and are listed
 /// in `dtp70 --help` and `docs/reference.md`.
@@ -213,7 +214,7 @@ pub enum InputError {
     #[error("--sheet {sheet}: the chart has {count} sheet{}", if *.count == 1 { "" } else { "s" })]
     NoSuchSheet {
         /// The sheet asked for.
-        sheet: usize,
+        sheet: SheetNumber,
         /// Sheets in the chart.
         count: usize,
     },
