@@ -1,6 +1,6 @@
 //! The print file: a PDF of filled rectangles and short labels.
 //!
-//! Only what a chart needs is written: pages of one size, rectangles filled
+//! Only what a chart needs is written: pages of a given paper, rectangles filled
 //! with a device colour (`DeviceGray`, `DeviceRGB` or `DeviceCMYK`, with no
 //! profile attached, so the numbers reach the printer as they are), and text
 //! in Courier, one of the fonts every PDF reader has. The geometry is vector,
@@ -170,8 +170,9 @@ impl Page {
     }
 }
 
-/// The bytes of a PDF with these pages, all of the paper of the first.
-/// `title` is the document's title, and `producer` the program that made it.
+/// The bytes of a PDF with these pages, in order, each with the media box of
+/// its own paper (a chart's pages are all of one paper). `title` is the
+/// document's title, and `producer` the program that made it.
 #[must_use]
 pub fn document(title: &str, producer: &str, pages: &[Page]) -> Vec<u8> {
     // A chart has a few sheets (at most MAX_PASSES passes), far from i32::MAX objects.

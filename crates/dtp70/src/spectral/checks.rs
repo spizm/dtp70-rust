@@ -120,10 +120,13 @@ pub struct DarkReference {
 
 impl DarkReference {
     /// Converts the samples of the dark reference stream (the header excluded) with the
-    /// calibration of the moment and finds the band with the largest mean, in percent.
-    /// With no band above -1e9 (only NaN values) the result is band 0 at -1e9 %.
+    /// calibration of the moment and finds the band with the largest mean, in percent (the
+    /// first such band if several share it).
     ///
     /// # Errors
+    ///
+    /// [`CalibrationError::DarkReferenceNotFinite`] if a band's mean is NaN or infinite,
+    /// naming the first such band: a non-finite mean cannot be judged against the limit.
     ///
     /// [`CalibrationError::NoWhiteCalibration`] if there are no samples. Deliberately not
     /// [`CalibrationError::DarkReferenceHigh`]: no reading was judged, so "reads above
@@ -145,14 +148,21 @@ impl DarkReference {
             }
         }
         let sample_count = samples.len() as f64;
-        let mut largest = Self { max_percent: -1e9, band: Band::ALL[0] };
-        for (band, &sum) in Band::ALL.into_iter().zip(&band_sum) {
-            let mean_percent = PERCENT_PER_FRACTION * sum / sample_count;
-            if mean_percent > largest.max_percent {
-                largest = Self { max_percent: mean_percent, band };
-            }
+        let means = PerBand::new(band_sum).map(|sum| PERCENT_PER_FRACTION * sum / sample_count);
+        if let Some((band, _)) = means.iter().find(|(_, mean)| !mean.is_finite()) {
+            return Err(CalibrationError::DarkReferenceNotFinite { band });
         }
-        Ok(largest)
+        // Every mean is finite, so `>` orders them. A later band replaces the largest only
+        // if strictly greater, so the first band wins a tie.
+        let [first, rest @ ..] = Band::ALL.map(|band| (band, means[band]));
+        let (band, max_percent) =
+            rest.into_iter().fold(
+                first,
+                |largest, candidate| {
+                    if candidate.1 > largest.1 { candidate } else { largest }
+                },
+            );
+        Ok(Self { max_percent, band })
     }
 
     /// Whether the reading passes.
@@ -405,6 +415,23 @@ mod tests {
         assert_eq!(at_limit.check(), Ok(at_limit));
         let above = DarkReference { max_percent: 2.0_f64.next_up(), band: Band::ALL[3] };
         assert_eq!(above.check(), Err(CalibrationError::DarkReferenceHigh));
+    }
+
+    #[test]
+    fn a_dark_reference_that_is_not_a_number_fails() {
+        // Hand-made: a lamp-off dark of NaN counts makes every band's mean NaN, which
+        // must fail rather than pass the 2 % limit (NaN compares false with it).
+        let calibration = ScanCalibration::from_full_calibration(
+            &flat_average(f64::NAN, 490.0, 0.0),
+            &flat_average(50.0, 53_000.0, 0.0),
+            &flat_average(10_000.0, 53_400.0, 0.0),
+            &flat_average(10_000.0, 53_400.0, 0.0),
+        );
+        let samples = [flat_sample(100, 53_400, 0.0)];
+        assert_eq!(
+            DarkReference::measure(&calibration, &flat_constants(), &samples),
+            Err(CalibrationError::DarkReferenceNotFinite { band: Band::ALL[0] })
+        );
     }
 
     #[test]

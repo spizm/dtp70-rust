@@ -76,9 +76,9 @@ dtp70 [-v|-vv|-vvv] [-q] <command>
 ```
 
 `-v` (repeatable) and `-q` set what is shown on standard error: `-q` errors
-only; the default adds warnings; `-v` adds a line per step of the instrument;
-`-vv` every command and reply; `-vvv` every USB packet. They work before or
-after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
+only; the default adds warnings (`warning: ...`, every command's); `-v` adds a
+line per step of the instrument; `-vv` every command and reply; `-vvv` every
+USB packet. They work before or after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
 `dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB;
 `dtp70 chart` reads and writes files and never opens USB.
 

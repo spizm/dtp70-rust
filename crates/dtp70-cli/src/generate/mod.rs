@@ -476,11 +476,11 @@ pub fn chart<K: Console>(
     let set = PatchSet::parse(&text)
         .map_err(|error| InputError::Patches { path: args.patches.clone(), error })?;
     if !set.has_expected_xyz() {
-        console.warn(&format!(
-            "warning: {} has no XYZ_X, XYZ_Y and XYZ_Z fields: a read of this chart cannot \
-             tell when the wrong sheet is in the feeder",
+        log::warn!(
+            "{} has no XYZ_X, XYZ_Y and XYZ_Z fields: a read of this chart cannot tell when the \
+             wrong sheet is in the feeder",
             args.patches.display()
-        ));
+        );
     }
 
     let created = now();

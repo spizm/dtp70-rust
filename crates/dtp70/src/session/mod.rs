@@ -26,7 +26,7 @@
 //!
 //! A button hold makes the firmware eject the sheet, switch the lamp off and set the LED
 //! idle by itself, then answer every command with status 0x14 for a few seconds.
-//! [`wait_button_release`] waits that out, polling with `IS 01` (or `XY`), so that the
+//! [`wait_button_release`](panel::wait_button_release) waits that out, polling with `IS 01` (or `XY`), so that the
 //! commands after it are not refused.
 
 mod page;

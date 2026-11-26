@@ -37,8 +37,10 @@ use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 /// retried.
 pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Shortest read timeout. A read that times out makes the macOS USB layer send a
-/// clear-halt to the instrument, so the endpoint is never polled with short timeouts.
+/// Shortest timeout of one packet read: when less of an exchange's timeout remains, the
+/// read still waits this long, so an exchange can end up to 1 s past its timeout. The USB
+/// transport does not cancel a read that times out; the pending read carries over to the
+/// next. The 1 s is taken as given, not varied on the instrument.
 pub(crate) const MIN_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Largest stream data kept, bytes: 20,000 records of 40 bytes. Beyond it the frames are

@@ -38,9 +38,10 @@ impl PageCalibration {
     /// In order:
     ///
     /// 1. `MR`; `SR 100`; `CS 1` (the lamp timer `t1`).
-    /// 2. The darks at the dark reference: [the calibration move](super::CALIBRATION_PRE_MOVE_X)
-    ///    to `ML 02`; `LM 00`, `CS 25` (the lamp-off dark `F`); `LM 01`, `CS 25` (the
-    ///    lamp-on dark `BR`, its samples kept).
+    /// 2. The darks at the dark reference: [the calibration
+    ///    move](super::location::move_to_calibration_location) to `ML 02`; `LM 00`,
+    ///    `CS 25` (the lamp-off dark `F`); `LM 01`, `CS 25` (the lamp-on dark `BR`, its
+    ///    samples kept).
     /// 3. An abort check.
     /// 4. The whites at the plaque: the calibration move to `ML 01`; `CS 1` (`t2`); the
     ///    warm-up `CS n` if [`warmup_reading_count`] asks for one (readings discarded);
@@ -66,7 +67,8 @@ impl PageCalibration {
     /// ([`CalibrationError::LampDim`](crate::error::CalibrationError::LampDim),
     /// [`CalibrationError::SensorChannelLow`](crate::error::CalibrationError::SensorChannelLow)),
     /// the dark reference check's
-    /// ([`CalibrationError::DarkReferenceHigh`](crate::error::CalibrationError::DarkReferenceHigh)),
+    /// ([`CalibrationError::DarkReferenceHigh`](crate::error::CalibrationError::DarkReferenceHigh),
+    /// [`CalibrationError::DarkReferenceNotFinite`](crate::error::CalibrationError::DarkReferenceNotFinite)),
     /// then [`CalibrationError::UvFilterMismatch`](crate::error::CalibrationError::UvFilterMismatch)
     /// or [`CalibrationError::BackerMismatch`](crate::error::CalibrationError::BackerMismatch).
     pub(crate) fn calibrate_full<T: Transport, C: Clock>(

@@ -49,7 +49,7 @@ pub(crate) fn open_session<C: Connect, K: Console>(
     let dtp70 = connect.start(selector, options).map_err(CliError::NoInstrument)?;
     let session = Session { dtp70, hold };
     if console.interrupt_requested() {
-        warn_on_close_error(console, close_session(session));
+        warn_on_close_error(close_session(session));
         return Err(CliError::Interrupted { instrument_opened: true });
     }
     Ok(session)
@@ -64,13 +64,13 @@ pub(crate) fn close_session<T: Transport, C: Clock>(session: Session<T, C>) -> R
     closed
 }
 
-/// Shows a failed close, unless the session was already dead (a read has
-/// told the operator then).
-pub(crate) fn warn_on_close_error<K: Console>(console: &mut K, closed: Result<(), Error>) {
+/// Logs a failed close as a warning, unless the session was already dead (a
+/// read has told the operator then).
+pub(crate) fn warn_on_close_error(closed: Result<(), Error>) {
     match closed {
         Ok(()) => {}
         Err(error) if error.is_session_dead() => log::debug!("the session was dead: {error}"),
-        Err(error) => console.warn(&format!("warning: closing the session: {error}")),
+        Err(error) => log::warn!("closing the session: {error}"),
     }
 }
 
@@ -97,7 +97,7 @@ pub fn info<C: Connect, K: Console>(
     let report = InfoReport::of(&session.dtp70);
     let closed = close_session(session);
     if console.interrupt_requested() {
-        warn_on_close_error(console, closed);
+        warn_on_close_error(closed);
         return Err(CliError::Interrupted { instrument_opened: true });
     }
     console.say(&if args.json { report.to_json() } else { report.to_text() });
@@ -122,7 +122,7 @@ pub fn eject<C: Connect, K: Console>(
     let session = open_session(connect, console, &args.device.selector(), options)?;
     let closed = close_session(session);
     if console.interrupt_requested() {
-        warn_on_close_error(console, closed);
+        warn_on_close_error(closed);
         return Err(CliError::Interrupted { instrument_opened: true });
     }
     closed.map_err(CliError::Instrument)?;
@@ -180,12 +180,12 @@ pub fn head<C: Connect, K: Console>(
     };
     let closed = close_session(session);
     if let Err(error) = moved {
-        warn_on_close_error(console, closed);
+        warn_on_close_error(closed);
         return Err(CliError::Head(error));
     }
     console.say(done);
     if console.interrupt_requested() {
-        warn_on_close_error(console, closed);
+        warn_on_close_error(closed);
         return Err(CliError::Interrupted { instrument_opened: true });
     }
     closed.map_err(CliError::Instrument)

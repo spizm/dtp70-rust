@@ -79,7 +79,6 @@ fn the_test_patch_set_is_laid_out_on_letter() {
     ] {
         assert!(said.contains(line), "{line:?} not in\n{said}");
     }
-    assert!(run.console.warned().is_empty());
 }
 
 #[test]
@@ -131,7 +130,6 @@ fn the_chart_made_is_read_on_the_simulated_instrument() {
     assert!(result.contains("\nNUMBER_OF_SETS 400\n"), "{}", &result[..600]);
     assert!(result.contains("\nTARGET_INSTRUMENT \"X-Rite DTP70\"\n"));
     assert!(!work.exists("out.ti3.partial"));
-    assert!(read.console.warned().is_empty(), "{:?}", read.console.warned());
 }
 
 #[test]
@@ -210,8 +208,10 @@ fn the_three_files_must_be_three() {
     assert_eq!(work.listing(), ["dir.ti2", "set.ti1"]);
 }
 
+/// The warning this patch set draws goes to the log; `binary.rs` checks that
+/// it is printed, and that `-q` silences it.
 #[test]
-fn a_patch_set_without_expected_xyz_is_made_with_a_warning() {
+fn a_patch_set_without_expected_xyz_is_made() {
     let work = Work::new();
     let patches = work.write(
         "plain.ti1",
@@ -220,9 +220,6 @@ fn a_patch_set_without_expected_xyz_is_made_with_a_warning() {
     );
     let run = chart(&["--no-random", &patches, &work.arg("k.ti2")]);
     run.result.as_ref().unwrap();
-    let warned = run.console.warned();
-    assert_eq!(warned.len(), 1);
-    assert!(warned[0].contains("has no XYZ_X, XYZ_Y and XYZ_Z fields"), "{warned:?}");
     let made = Chart::parse(&work.read("k.ti2")).unwrap();
     assert_eq!(made.device_fields(), ["GRAY_K"]);
     assert!(!made.has_expected_xyz());
