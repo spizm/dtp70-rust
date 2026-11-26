@@ -16,8 +16,8 @@ use std::collections::VecDeque;
 use crate::error::CalibrationError;
 use crate::protocol::command::ReadingCount;
 use crate::spectral::bands::{PerBand, Spectrum};
-use crate::spectral::constants::SpectralConstants;
-use crate::spectral::interpolate::{self, Row};
+use crate::spectral::constants::{SpectralConstants, nominal_wavelengths};
+use crate::spectral::interpolate;
 use crate::spectral::lamp_timer::{LampTime, MS_PER_UNIT, Sample};
 
 /// A difference or divisor whose magnitude is not above this is not divided by.
@@ -440,8 +440,7 @@ impl ScanCalibration {
         let reference_indicator = self.whites.oldest().indicator(indicator);
         let reference_white = &self.whites.oldest().counts;
 
-        // The resampling kernel takes the channel values and their grid as arrays.
-        let channel_reflectance: Row = PerBand::from_fn(|band| {
+        let channel_reflectance = PerBand::from_fn(|band| {
             let mut counts = f64::from(sample.reading.counts[band]) - self.dark_offset()[band];
             let mut lamp_divisor = 1.0;
             if reference_indicator != 0.0 {
@@ -457,12 +456,10 @@ impl ScanCalibration {
             } else {
                 counts * constants.plaque_channel_reference()[band] / reference_white[band]
             }
-        })
-        .into_array();
+        });
 
-        let actual_grid = constants.wavelengths().as_array();
-        let nominal_reflectance = PerBand::from_fn(|band| {
-            let nominal_nm = f64::from(band.wavelength_nm());
+        let actual_grid = constants.wavelengths().per_band();
+        let nominal_reflectance = nominal_wavelengths().map(|nominal_nm| {
             interpolate::interpolate(actual_grid, &channel_reflectance, nominal_nm)
         });
 

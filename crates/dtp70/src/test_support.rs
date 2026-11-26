@@ -321,6 +321,14 @@ pub(crate) fn nominal_wavelengths_raw() -> PerBand<u32> {
     PerBand::from_fn(|band| 100 * u32::from(band.wavelength_nm()))
 }
 
+/// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm steps
+/// (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
+pub(crate) fn unit_like_wavelengths_raw() -> PerBand<u32> {
+    let mut raw = PerBand::from_fn(|band| 39_950 + 2_000 * u32::try_from(band.index()).unwrap());
+    raw[Band::ALL[13]] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
+    raw
+}
+
 /// The identity matrix as raw cross-talk entries (1.0 is 10,000,000 raw), in the blob's
 /// layout.
 pub(crate) fn identity_cross_talk_raw() -> [[i32; Band::COUNT]; Band::COUNT] {

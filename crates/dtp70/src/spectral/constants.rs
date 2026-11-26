@@ -8,7 +8,7 @@
 
 use crate::error::CalibrationError;
 use crate::spectral::bands::PerBand;
-use crate::spectral::interpolate::{self, Matrix, Row};
+use crate::spectral::interpolate::{self, Matrix};
 use crate::units::Band;
 
 /// An actual channel wavelength may differ from its nominal band by this much, nm (a driver
@@ -72,6 +72,12 @@ impl ChannelWavelengths {
     #[must_use]
     pub fn nanometres(&self, band: Band) -> f64 {
         self.0[band]
+    }
+
+    /// All 16, by band, nm.
+    #[must_use]
+    pub(crate) const fn per_band(&self) -> &PerBand<f64> {
+        &self.0
     }
 
     /// All 16, band 0 first, nm.
@@ -207,6 +213,7 @@ impl SpectralConstants {
     ) -> Result<Self, CalibrationError> {
         let nominal = nominal_wavelengths();
         let plaque_in_channel_space = interpolate::solve(&cross_talk.matrix(), plaque.as_array())
+            .map(PerBand::new)
             .ok_or(CalibrationError::SingularCrossTalk)?;
         let plaque_channel_reference = wavelengths
             .0
@@ -241,8 +248,8 @@ impl SpectralConstants {
 }
 
 /// The nominal band wavelengths, nm.
-pub(crate) fn nominal_wavelengths() -> Row {
-    Band::ALL.map(|band| f64::from(band.wavelength_nm()))
+pub(crate) fn nominal_wavelengths() -> PerBand<f64> {
+    PerBand::from_fn(|band| f64::from(band.wavelength_nm()))
 }
 
 #[cfg(test)]
@@ -253,15 +260,9 @@ pub(crate) fn nominal_wavelengths() -> Row {
 )]
 mod tests {
     use super::*;
-    use crate::test_support::{identity_cross_talk_raw, nominal_wavelengths_raw};
-
-    /// Raw `FS` replies like the unit's in `frame-06.log`: 399.50 to 699.50 nm in 20 nm
-    /// steps (each channel 0.5 nm below nominal), except 657.30 nm in the 660 nm channel.
-    fn unit_like_wavelengths_raw() -> PerBand<u32> {
-        let mut raw = PerBand::from_fn(|band| 39_950 + 2_000 * band.index() as u32);
-        raw[Band::ALL[13]] = 65_730; // the 660 nm channel (index 13) reads 657.30 nm
-        raw
-    }
+    use crate::test_support::{
+        identity_cross_talk_raw, nominal_wavelengths_raw, unit_like_wavelengths_raw,
+    };
 
     #[test]
     fn wavelengths_are_scaled_by_a_hundred() {

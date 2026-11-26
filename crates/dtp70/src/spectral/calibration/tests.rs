@@ -6,7 +6,7 @@
 use super::*;
 use crate::spectral::constants::{ChannelWavelengths, CrossTalk, PlaqueReflectance};
 use crate::spectral::test_data::{flat_average, flat_sample};
-use crate::test_support::flat_spectral_constants;
+use crate::test_support::{flat_spectral_constants, unit_like_wavelengths_raw};
 use crate::units::Band;
 
 fn band(index: usize) -> Band {
@@ -337,8 +337,7 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
     // error. Hand-made constants shaped like the unit's: FS 399.5 to 699.5 with the 660 nm
     // channel at 657.3, a smooth plaque 0.78 to 0.86, and a cross-talk matrix with 0.975 on
     // the diagonal and the rest of the row spread over the two neighbours.
-    let mut fs = PerBand::from_fn(|band| 39_950 + 2_000 * u32::try_from(band.index()).unwrap());
-    fs[band(13)] = 65_730;
+    let fs = unit_like_wavelengths_raw();
     let plaque_raw =
         PerBand::from_fn(|band| 78_000_000 + 8_000_000 * i32::try_from(band.index()).unwrap() / 15);
     let mut cross_talk = [[0_i32; 16]; 16];

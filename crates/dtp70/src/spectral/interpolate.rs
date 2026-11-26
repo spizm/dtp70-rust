@@ -7,6 +7,7 @@
 
 use nalgebra::{SMatrix, SVector};
 
+use crate::spectral::PerBand;
 use crate::units::Band;
 
 /// A set of 16 values, one per channel.
@@ -45,7 +46,8 @@ fn polynomial(points: &[(f64, f64)], xv: f64) -> f64 {
 ///
 /// The result is clamped at 0 from below; at a node it is the node's value. A NaN `xv`
 /// gives NaN.
-pub(crate) fn interpolate(x: &Row, y: &Row, xv: f64) -> f64 {
+pub(crate) fn interpolate(x: &PerBand<f64>, y: &PerBand<f64>, xv: f64) -> f64 {
+    let (x, y) = (x.as_array(), y.as_array());
     let mut points = [(0.0, 0.0); Band::COUNT];
     for (point, (&px, &py)) in points.iter_mut().zip(x.iter().zip(y)) {
         *point = (px, py);
@@ -91,6 +93,11 @@ pub(crate) fn solve(matrix: &Matrix, rhs: &Row) -> Option<Row> {
 mod tests {
     use super::*;
 
+    /// [`interpolate`] over plain arrays.
+    fn at(x: &Row, y: &Row, xv: f64) -> f64 {
+        interpolate(&PerBand::new(*x), &PerBand::new(*y), xv)
+    }
+
     /// Abscissae 400 + 20 i - 0.5, y quadratic in x.
     fn quadratic_points() -> (Row, Row) {
         let x: Row = std::array::from_fn(|i| 400.0 + 20.0 * i as f64 - 0.5);
@@ -102,23 +109,23 @@ mod tests {
     fn interpolation_is_exact_at_the_nodes() {
         let (x, y) = quadratic_points();
         for i in 0..16 {
-            assert!((interpolate(&x, &y, x[i]) - y[i]).abs() < 1e-12, "node {i}");
+            assert!((at(&x, &y, x[i]) - y[i]).abs() < 1e-12, "node {i}");
         }
     }
 
     #[test]
     fn interpolation_is_cubic_inside_and_linear_beyond_the_ends() {
         let (x, y) = quadratic_points();
-        assert!((interpolate(&x, &y, 510.0) - (0.1 + 0.51 + 0.2601)).abs() < 1e-9);
+        assert!((at(&x, &y, 510.0) - (0.1 + 0.51 + 0.2601)).abs() < 1e-9);
         let beyond = y[15] + (y[15] - y[14]) / 20.0 * 0.5;
-        assert!((interpolate(&x, &y, 700.0) - beyond).abs() < 1e-12);
+        assert!((at(&x, &y, 700.0) - beyond).abs() < 1e-12);
     }
 
     #[test]
     fn interpolation_is_clamped_at_zero() {
         let (x, mut y) = quadratic_points();
         y[0] = -0.5;
-        assert_eq!(interpolate(&x, &y, 380.0), 0.0);
+        assert_eq!(at(&x, &y, 380.0), 0.0);
     }
 
     #[test]
@@ -127,16 +134,16 @@ mod tests {
         // point (x[0] < 400 <= x[1]) and the point above x[14] are exact.
         let x: Row = std::array::from_fn(|i| 399.5 + 20.0 * i as f64);
         let y = x.map(|x| x * x / 1e5);
-        assert!((interpolate(&x, &y, 410.0) - 410.0 * 410.0 / 1e5).abs() < 1e-12);
-        assert!((interpolate(&x, &y, 690.0) - 690.0 * 690.0 / 1e5).abs() < 1e-12);
+        assert!((at(&x, &y, 410.0) - 410.0 * 410.0 / 1e5).abs() < 1e-12);
+        assert!((at(&x, &y, 690.0) - 690.0 * 690.0 / 1e5).abs() < 1e-12);
         // Between the first two points but at or below x[1]: quadratic through 0..=2.
-        assert!((interpolate(&x, &y, 419.5) - y[1]).abs() < 1e-12);
+        assert!((at(&x, &y, 419.5) - y[1]).abs() < 1e-12);
     }
 
     #[test]
     fn a_nan_abscissa_does_not_panic() {
         let (x, y) = quadratic_points();
-        assert!(interpolate(&x, &y, f64::NAN).is_nan());
+        assert!(at(&x, &y, f64::NAN).is_nan());
     }
 
     fn identity() -> Matrix {
