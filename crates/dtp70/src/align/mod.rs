@@ -38,7 +38,8 @@ mod mapping;
 )]
 mod tests;
 
-pub(crate) use edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
+pub(crate) use edge::AlignmentDivisor;
+use edge::{AlignmentSample, EdgeKind, decode_records, find_edge};
 pub(crate) use mapping::{ChartMapping, InstrumentPoint, NotFiniteTicks};
 
 use log::{debug, info};
@@ -64,20 +65,20 @@ pub(crate) const RUNUP_TICKS: i32 = 61;
 
 /// Largest plausible forward offset, either sign, mm (about 0.8 mm on the unit). More
 /// means one of the two scans took another crossing. A driver rule.
-pub(crate) const MAX_FORWARD_OFFSET_MM: f64 = 2.0;
+const MAX_FORWARD_OFFSET_MM: f64 = 2.0;
 
 /// Lowest chart y an edge scan starts at, mm.
 pub(crate) const MIN_SCAN_Y_MM: f64 = 25.4;
 
 /// After an `AS`, the head must have stopped this close to the scan's end, ticks.
-pub(crate) const END_TOLERANCE_TICKS: u32 = 2;
+const END_TOLERANCE_TICKS: u32 = 2;
 
 /// Some record of an `AS` must reach this, counts; else the lamp is taken to be off.
-pub(crate) const DARK_MAX_COUNTS: i32 = 300;
+const DARK_MAX_COUNTS: i32 = 300;
 
 /// The first and last records of an `AS` must lie this close to the scan's start and
 /// end, ticks: a check of the record units assumed.
-pub(crate) const POSITION_TOLERANCE_TICKS: f64 = 3.0;
+const POSITION_TOLERANCE_TICKS: f64 = 3.0;
 
 /// The X positions the top-edge search tries per pass, in probe steps from the mark's
 /// centre.
@@ -488,9 +489,8 @@ pub(crate) struct ForwardOffset {
 /// An edge window's outcome, once planned and, if allowed, scanned.
 #[derive(Debug, Clone, PartialEq)]
 enum WindowScan {
-    /// Scanned (the move and scan were sent): the edge, and for the forward-offset pair
-    /// the offset; `None` if no edge was found.
-    Scanned(Option<(InstrumentPoint, Option<ForwardOffset>)>),
+    /// Scanned (the move and scan were sent): the edge; `None` if no edge was found.
+    Scanned(Option<InstrumentPoint>),
     /// The forward-offset pair was sent with this run-out: its edge and offset, `None`
     /// if a scan had no edge, or its error.
     Pair {
@@ -625,7 +625,7 @@ fn scan_edge_window<T: Transport, C: Clock>(
     }
     let scan = AlignmentScan::new(direction, steps)?;
     let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?;
-    Ok(WindowScan::Scanned(edge.map(|edge| (edge, None))))
+    Ok(WindowScan::Scanned(edge))
 }
 
 /// The top-edge search for one mark: scans top to bottom over `window_mm` centred on
@@ -668,7 +668,7 @@ fn search_top_edge<T: Transport, C: Clock>(
                     last_refusal = Some(error);
                     continue;
                 }
-                Ok(WindowScan::Scanned(Some((edge, _)))) => {
+                Ok(WindowScan::Scanned(Some(edge))) => {
                     debug!(
                         "dtp70: top edge at x {probe_x:.2} mm (window {window_mm:.0} mm): \
                          {:.2} {:.2} ticks",

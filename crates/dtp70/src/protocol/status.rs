@@ -28,7 +28,7 @@ pub const FIRST_HOST_CODE: u8 = 0x80;
 
 /// Who raises a status code, as far as is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StatusOrigin {
+enum StatusOrigin {
     /// The firmware.
     Instrument,
     /// A driver's checks on the host, never the firmware: not expected from the
@@ -469,7 +469,7 @@ impl InstrumentStatus {
 
     /// Who raises the code.
     #[must_use]
-    pub const fn origin(self) -> StatusOrigin {
+    const fn origin(self) -> StatusOrigin {
         match self {
             Self::BadCommand | Self::BadParameters | Self::UserAbort => StatusOrigin::Instrument,
             Self::LampLife

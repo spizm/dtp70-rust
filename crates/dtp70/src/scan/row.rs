@@ -18,25 +18,25 @@ use crate::units::{HeadSpeed, Millimetres, OutOfRange, ScaleFactors, XTicks, YTi
 /// `ExpectedReads` readings and one fewer. With the margin it holds at least
 /// `ExpectedReads` readings whatever the phase, with 0.4 of a step (0.6 mm at `HS 599`) to
 /// spare for timing and rotation.
-pub(crate) const READ_MARGIN_STEPS: f64 = 0.4;
+const READ_MARGIN_STEPS: f64 = 0.4;
 
 /// Rounds of run-up shortening before a row is refused.
-pub(crate) const RUNUP_FIT_ROUNDS: u32 = 4;
+const RUNUP_FIT_ROUNDS: u32 = 4;
 
 /// A row sample may lie this far off the box of the line the `MS` was asked for, ticks.
-pub(crate) const ROW_SAMPLE_TOLERANCE_TICKS: f64 = 2.0;
+const ROW_SAMPLE_TOLERANCE_TICKS: f64 = 2.0;
 
 /// A row sample whose side sensor reads below this was read with the lamp off (it reads
 /// about 53,400 with the lamp on and 490 off).
-pub(crate) const LAMP_ON_MIN_SIDE_SENSOR: u16 = 10_000;
+const LAMP_ON_MIN_SIDE_SENSOR: u16 = 10_000;
 
 /// A step between consecutive readings larger than this many expected steps means
 /// readings are missing...
-pub(crate) const GAP_STEP_FACTOR: f64 = 1.5;
+const GAP_STEP_FACTOR: f64 = 1.5;
 
 /// ... if it is also larger than one expected step by at least this many ticks
 /// (positions are whole ticks).
-pub(crate) const GAP_MIN_EXTRA_TICKS: f64 = 2.0;
+const GAP_MIN_EXTRA_TICKS: f64 = 2.0;
 
 /// The head speed rule: `ExpectedReads + 1 +` [`READ_MARGIN_STEPS`] reading steps across
 /// the patch window ([`patch_window`]), in ticks/s, not truncated. Capped at

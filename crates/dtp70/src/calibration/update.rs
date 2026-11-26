@@ -17,10 +17,10 @@ use crate::units::HeadSpeed;
 
 /// The recalibration interval grows by this much after every update, up to `RecalTime`,
 /// seconds.
-pub(crate) const RECALIBRATION_INTERVAL_STEP_S: f64 = 3.0;
+const RECALIBRATION_INTERVAL_STEP_S: f64 = 3.0;
 
 /// Whether an update is due is checked after every this many rows.
-pub(crate) const RECALIBRATION_CHECK_ROWS: usize = 2;
+const RECALIBRATION_CHECK_ROWS: usize = 2;
 
 /// Milliseconds per second, for whole host milliseconds to seconds.
 const MS_PER_S: f64 = 1000.0;

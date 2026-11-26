@@ -18,11 +18,11 @@ use crate::units::{Celsius, XTicks, YTicks};
 
 /// A stream header reporting the lamp above this temperature starts the cool-down. Taken as
 /// given, not varied on the instrument.
-pub(crate) const LAMP_HOT: Celsius = Celsius(50.0);
+const LAMP_HOT: Celsius = Celsius(50.0);
 
 /// The cool-down ends when `MT` reads this temperature or less. Taken as given, not varied
 /// on the instrument.
-pub(crate) const LAMP_COOLED: Celsius = Celsius(48.0);
+const LAMP_COOLED: Celsius = Celsius(48.0);
 
 /// The longest wait for the lamp to cool, a safety limit of the driver: the lamp stays on
 /// through the wait and starts no new lamp timer epoch, so the wait must stay under the
@@ -34,10 +34,10 @@ pub(crate) const COOLDOWN_MAX_WAIT: Duration = Duration::from_secs(150);
 
 /// Interval between the `MT` polls of the cool-down. Taken as given, not varied on the
 /// instrument.
-pub(crate) const COOLDOWN_POLL_INTERVAL: Duration = Duration::from_secs(10);
+const COOLDOWN_POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 /// The head's move away from the park location while the lamp cools, `MH +50 0`.
-pub(crate) const COOLDOWN_PARK_DX: XTicks = XTicks::new(50);
+const COOLDOWN_PARK_DX: XTicks = XTicks::new(50);
 
 /// A `CS` or `MS` stream with every reading stamped with its unwrapped lamp time.
 #[derive(Debug, Clone, PartialEq)]

@@ -22,45 +22,23 @@ use crate::units::Celsius;
 
 /// Highest lamp temperature at which a page is started: above it the page is refused
 /// before anything moves. A safety limit of the driver.
-pub(crate) const PAGE_START_LAMP_MAX: Celsius = Celsius(48.0);
+const PAGE_START_LAMP_MAX: Celsius = Celsius(48.0);
 
 /// Most `EP`s sent for one eject: an `EP` answered with an instrument error is sent again
 /// (such an error has never been seen).
-pub(crate) const EJECT_ATTEMPTS: u32 = 3;
+const EJECT_ATTEMPTS: u32 = 3;
 
 /// Pause before an `EP` is sent again.
-pub(crate) const EJECT_RETRY_PAUSE: Duration = Duration::from_millis(500);
+const EJECT_RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 /// A page start that failed, by how far it got.
 #[derive(Debug, Clone, PartialEq)]
-pub enum GripFailure {
+enum GripFailure {
     /// The page ended before `GP` was sent (the `MT` query failed, or the lamp is too
     /// warm): nothing moved.
     BeforeGrip(Error),
     /// `GP` was sent and failed (or killed the session): a sheet may be gripped.
     GripSent(Error),
-}
-
-impl GripFailure {
-    /// Whether `GP` was sent.
-    #[must_use]
-    pub const fn grip_sent(&self) -> bool {
-        matches!(self, Self::GripSent(_))
-    }
-
-    /// The error.
-    #[must_use]
-    pub fn into_error(self) -> Error {
-        match self {
-            Self::BeforeGrip(error) | Self::GripSent(error) => error,
-        }
-    }
-}
-
-impl From<GripFailure> for Error {
-    fn from(failure: GripFailure) -> Self {
-        failure.into_error()
-    }
 }
 
 /// Grips the sheet for a page: reads the lamp temperature (`MT`) and refuses the page
@@ -81,7 +59,7 @@ impl From<GripFailure> for Error {
 ///
 /// [`GripFailure::BeforeGrip`] with the `MT` error or [`SheetError::LampTooHot`];
 /// [`GripFailure::GripSent`] with the `GP` error.
-pub(crate) fn grip_sheet<T: Transport, C: Clock>(
+fn grip_sheet<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<(), GripFailure> {
     let temperature = instrument.lamp_temperature().map_err(GripFailure::BeforeGrip)?;
@@ -225,7 +203,7 @@ pub(crate) fn finish_page<T: Transport, C: Clock>(
 /// Cleans up after an error in a page: lamp off and eject as [`finish_page`], with no
 /// result. Sends nothing on a dead session, nor after a button hold (the sheet and the
 /// lamp are then recorded as out and off).
-pub(crate) fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
+fn clean_up_failed_page<T: Transport, C: Clock>(instrument: &mut Instrument<T, C>) {
     if instrument.is_session_dead() {
         return;
     }
@@ -375,11 +353,11 @@ mod tests {
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         // 48.0625 C: just above the limit.
         temperature(&script, 769);
-        let failure = grip_sheet(&mut instrument).unwrap_err();
-        assert!(!failure.grip_sent());
         assert_eq!(
-            failure.into_error(),
-            Error::Sheet(SheetError::LampTooHot { temperature: Celsius(48.0625) })
+            grip_sheet(&mut instrument).unwrap_err(),
+            GripFailure::BeforeGrip(Error::Sheet(SheetError::LampTooHot {
+                temperature: Celsius(48.0625)
+            }))
         );
         assert_eq!(script.sent(), ["MT"]);
         // 48.0 C exactly is accepted.
@@ -423,7 +401,7 @@ mod tests {
         cool(&script);
         hold_reply(&script);
         let failure = grip_sheet(&mut instrument).unwrap_err();
-        assert!(failure.grip_sent());
+        assert!(matches!(failure, GripFailure::GripSent(_)));
         assert!(instrument.events().button_held());
     }
 
