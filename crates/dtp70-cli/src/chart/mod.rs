@@ -1,5 +1,4 @@
-//! A chart made by `dtp70 chart` or by `printtarg -i 70`, read from its
-//! `.ti2`.
+//! A chart, such as `dtp70 chart` makes, read from its `.ti2`.
 //!
 //! The `.ti2` lists the patches (id, location name, device values and the
 //! expected XYZ) and the keywords that say how they lie on paper: the steps
@@ -150,10 +149,8 @@ pub enum ChartError {
         /// Passes the patches need.
         needed: usize,
     },
-    /// An `XY_` keyword is missing: not a `printtarg -i 70` chart.
-    #[error(
-        "the chart has no {keyword} keyword: it is not a chart made with dtp70 chart (or printtarg -i 70)"
-    )]
+    /// An `XY_` keyword is missing: the chart was not laid out for the DTP70.
+    #[error("the chart has no {keyword} keyword: it is not a chart made with dtp70 chart")]
     MissingXyKeyword {
         /// The keyword.
         keyword: &'static str,

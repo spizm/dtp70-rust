@@ -123,8 +123,8 @@ fn format_exponent(value: f64) -> String {
 mod tests {
     use super::*;
 
-    /// Expected texts from the C project's `test_standalone.c`
-    /// (`test_cgats_syntax`, the `formats` table).
+    /// Argyll's number format, as the fixture `.ti3` files show it: 6
+    /// significant digits, in fixed point from about 1e-4 to 1e6.
     #[test]
     fn formats_match_argyll() {
         let cases = [

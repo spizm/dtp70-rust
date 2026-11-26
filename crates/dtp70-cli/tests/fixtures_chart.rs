@@ -59,7 +59,7 @@ fn the_calibration_sheet_is_one_sheet_in_location_order() {
 
 #[test]
 fn the_two_sheet_chart_has_a_short_last_sheet() {
-    // The 20 mm and 10 mm charts of the C project: 16 + 3 passes of 22, 400 patches.
+    // test400.ti2: 16 + 3 passes of 22, 400 patches.
     let chart = Chart::parse(&common::read("test400.ti2")).unwrap();
     let [first, second] = chart.sheets() else { panic!("two sheets expected") };
     assert_eq!((first.patch_count, first.first_patch, first.first_pass), (352, 0, 0));

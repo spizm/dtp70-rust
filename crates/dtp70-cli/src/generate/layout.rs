@@ -367,9 +367,10 @@ mod tests {
     }
 
     #[test]
-    fn the_layouts_read_on_the_unit() {
-        // ../dtp70/docs/chart-format.md section 5, the table of resulting layouts:
-        // paper, patch, passes x steps, XY_ORIGIN.
+    fn the_layouts_on_letter_and_a4() {
+        // Paper, patch, passes x steps, XY_ORIGIN, as docs/reference.md gives them.
+        // Letter at 10 mm is the layout read on the instrument (the fixture
+        // xerox-c600-rgb.ti2); A4 and 20 mm patches have not been printed and read.
         for (paper, patch, passes, steps, origin) in [
             (Paper::LETTER, 10.0, 17, 22, (-82.95, 47.7)),
             (Paper::A4, 10.0, 17, 24, (-80.0, 46.5)),

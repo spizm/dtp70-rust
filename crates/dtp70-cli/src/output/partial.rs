@@ -16,7 +16,7 @@
 //!   writes them (6 significant digits).
 //!
 //! The last two checks also cover a partial file without the fingerprint,
-//! such as one `dtp70read` wrote. A sheet counts only if all its patches are
+//! such as a `.ti3` from another program. A sheet counts only if all its patches are
 //! there; the other sheets are read again. The values taken from the file are
 //! its 6 significant digits.
 //!

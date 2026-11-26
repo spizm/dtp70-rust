@@ -701,7 +701,7 @@ fn a_bad_chart_is_refused_before_the_instrument_is_touched() {
     // A .ti3, not a .ti2.
     let message = refused(&common::read("calsheet.ti3"), "wrong.ti2");
     assert!(message.contains("is not a .ti2 file (it starts with CTI3, not CTI2)"), "{message}");
-    // Not made with printtarg -i 70.
+    // No DTP70 geometry: an XY_ keyword is missing.
     let text = calsheet_text().replace("XY_ORIGIN", "XX_ORIGIN");
     assert!(refused(&text, "no_origin.ti2").contains("no XY_ORIGIN keyword"));
     // Passes that do not cover the patches.

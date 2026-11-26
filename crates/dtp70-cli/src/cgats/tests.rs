@@ -1,5 +1,4 @@
-//! Tests of the CGATS reader and writer. Inputs and expectations follow
-//! `test_cgats_syntax` of the C project's `test_standalone.c`.
+//! Tests of the CGATS reader and writer.
 
 use super::*;
 

@@ -1,15 +1,15 @@
 //! Which patch is read where, checked against a truth that owes nothing to
 //! the crate's own ordering code.
 //!
-//! The truth comes from `../dtp70/docs/chart-format.md` sections 4 and 4.1
-//! alone: a patch's `SAMPLE_LOC` names its pass (the letter: `A` is the
-//! first pass of the chart) and its step (the number: 1 is the top row); the
-//! sheets take the passes in turn, as many as `PASSES_IN_STRIPS2` lists for
-//! each; a last pass may be part filled; `INDEX_ORDER` says whether the pass
-//! (`STRIP_THEN_PATCH`, `A1`) or the step (`PATCH_THEN_STRIP`, `1A`) is
-//! written first. The simulated pages are printed from that truth, each
-//! patch with its own grey, the rows of the `.ti2` are scrambled, and the
-//! result is checked patch by patch by `SAMPLE_ID`.
+//! The truth is the `.ti2` convention alone: a patch's `SAMPLE_LOC` names
+//! its pass (the letter: `A` is the first pass of the chart) and its step
+//! (the number: 1 is the top row); the sheets take the passes in turn, as
+//! many as `PASSES_IN_STRIPS2` lists for each; a last pass may be part
+//! filled; `INDEX_ORDER` says whether the pass (`STRIP_THEN_PATCH`, `A1`) or
+//! the step (`PATCH_THEN_STRIP`, `1A`) is written first. The simulated
+//! pages are printed from that truth, each patch with its own grey, the rows
+//! of the `.ti2` are scrambled, and the result is checked patch by patch by
+//! `SAMPLE_ID`.
 
 #![allow(
     clippy::unwrap_used,
@@ -82,8 +82,7 @@ struct Place {
     step: usize,
 }
 
-/// The place of a location, from the location and the chart's keywords only
-/// (chart-format.md sections 4 and 4.1).
+/// The place of a location, from the location and the chart's keywords only.
 fn place_of(location: &str, order: IndexOrder) -> Place {
     let letters: String = location.chars().filter(char::is_ascii_uppercase).collect();
     let digits: String = location.chars().filter(char::is_ascii_digit).collect();

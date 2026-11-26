@@ -78,7 +78,7 @@ impl ReadPlan {
     ///
     /// The calibration standard is `--calstd`, else the variable if it is
     /// exactly `XRDI`, `XRGA` or `GMDI` (anything else is ignored with a
-    /// warning, as Argyll's driver ignores it), else XRDI.
+    /// warning), else XRDI.
     ///
     /// # Errors
     ///

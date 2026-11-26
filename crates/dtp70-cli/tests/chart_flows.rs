@@ -1,6 +1,6 @@
-//! `dtp70 chart` end to end: the files it writes from the patch sets of the
-//! C project's charts (`../dtp70/chart/`, made with `targen`), and a read of
-//! the chart it made on the simulated instrument.
+//! `dtp70 chart` end to end: the files it writes from the fixture patch sets
+//! (made with `targen`), and a read of the chart it made on the simulated
+//! instrument.
 
 #![allow(
     clippy::unwrap_used,
@@ -34,11 +34,11 @@ fn fixture(name: &str) -> String {
 
 #[test]
 fn the_test_patch_set_is_laid_out_on_letter() {
-    // ../dtp70/chart/test400: 400 iRGB patches. The Letter layout is 17 passes of 22
-    // steps with XY_ORIGIN "-82.950000 47.700000" (../dtp70/docs/chart-format.md
-    // section 5). The fixture's .ti2 is printtarg's chart of the same patch set under an
-    // earlier rule (16 + 3 passes): the patches, the steps and the geometry along the
-    // feed are compared with it.
+    // test400.ti1: 400 iRGB patches. The Letter layout read on the instrument is 17
+    // passes of 22 steps with XY_ORIGIN "-82.950000 47.700000" (the fixture
+    // xerox-c600-rgb.ti2). The fixture test400.ti2 is a chart of the same patch set laid
+    // out as 16 + 3 passes: the patches, the steps and the geometry along the feed are
+    // compared with it.
     let work = Work::new();
     let run =
         chart(&["-p", "letter", "--seed", "214", &fixture("test400.ti1"), &work.arg("c.ti2")]);
@@ -84,7 +84,7 @@ fn the_test_patch_set_is_laid_out_on_letter() {
 
 #[test]
 fn a_cmyk_patch_set_with_spacer_tables_is_laid_out() {
-    // ../dtp70/chart/ramps: 176 CMYK patches and targen's two further tables.
+    // cmyk-ramps.ti1: 176 CMYK patches and targen's two further tables.
     let work = Work::new();
     let run = chart(&[
         "--paper",

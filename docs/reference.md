@@ -1,9 +1,8 @@
 # dtp70 reference
 
 The details behind the [README](../README.md): every command and option, what
-is sent to the instrument, the output formats, the exit statuses and how the
-tool differs from the C `dtp70read`. The design of the code is in
-[`architecture.md`](architecture.md).
+is sent to the instrument, the output formats and the exit statuses. The
+design of the code is in [`architecture.md`](architecture.md).
 
 ## Building
 
@@ -107,7 +106,7 @@ and the settings the driver would read with, and closes the session. Starting
 a session sends read-only queries, then `EP`, which moves the paper only if a
 sheet was left gripped (not sent with `--no-init-eject`). `--json` prints
 JSON. It takes the driver options of `read` (below) so that you can see their
-effect.
+effect, but not `--calstd`, which only changes what a read writes.
 
 ```
 $ dtp70 info
@@ -219,8 +218,7 @@ It opens no instrument. Before anything is written, the `.ti2` is read back as
 | `--pdf FILE` | Where the PDF goes |
 | `-f`, `--force` | Replace `CHART.ti2` and the PDF if they exist |
 
-**The sheet.** The layout is the one the C project's `printtarg -i 70` made,
-which is what has been read on the instrument:
+**The sheet.** This layout is the one that has been read on the instrument:
 
 - a grid of square patches without gaps, passes (columns, lettered) across the
   sheet and steps (rows) along it;
@@ -234,14 +232,17 @@ which is what has been read on the instrument:
   bar.
 
 As many passes and steps as the paper takes are used: 17 x 22 patches of 10 mm
-on Letter, 17 x 24 on A4. The grid is centred unless that puts the right bar's
-centre more than 80 mm from the sheet's centre line (the head's reach ends
-about 105 mm right of it); it is then moved left as far as the left lane
-allows. If the right bar's centre would still be more than 90 mm out, passes
-are left out until it is not (on paper wider than A4: 17 passes of 10 mm on a
-225 mm sheet, where 18 fit between the lanes). A last sheet has only the passes it needs, at the left where the other
-sheets have their first passes, with the right bar straight after them; the
-cells its last pass does not need stay paper.
+on Letter (`XY_ORIGIN` -82.95 47.7, the layout read on the instrument), 17 x 24
+on A4 (-80 46.5), 7 x 11 patches of 20 mm on Letter (-60 52.7); the A4 and 20
+mm layouts have not been printed and read. The grid is centred unless that puts
+the right bar's centre more than 80 mm from the sheet's centre line (the head's
+reach ends about 105 mm right of it); it is then moved left as far as the left
+lane allows. If the right bar's centre would still be more than 90 mm out,
+passes are left out until it is not (on paper wider than A4: 17 passes of 10 mm
+on a 225 mm sheet, where 18 fit between the lanes). A last sheet has only the
+passes it needs, at the left where the other sheets have their first passes,
+with the right bar straight after them; the cells its last pass does not need
+stay paper.
 
 **Colour.** The patches are in the device's own colour space, with no profile
 in the file: `DeviceRGB` for `RGB` and `iRGB` patch sets, `DeviceCMYK` for
@@ -289,7 +290,9 @@ What it does, in order:
 
    Esc or `q` give up. The sheet is gripped and read (the head and the paper
    move, the lamp is lit); "Sheet 1 of 3 read OK" follows, then the
-   wrong-sheet check (below), and the sheet is ejected.
+   wrong-sheet check (below), and the sheet is ejected. An eject that fails
+   there is not offered for retry: the error is shown and the read ends, and
+   closing the session tries the eject once more.
 4. After the last sheet, "Please remove the last sheet from the instrument", the
    session is closed (lamp off, LED idle) and `OUTPUT` is written, to a new
    temporary file next to it first (`OUTPUT.XXXXXX.tmp`, flushed to the disk)
@@ -360,8 +363,8 @@ of the chart's `COLOR_REP`, device field names, steps per pass, passes of each
 sheet, grid (`XY_` values), every patch's `SAMPLE_ID`, `SAMPLE_LOC` and device
 values (6 significant digits, as the `.ti3` writes them) and the reading order.
 `--resume` refuses a file whose fingerprint is not the chart's. A partial file
-without the keyword (written by `dtp70read`) is still checked: its `COLOR_REP`
-and device fields must be the chart's, and every patch, matched by
+without the keyword (a `.ti3` from another program) is still checked: its
+`COLOR_REP` and device fields must be the chart's, and every patch, matched by
 `SAMPLE_LOC` with the same `SAMPLE_ID`, must have the chart's device values to
 the file's 6 significant digits. The partial file must also hold the same
 calibration standard as the run.
@@ -371,7 +374,7 @@ calibration standard as the run.
 | Option | Effect |
 |---|---|
 | `--format ti3\|json\|csv` | The format of `OUTPUT`. Default: from its extension (`.ti3`, `.json`, `.csv`, in any case), else `ti3` |
-| `--calstd XRDI\|XRGA\|GMDI` | The calibration standard of the spectra and XYZ written. Default: `ARGYLL_XCALSTD` if it is exactly one of the three (anything else is ignored with a warning), else `XRDI`, the instrument's own, unconverted. The instrument is taken to measure to XRDI (assumed, not verified) |
+| `--calstd XRDI\|XRGA\|GMDI` | The calibration standard of the spectra and XYZ written, named in any case. Default: `ARGYLL_XCALSTD` if it is exactly one of the three (anything else is ignored with a warning), else `XRDI`, the instrument's own, unconverted. The instrument is taken to measure to XRDI (assumed, not verified) |
 | `-s, --sheet N` | Start at sheet N |
 | `-r, --resume` | Take the sheets in `OUTPUT.partial` |
 | `--discard-partial` | Delete an existing `OUTPUT.partial` and read the chart from the start |
@@ -476,13 +479,13 @@ same order (`DESCRIPTOR`, `ORIGINATOR`, `CREATED`, `DEVICE_CLASS`, the chart's
 `SINGLE_DIM_STEPS` and ink limits, `COLOR_REP` with `_XYZ` added,
 `TARGET_INSTRUMENT`, `DEVCALSTD`, `SPECTRAL_BANDS`, `SPECTRAL_START_NM`,
 `SPECTRAL_END_NM`) and the fields `SAMPLE_ID`, `SAMPLE_LOC`, the chart's device
-fields, `XYZ_X`, `XYZ_Y`, `XYZ_Z`, `SPEC_400` to `SPEC_700`. Written for the
-calibration chart of the C project, the writer reproduces the file chartread
-wrote byte for byte from the same readings (a test on five real charts). It
-differs from chartread's file in `ORIGINATOR` (`"dtp70"`) and in leaving out a
-calibration table of the `.ti2`, which is warned about. `CREATED` is the
-machine's local time (UTC where the time zone cannot be found), without a zone,
-as `chartread` writes it.
+fields, `XYZ_X`, `XYZ_Y`, `XYZ_Z`, `SPEC_400` to `SPEC_700`. Given the readings
+of a chart measured on the instrument, the writer reproduces the file chartread
+wrote from them byte for byte (a test on five charts, the Letter calibration
+chart among them). It differs from chartread's file in `ORIGINATOR` (`"dtp70"`)
+and in leaving out a calibration table of the `.ti2`, which is warned about.
+`CREATED` is the machine's local time (UTC where the time zone cannot be
+found), without a zone, as `chartread` writes it.
 
 ### JSON
 
@@ -567,36 +570,6 @@ matters.
 
 Errors are printed on standard error as `dtp70: message`. What the operator was
 already told in the dialogue (giving up, an incomplete chart) is not repeated.
-
-## Differences from `dtp70read` (the C tool)
-
-`dtp70` follows `dtp70read`'s read step by step: the prompts, the keys, the
-error prompt with its skip, the wrong-sheet check, the partial file and
-`--resume`, `--sheet`, the checks before the instrument is opened. It differs in:
-
-- Subcommands (`read`, `info`, `list`, `eject`, `head`), `--format json|csv`, `--json`.
-- Exit statuses: the C tool's six are replaced by the ten above, which tell a
-  user's giving up, an instrument error and a dead session apart.
-- Logging is `-v`/`-q` and the `log` crate; there is no `-d N`. The chart
-  messages that `-v` printed on standard output go to the log on standard error.
-- `--calstd` takes the names in any case; `ARGYLL_XCALSTD` is read as before
-  (exactly `XRDI`, `XRGA` or `GMDI`, else ignored with a warning).
-- An eject that fails after a sheet is not retried at the prompt: the error is
-  shown and the session ends, whose close tries the eject once more.
-- Keys piped to standard input are kept for the prompts they answer (the C
-  tool's flush before a prompt drops them).
-- Control keys other than Ctrl-C, `Ctrl-\` and Ctrl-D, Alt chords and keys
-  without a character (arrows, function keys) are ignored at every prompt; the
-  C tool takes them as "any other key".
-- An interrupt before the session has started stops `read`, `info` and
-  `eject` with nothing sent; one during `info` or `eject` ends them with
-  status 7 once the session is closed.
-- A partial file carries the chart's fingerprint, and `--resume` also checks
-  `COLOR_REP`, the device fields and every patch's device values; an existing
-  `OUTPUT.partial` is not replaced without `--resume` or `--discard-partial`.
-- An `OUTPUT` that cannot be written at the end keeps the readings in
-  `OUTPUT.partial` (or a new file in the current directory).
-- `info` takes no `--calstd`.
 
 ## Licence
 
