@@ -88,7 +88,7 @@ mod test_support;
 pub use calibration::{
     BackerCheck, CalibrationConstants, CalibrationInfo, HealthCheck, LoadedConstants, UvFilterCheck,
 };
-pub use chart::{Chart, ChartGrid, ChartPoint};
+pub use chart::{Chart, ChartGrid, ChartPoint, PatchGrid};
 pub use device::{Dtp70, HeldSheet};
 pub use error::{
     AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, Constant, Error,

@@ -38,7 +38,7 @@ mod tests;
 pub(crate) use page::{
     abandon_page, check_abort, eject_again_after_failed_eject, finish_page, start_page,
 };
-pub(crate) use panel::set_led;
+pub(crate) use panel::{HOLD_MAX_WAIT, set_led};
 pub use start::Identity;
 pub(crate) use start::{
     SessionStage, close_session, finish_initialisation, identify, sheet_at_start, start_session,

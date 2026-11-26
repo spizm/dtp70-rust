@@ -704,8 +704,11 @@ pub enum AbortSource {
     /// The operator (the application) aborted.
     #[error("Aborted by user")]
     Operator,
-    /// The instrument kept answering "aborted by user" for 20 s.
-    #[error("DTP70 still answers 'aborted' (button held?) after 20 s - release the button")]
+    /// The instrument kept answering "aborted by user" for the hold wait (20 s).
+    #[error(
+        "DTP70 still answers 'aborted' (button held?) after {} s - release the button",
+        crate::session::HOLD_MAX_WAIT.as_secs()
+    )]
     ButtonStuck,
 }
 
