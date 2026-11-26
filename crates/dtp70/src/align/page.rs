@@ -4,7 +4,8 @@
 use log::{debug, info};
 
 use super::edge::AlignmentDivisor;
-use super::mapping::{ChartMapping, InstrumentPoint};
+use super::mapping::{ChartMapping, SubTickPosition};
+use super::scan::AxisLength;
 use super::window::{EdgeWindow, WindowScan, scan_edge_window};
 use crate::chart::{Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, Error};
@@ -86,7 +87,7 @@ impl TopEdgeSearch<'_> {
         operator: &mut impl Operator,
         centre_x: Millimetres,
         probe_step: Millimetres,
-    ) -> (Result<InstrumentPoint, Error>, u32) {
+    ) -> (Result<SubTickPosition, Error>, u32) {
         let mut scans = 0_u32;
         let mut last_refusal = None;
         let mut any_tried = false;
@@ -95,8 +96,7 @@ impl TopEdgeSearch<'_> {
                 let probe_x = centre_x + probe_step * multiple;
                 let window = EdgeWindow {
                     centre: ChartPoint::from_xy(probe_x, self.top_y),
-                    dx: Millimetres::new(0.0),
-                    dy: self.window,
+                    length: AxisLength::Y(self.window),
                     forward_offset_pair: false,
                 };
                 let outcome = scan_edge_window(instrument, self.divisor, self.mapping, window);
@@ -287,8 +287,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     // 4. The outer edge of the left mark: the X origin and the forward offset.
     let window = EdgeWindow {
         centre: ChartPoint::from_xy(left_mark_x, top_y + chart.pitch_y() / 2.0),
-        dx: tolerances.patch_offset() * -2.0,
-        dy: Millimetres::new(0.0),
+        length: AxisLength::X(tolerances.patch_offset() * -2.0),
         forward_offset_pair: true,
     };
     let (edge, forward_offset) = match scan_edge_window(instrument, divisor, &mapping, window)? {
@@ -323,9 +322,9 @@ fn locate_chart_recording<T: Transport, C: Clock>(
 
 /// Logs the scans sent for the top edges when a search fails.
 fn log_scans(
-    result: Result<InstrumentPoint, Error>,
+    result: Result<SubTickPosition, Error>,
     scans: [u32; 2],
-) -> Result<InstrumentPoint, Error> {
+) -> Result<SubTickPosition, Error> {
     if result.is_err() {
         debug!("top edge scans sent: {} + {}", scans[0], scans[1]);
     }

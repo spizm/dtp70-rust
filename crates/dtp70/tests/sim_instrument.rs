@@ -18,7 +18,7 @@ use common::{SimInstrument, gripped, head_move, session, word};
 use dtp70::mechanism::Setting;
 use dtp70::protocol::command::{
     AlignmentScan, LampMode, LedState, Location, MeasurementRecord, ReadingCount, RowScan,
-    SampleRate, ScanDirection, SerialSlot, UvRatioIndex, VersionId,
+    SampleRate, ScanDirection, SerialSlot, TickOffset, UvRatioIndex, VersionId,
 };
 use dtp70::sim::{
     AlignmentStamps, DiagonalMoves, Optics, Packets, Rollers, SimulatedInstrument, Timing,
@@ -219,7 +219,9 @@ fn a_row_scan_samples_while_moving() {
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     instrument.set_head_speed(HeadSpeed::new(659).unwrap()).unwrap();
-    let row = RowScan::new(XTicks::new(600), YTicks::ZERO, HeadSpeed::new(659).unwrap()).unwrap();
+    let row =
+        RowScan::new(TickOffset::new(XTicks::new(600), YTicks::ZERO), HeadSpeed::new(659).unwrap())
+            .unwrap();
     let records = instrument.scan_moving(row).unwrap();
     // ceil(600 / 6.59) + 1 readings and the header.
     assert_eq!(records.len(), 93 + 1);
@@ -230,7 +232,8 @@ fn a_row_scan_samples_while_moving() {
     assert_eq!(position(&mut instrument), (600, 274));
     // Back right to left at the base speed: 61 readings.
     instrument.set_head_speed(HeadSpeed::BASE).unwrap();
-    let back = RowScan::new(XTicks::new(-600), YTicks::ZERO, HeadSpeed::BASE).unwrap();
+    let back =
+        RowScan::new(TickOffset::new(XTicks::new(-600), YTicks::ZERO), HeadSpeed::BASE).unwrap();
     let records = instrument.scan_moving(back).unwrap();
     assert_eq!(records.len(), 62);
     assert_eq!(signed_word(&records[61], 18), 0);

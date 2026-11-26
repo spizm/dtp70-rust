@@ -75,8 +75,8 @@ pub struct Extremes {
 }
 
 impl Extremes {
-    fn track(&mut self, x: i32, y: i32) {
-        let (x, y) = (XTicks::new(x), YTicks::new(y));
+    fn track(&mut self, head: HeadPosition) {
+        let (x, y) = (XTicks::new(head.x), YTicks::new(head.y));
         self.min_x = Some(self.min_x.map_or(x, |min| min.min(x)));
         self.max_x = Some(self.max_x.map_or(x, |max| max.max(x)));
         self.min_y = Some(self.min_y.map_or(y, |min| min.min(y)));
@@ -91,6 +91,15 @@ impl Extremes {
             self.reverse_feeds = self.reverse_feeds.saturating_add(1);
         }
     }
+}
+
+/// A head position in whole ticks as the firmware counts it: head X and paper Y. The
+/// simulation's own, apart from the driver's `Position`, as the allow list is apart from
+/// the driver's command types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct HeadPosition {
+    x: i32,
+    y: i32,
 }
 
 /// The rollers of the paper feed.
@@ -188,8 +197,7 @@ pub(crate) struct Unit {
     now: Duration,
     /// When the last frame of the command being carried out is ready.
     busy_until: Duration,
-    x: i32,
-    y: i32,
+    head: HeadPosition,
     location: Option<Location>,
     feeder: Vec<Sheet>,
     next_sheet: usize,
@@ -244,8 +252,7 @@ impl Unit {
             alignment_stamps: config.alignment_stamps,
             now: Duration::ZERO,
             busy_until: Duration::ZERO,
-            x: 0,
-            y,
+            head: HeadPosition { x: 0, y },
             location: None,
             feeder: config.feeder,
             next_sheet: 0,
@@ -277,8 +284,8 @@ impl Unit {
     pub(crate) fn state(&self) -> UnitState {
         UnitState {
             now: self.now,
-            x: XTicks::new(self.x),
-            y: YTicks::new(self.y),
+            x: XTicks::new(self.head.x),
+            y: YTicks::new(self.head.y),
             location: self.location,
             rollers: match self.grip {
                 Grip::Open => Rollers::Open,

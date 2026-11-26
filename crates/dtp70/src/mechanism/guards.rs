@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 use super::{CleaningPosition, HeadPosition, Lamp, Mechanism};
 use crate::protocol::command::{
     AlignmentScan, Command, FormError, Location, Mnemonic, MoveHead, MoveToLocation, Request,
-    StreamCommand, TimeoutClass,
+    StreamCommand, TickOffset, TimeoutClass,
 };
 use crate::units::{Angle, AxisY, Millimetres, XSubTicks, XTicks, YTicks};
 
@@ -336,10 +336,10 @@ impl Mechanism {
         self.check_cleaning_position(request)?;
         match *request {
             Request::Command(Command::MoveHead(MoveHead(head_move))) => {
-                self.check_move(Mnemonic::Mh, head_move.dx(), head_move.dy())
+                self.check_move(Mnemonic::Mh, head_move.offset())
             }
             Request::Stream(StreamCommand::Moving(scan)) => {
-                self.check_move(Mnemonic::Ms, scan.dx(), scan.dy())?;
+                self.check_move(Mnemonic::Ms, scan.travel())?;
                 if scan.dy().is_zero() {
                     return Ok(());
                 }
@@ -408,7 +408,8 @@ impl Mechanism {
         Ok(())
     }
 
-    fn check_move(&self, command: Mnemonic, dx: XTicks, dy: YTicks) -> Result<(), Refusal> {
+    fn check_move(&self, command: Mnemonic, offset: TickOffset) -> Result<(), Refusal> {
+        let TickOffset { x: dx, y: dy } = offset;
         let (x, y, uncertainty) = self.known_position(command)?;
         if dy.is_negative() && !self.reverse_moves_allowed {
             return Err(Refusal::ReverseOutsideRead { command, dy });
@@ -420,11 +421,12 @@ impl Mechanism {
     fn check_alignment_scan(&self, scan: AlignmentScan) -> Result<(), Refusal> {
         let command = Mnemonic::As;
         let (x, y, uncertainty) = self.known_position(command)?;
-        Self::check_x(command, x.saturating_add(scan.dx()), uncertainty)?;
-        if scan.dy().is_negative() && !self.reverse_moves_allowed {
+        let TickOffset { x: dx, y: dy } = scan.travel();
+        Self::check_x(command, x.saturating_add(dx), uncertainty)?;
+        if dy.is_negative() && !self.reverse_moves_allowed {
             return Err(Refusal::BackwardScanOutsideRead);
         }
-        self.check_y(command, scan.dy(), y.saturating_add(scan.dy()), uncertainty)
+        self.check_y(command, dy, y.saturating_add(dy), uncertainty)
     }
 
     /// The Y rules: any feed needs a held sheet; a reverse feed is at most

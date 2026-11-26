@@ -4,9 +4,10 @@
 //! simulated instrument always stops a scan where it was sent.
 
 use super::edge::AlignmentSample;
+use super::mapping::SubTickPosition;
 use super::page::{AlignmentProgress, ChartLocation, ChartSearch, TopEdgeSearch};
 use super::row::{RowCheck, correct_row_offset};
-use super::scan::{ScanRecords, alignment_scan, records_fit_scan};
+use super::scan::{AxisLength, ScanRecords, alignment_scan, records_fit_scan};
 use super::window::{
     EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
 };
@@ -19,7 +20,7 @@ use crate::mechanism::{Refusal, SheetAtStart};
 use crate::operator::{NoOperator, Operator};
 use crate::options::Tolerances;
 use crate::protocol::command::{
-    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection,
+    AlignmentScan, HeadMove, Location, Mnemonic, Position, ScanDirection, TickOffset,
 };
 use crate::sim::{
     DiagonalMoves, Injection, Matcher, Mechanics, Placement, PrintedChart, Sheet,
@@ -99,7 +100,8 @@ fn divisor() -> AlignmentDivisor {
 /// Moves the head by `dx` ticks across: where a row scan would have left it.
 fn move_head_to_x(instrument: &mut SimInstrument, x: i32) {
     let here = instrument.head_position().unwrap();
-    let head_move = HeadMove::new(XTicks::new(x - here.x.get()), YTicks::ZERO).unwrap();
+    let head_move =
+        HeadMove::new(TickOffset::new(XTicks::new(x - here.x.get()), YTicks::ZERO)).unwrap();
     instrument.move_head_by(head_move).unwrap();
 }
 
@@ -459,7 +461,7 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
     instrument.head_position().unwrap();
     assert!(instrument.set_y_ceiling(YTicks::new(2000)));
     instrument.mechanism_mut_for_tests().set_reverse_moves_allowed(true);
-    let head_move = HeadMove::new(XTicks::new(x), YTicks::new(y - grip_y));
+    let head_move = HeadMove::new(TickOffset::new(XTicks::new(x), YTicks::new(y - grip_y)));
     if let Ok(head_move) = head_move {
         instrument.move_head_by(head_move).unwrap();
     }
@@ -479,8 +481,7 @@ fn windows_outside_the_limits_send_nothing() {
     let before = sent(&sim).len();
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(20.0),
+        length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
     };
     // X 944 ticks.
@@ -528,8 +529,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
     let before = sent(&sim).len();
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(4.0),
+        length: AxisLength::Y(Millimetres::new(4.0)),
         forward_offset_pair: false,
     };
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
@@ -546,8 +546,7 @@ fn window_plans() {
     // The Letter top-edge window of the left mark: 189 steps forward from (-75, 150).
     let top = EdgeWindow {
         centre: ChartPoint::new(-75.0, 160.0),
-        dx: Millimetres::new(0.0),
-        dy: Millimetres::new(20.0),
+        length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
     };
     assert_eq!(
@@ -574,8 +573,7 @@ fn window_plans() {
     // The outer edge of the left mark: the pair, 79 ticks right to left from -70 mm.
     let outer = EdgeWindow {
         centre: ChartPoint::new(-80.0, 165.0),
-        dx: Millimetres::new(-20.0),
-        dy: Millimetres::new(0.0),
+        length: AxisLength::X(Millimetres::new(-20.0)),
         forward_offset_pair: true,
     };
     assert_eq!(
@@ -588,14 +586,14 @@ fn window_plans() {
         }
     );
     // The pair's limit counts its run-ups: 118 steps + 122 fit 240, 119 do not.
-    let wide = |dx_mm: f64| EdgeWindow { dx: Millimetres::new(dx_mm), ..outer };
+    let wide = |dx_mm: f64| EdgeWindow { length: AxisLength::X(Millimetres::new(dx_mm)), ..outer };
     assert!(matches!(plan_window(&nominal, mechanism, wide(-29.6)), WindowPlan::Scan { .. }));
     assert_eq!(plan_window(&nominal, mechanism, wide(-29.8)), WindowPlan::NoEdge);
     // As one scan the same window fits.
     let single = EdgeWindow { forward_offset_pair: false, ..wide(-29.8) };
     assert!(matches!(plan_window(&nominal, mechanism, single), WindowPlan::Scan { .. }));
     // An empty window.
-    let empty = EdgeWindow { dx: Millimetres::new(0.1), ..single };
+    let empty = EdgeWindow { length: AxisLength::X(Millimetres::new(0.1)), ..single };
     assert_eq!(plan_window(&nominal, mechanism, empty), WindowPlan::NoEdge);
     // The pair's run-up on the right counts: a window starting at 939 - 61 ticks fits,
     // one tick further right does not.
@@ -632,7 +630,7 @@ fn long_reverse_feeds_are_split() {
     assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
     // No move is sent when none is needed.
     let before = sent(&sim).len();
-    let here = nominal.to_chart(InstrumentPoint {
+    let here = nominal.to_chart(SubTickPosition {
         x: XSubTicks::new(f64::from(ticks.x.get()) + 0.5),
         y: YSubTicks::new(f64::from(ticks.y.get()) + 0.5),
     });

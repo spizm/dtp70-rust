@@ -9,7 +9,7 @@ use crate::error::{CalibrationError, Error};
 use crate::instrument::Instrument;
 use crate::operator::Operator;
 use crate::protocol::command::{
-    HeadMove, Location, MeasurementRecord, Position, ReadingCount, RowScan,
+    HeadMove, Location, MeasurementRecord, Position, ReadingCount, RowScan, TickOffset,
 };
 use crate::session::check_abort;
 use crate::spectral::{MeasurementStream, Sample, StreamHeader};
@@ -150,7 +150,7 @@ impl PageCalibration {
         let saved = instrument.head_position()?;
         instrument.move_to_location(Location::Park)?;
         instrument.head_position()?;
-        instrument.move_head_by(HeadMove::new(COOLDOWN_PARK_DX, YTicks::ZERO)?)?;
+        instrument.move_head_by(HeadMove::new(TickOffset::new(COOLDOWN_PARK_DX, YTicks::ZERO))?)?;
         let mut waited = Duration::ZERO;
         loop {
             let temperature = instrument.lamp_temperature()?;
@@ -182,5 +182,5 @@ fn move_head_back<T: Transport, C: Clock>(
     }
     let dx = XTicks::new(target.x.get().saturating_sub(position.x.get()));
     let dy = YTicks::new(target.y.get().saturating_sub(position.y.get()));
-    instrument.move_head_by(HeadMove::new(dx, dy)?)
+    instrument.move_head_by(HeadMove::new(TickOffset::new(dx, dy))?)
 }

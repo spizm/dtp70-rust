@@ -6,7 +6,7 @@ use log::debug;
 
 use crate::error::Error;
 use crate::instrument::Instrument;
-use crate::protocol::command::{HeadMove, Location};
+use crate::protocol::command::{HeadMove, Location, TickOffset};
 use crate::transport::{Clock, Transport};
 use crate::units::{HeadSpeed, XTicks, YTicks};
 
@@ -37,7 +37,7 @@ pub(super) fn move_to_calibration_location<T: Transport, C: Clock>(
     let position = instrument.head_position()?;
     if position.x != CALIBRATION_PRE_MOVE_X {
         let dx = XTicks::new(CALIBRATION_PRE_MOVE_X.get().saturating_sub(position.x.get()));
-        instrument.move_head_by(HeadMove::new(dx, YTicks::ZERO)?)?;
+        instrument.move_head_by(HeadMove::new(TickOffset::new(dx, YTicks::ZERO))?)?;
     }
     instrument.move_to_location(location)?;
     instrument.sleep(LOCATION_SETTLE);

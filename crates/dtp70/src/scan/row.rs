@@ -8,9 +8,9 @@ use crate::chart::{ChartOffset, ChartPoint, no_patch_window, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::mechanism::{x_outside_travel_after_move, x_travel_after_move};
 use crate::options::Tolerances;
-use crate::protocol::command::FormError;
+use crate::protocol::command::{FormError, Position, TickOffset};
 use crate::spectral::Sample;
-use crate::units::{AxisX, HeadSpeed, Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
+use crate::units::{AxisX, HeadSpeed, Millimetres, ScaleFactors, XSubTicks, XTicks};
 
 /// Extra reading steps across the patch window, beyond `ExpectedReads + 1`. The patch
 /// cutting window is the speed rule's window less one reading step, so without the margin
@@ -215,20 +215,15 @@ pub(crate) fn fit_row_runup(
 /// Where a row scan started and the travel it was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RowTravel {
-    /// The head's X at the start.
-    pub(crate) start_x: XTicks,
-    /// The paper's Y at the start.
-    pub(crate) start_y: YTicks,
-    /// The X travel.
-    pub(crate) dx: XTicks,
-    /// The Y travel (not 0 on a rotated sheet).
-    pub(crate) dy: YTicks,
+    /// The head's X and the paper's Y at the start.
+    pub(crate) start: Position,
+    /// The travel (its Y not 0 on a rotated sheet).
+    pub(crate) travel: TickOffset,
 }
 
-/// The range a row sample may lie in along one axis: the travel from `start`, widened by
+/// The range a row sample may lie in along one axis: from `start` to `end`, widened by
 /// [`ROW_SAMPLE_TOLERANCE_TICKS`] at each end.
-fn sample_range(start: i32, travel: i32) -> (f64, f64) {
-    let end = start.saturating_add(travel);
+fn sample_range(start: i32, end: i32) -> (f64, f64) {
     (
         f64::from(start.min(end)) - ROW_SAMPLE_TOLERANCE_TICKS,
         f64::from(start.max(end)) + ROW_SAMPLE_TOLERANCE_TICKS,
@@ -249,15 +244,16 @@ pub(crate) fn check_row_samples(
     travel: RowTravel,
     unexpected_restarts: u32,
 ) -> Result<(), Error> {
-    let (lo_x, hi_x) = sample_range(travel.start_x.get(), travel.dx.get());
-    let (lo_y, hi_y) = sample_range(travel.start_y.get(), travel.dy.get());
+    let (start, end) = (travel.start, travel.start.saturating_add(travel.travel));
+    let (lo_x, hi_x) = sample_range(start.x.get(), end.x.get());
+    let (lo_y, hi_y) = sample_range(start.y.get(), end.y.get());
     for (index, sample) in samples.iter().enumerate() {
         let reading = &sample.reading;
         if reading.side_sensor < LAMP_ON_MIN_SIDE_SENSOR {
             debug!("lamp off in row sample {} (side {})", index + 1, reading.side_sensor);
             return Err(CalibrationError::LampReset.into());
         }
-        let (x, y) = (f64::from(reading.head_x.get()), f64::from(reading.head_y.get()));
+        let (x, y) = (f64::from(reading.head.x.get()), f64::from(reading.head.y.get()));
         if x < lo_x || x > hi_x || y < lo_y || y > hi_y {
             debug!("row sample {} at {x} {y}, outside {lo_x}..{hi_x} {lo_y}..{hi_y}", index + 1);
             return Err(AlignmentError::PositionMismatch.into());
@@ -305,7 +301,7 @@ pub(crate) fn find_row_gaps(samples: &[Sample], head_speed: u16, sample_rate: u1
     let mut gaps = Vec::new();
     let mut largest_step_ticks = 0;
     for (index, [before, after]) in samples.array_windows().enumerate() {
-        let step = before.reading.head_x.get().abs_diff(after.reading.head_x.get());
+        let step = before.reading.head.x.get().abs_diff(after.reading.head.x.get());
         largest_step_ticks = largest_step_ticks.max(step);
         if step_ticks > 0.0 && f64::from(step) > gap_limit_ticks {
             // The ratio is above 1 here; rounding is half away from zero.

@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use common::flow::{Work, feeder, run_command};
 use dtp70::sim::{PrintedChart, Sheet};
-use dtp70::{ChartPoint, Millimetres};
+use dtp70::{ChartOffset, ChartPoint};
 use dtp70_cli::cgats::Document;
 use dtp70_cli::console::{Key, ScriptedConsole};
 
@@ -185,7 +185,7 @@ fn printed_pages(order: IndexOrder, rows: &[Row]) -> Vec<Sheet> {
             first_cell += real;
             let cells = by_place.clone();
             let chart = PrintedChart::grid(passes, STEPS)
-                .pitch(Millimetres::new(PITCH_MM), Millimetres::new(PITCH_MM))
+                .pitch(ChartOffset::new(PITCH_MM, PITCH_MM))
                 .top_left_at(ChartPoint::new(
                     ORIGIN_MM.0 - PITCH_MM / 2.0,
                     ORIGIN_MM.1 - PITCH_MM / 2.0,

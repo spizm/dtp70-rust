@@ -148,15 +148,9 @@ pub enum Injection {
     DelayReply(Duration),
 
     // ----- The reply
-    /// The reply carries this status (and no payload). `performed` says whether the
-    /// command was carried out first (a `GP` that grips, then fails) or not (an `EP` that
-    /// leaves the sheet in).
-    Status {
-        /// The status byte.
-        status: u8,
-        /// Whether the command's effect happens.
-        performed: bool,
-    },
+    /// The reply carries this status (and no payload), the command carried out first or
+    /// not.
+    Status(InjectedStatus),
     /// The reply carries this payload, status 00 (another model string, say).
     Payload(Vec<u8>),
     /// These bytes are sent instead of the reply frame (a frame with an impossible size,
@@ -204,28 +198,14 @@ pub enum Injection {
     /// A stale data frame and end token, left from an earlier stream, come before the
     /// start token.
     StaleStreamFrames,
-    /// Data frames of `frame_bytes` each, `frames` of them, follow the header record (to
-    /// push a stream past the driver's cap).
-    OversizedStream {
-        /// How many.
-        frames: u32,
-        /// Payload bytes of each (65536 is the largest legal frame).
-        frame_bytes: u32,
-    },
+    /// Data frames follow the header record (to push a stream past the driver's cap).
+    OversizedStream(OversizedFrames),
     /// The header record of a `CS` or `MS` stream reports this lamp temperature count
     /// (808 = 50.5 C).
     HeaderTemperature(u16),
-    /// Readings of an `MS` taken over the sheet between these x values (chart frame: from
-    /// the sheet's centre line, exclusive) are not sent, as if the instrument skipped
-    /// them; only at a head speed of `min_head_speed` or more, if given.
-    DropReadings {
-        /// Lower x, from the centre line.
-        from: Millimetres,
-        /// Upper x, from the centre line.
-        to: Millimetres,
-        /// Lowest head speed it happens at, ticks/s.
-        min_head_speed: Option<u16>,
-    },
+    /// Readings of an `MS` taken over part of the sheet are not sent, as if the
+    /// instrument skipped them.
+    DropReadings(DroppedReadings),
     /// An `AS` sees no contrast: every record has this count.
     FlatAlignmentScan(u16),
     /// An `AS` sees the sheet this many X ticks further right than it is.
@@ -291,12 +271,26 @@ impl Armed {
 /// injections of a kind fire at one command, the field says which counts.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Effects {
+    /// What happens to the write and the next read, on the host's side.
+    pub(crate) transport: TransportEffects,
+    /// What the firmware does differently with the frame.
+    pub(crate) firmware: FirmwareEffects,
+}
+
+/// The injections' effects on the transport, taken when the frame is written.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TransportEffects {
     /// [`Injection::FailWrite`]: the first one's error.
     pub(crate) fail_write: Option<TransportError>,
     /// [`Injection::ShortWrite`].
     pub(crate) short_write: bool,
     /// [`Injection::FailRead`]: the first one's error.
     pub(crate) fail_read: Option<TransportError>,
+}
+
+/// The injections' effects on how the firmware carries out the frame and answers.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FirmwareEffects {
     /// [`Injection::DropReply`].
     pub(crate) drop_reply: bool,
     /// [`Injection::DelayReply`]: the first one's delay.
@@ -315,11 +309,12 @@ pub(crate) struct Effects {
 
 /// The status an [`Injection::Status`] puts in the reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct InjectedStatus {
+pub struct InjectedStatus {
     /// The status byte.
-    pub(crate) status: u8,
-    /// Whether the command is carried out first.
-    pub(crate) performed: bool,
+    pub status: u8,
+    /// Whether the command is carried out first (a `GP` that grips, then fails) or not
+    /// (an `EP` that leaves the sheet in).
+    pub performed: bool,
 }
 
 /// What injections add around a command's own output.
@@ -375,26 +370,28 @@ pub(crate) struct StreamTweaks {
 
 /// The frames an [`Injection::OversizedStream`] adds after the header record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OversizedFrames {
+pub struct OversizedFrames {
     /// How many.
-    pub(crate) frames: u32,
-    /// Payload bytes of each.
-    pub(crate) frame_bytes: u32,
+    pub frames: u32,
+    /// Payload bytes of each (65536 is the largest legal frame).
+    pub frame_bytes: u32,
 }
 
-/// The readings an [`Injection::DropReadings`] leaves out of an `MS`.
+/// The readings an [`Injection::DropReadings`] leaves out of an `MS`: those taken between
+/// two chart x values (from the sheet's centre line, exclusive), only at a head speed of
+/// `min_head_speed` or more, if given.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct DroppedReadings {
+pub struct DroppedReadings {
     /// Lower chart x, exclusive.
-    pub(crate) from: Millimetres,
+    pub from: Millimetres,
     /// Upper chart x, exclusive.
-    pub(crate) to: Millimetres,
+    pub to: Millimetres,
     /// Lowest head speed it happens at, ticks/s.
-    pub(crate) min_head_speed: Option<u16>,
+    pub min_head_speed: Option<u16>,
 }
 
-impl From<&[Injection]> for Effects {
-    fn from(injections: &[Injection]) -> Self {
+impl From<Vec<Injection>> for Effects {
+    fn from(injections: Vec<Injection>) -> Self {
         let mut effects = Self::default();
         for injection in injections {
             effects.add(injection);
@@ -405,60 +402,52 @@ impl From<&[Injection]> for Effects {
 
 impl Effects {
     /// Adds one injection's effect.
-    fn add(&mut self, injection: &Injection) {
-        let extras = &mut self.extras;
-        let stream = &mut self.stream;
+    fn add(&mut self, injection: Injection) {
+        let transport = &mut self.transport;
+        let firmware = &mut self.firmware;
+        let extras = &mut firmware.extras;
+        let stream = &mut firmware.stream;
         match injection {
             Injection::FailWrite(error) => {
-                self.fail_write.get_or_insert_with(|| error.clone());
+                transport.fail_write.get_or_insert(error);
             }
-            Injection::ShortWrite => self.short_write = true,
+            Injection::ShortWrite => transport.short_write = true,
             Injection::FailRead(error) => {
-                self.fail_read.get_or_insert_with(|| error.clone());
+                transport.fail_read.get_or_insert(error);
             }
-            Injection::DropReply => self.drop_reply = true,
+            Injection::DropReply => firmware.drop_reply = true,
             Injection::DelayReply(delay) => {
-                self.delay.get_or_insert(*delay);
+                firmware.delay.get_or_insert(delay);
             }
-            Injection::Status { status, performed } => {
-                self.status
-                    .get_or_insert(InjectedStatus { status: *status, performed: *performed });
+            Injection::Status(status) => {
+                firmware.status.get_or_insert(status);
             }
             Injection::Payload(payload) => {
-                self.payload.get_or_insert_with(|| payload.clone());
+                firmware.payload.get_or_insert(payload);
             }
-            Injection::ReplaceReply(bytes) => extras.replace = Some(bytes.clone()),
-            Injection::AppendRaw(bytes) => extras.append.push(bytes.clone()),
+            Injection::ReplaceReply(bytes) => extras.replace = Some(bytes),
+            Injection::AppendRaw(bytes) => extras.append.push(bytes),
             Injection::DuplicateReply => extras.duplicate = true,
             Injection::Event { reply_id, token, placement } => {
-                extras.place(*placement, event(*reply_id, *token));
+                extras.place(placement, event(reply_id, token));
             }
             Injection::ButtonPress(placement) => {
-                extras.place(*placement, event(EVENT_ID, TOKEN_BUTTON_PRESSED));
+                extras.place(placement, event(EVENT_ID, TOKEN_BUTTON_PRESSED));
             }
-            Injection::ButtonHold { timing, period } => extras.hold = Some((*timing, *period)),
+            Injection::ButtonHold { timing, period } => extras.hold = Some((timing, period)),
             Injection::LampOff(placement) => {
                 extras.lamp_off = true;
-                extras.place(*placement, event(EVENT_ID, TOKEN_LAMP_OFF));
+                extras.place(placement, event(EVENT_ID, TOKEN_LAMP_OFF));
             }
-            Injection::PaperSlip { by } => self.paper_slips.push(*by),
+            Injection::PaperSlip { by } => firmware.paper_slips.push(by),
             Injection::AbortStream => stream.abort = true,
             Injection::StaleStreamFrames => extras.stale_stream_frames = true,
-            Injection::OversizedStream { frames, frame_bytes } => {
-                stream.oversized =
-                    Some(OversizedFrames { frames: *frames, frame_bytes: *frame_bytes });
-            }
-            Injection::HeaderTemperature(count) => stream.header_temperature = Some(*count),
-            Injection::DropReadings { from, to, min_head_speed } => {
-                stream.drop_readings.push(DroppedReadings {
-                    from: *from,
-                    to: *to,
-                    min_head_speed: *min_head_speed,
-                });
-            }
-            Injection::FlatAlignmentScan(count) => stream.flat_alignment = Some(*count),
+            Injection::OversizedStream(frames) => stream.oversized = Some(frames),
+            Injection::HeaderTemperature(count) => stream.header_temperature = Some(count),
+            Injection::DropReadings(readings) => stream.drop_readings.push(readings),
+            Injection::FlatAlignmentScan(count) => stream.flat_alignment = Some(count),
             Injection::ShiftAlignmentScan(ticks) => {
-                stream.alignment_shift = stream.alignment_shift.saturating_add(*ticks);
+                stream.alignment_shift = stream.alignment_shift.saturating_add(ticks);
             }
         }
     }
@@ -470,27 +459,25 @@ mod tests {
 
     #[test]
     fn effects_take_the_first_or_the_last_or_all_as_documented() {
-        let effects = Effects::from(
-            [
-                Injection::Status { status: 0x05, performed: false },
-                Injection::Status { status: 0x06, performed: true },
-                Injection::ReplaceReply(vec![1]),
-                Injection::ReplaceReply(vec![2]),
-                Injection::PaperSlip { by: Millimetres::new(1.0) },
-                Injection::PaperSlip { by: Millimetres::new(2.0) },
-                Injection::ShiftAlignmentScan(3),
-                Injection::ShiftAlignmentScan(4),
-                Injection::LampOff(EventPlacement::AfterReply),
-            ]
-            .as_slice(),
-        );
-        assert_eq!(effects.status, Some(InjectedStatus { status: 0x05, performed: false }));
-        assert_eq!(effects.extras.replace, Some(vec![2]));
-        assert_eq!(effects.paper_slips, [Millimetres::new(1.0), Millimetres::new(2.0)]);
-        assert_eq!(effects.stream.alignment_shift, 7);
-        assert!(effects.extras.lamp_off);
-        assert_eq!(effects.extras.after, [event(EVENT_ID, TOKEN_LAMP_OFF)]);
-        assert!(effects.extras.before.is_empty() && !effects.short_write);
+        let effects = Effects::from(vec![
+            Injection::Status(InjectedStatus { status: 0x05, performed: false }),
+            Injection::Status(InjectedStatus { status: 0x06, performed: true }),
+            Injection::ReplaceReply(vec![1]),
+            Injection::ReplaceReply(vec![2]),
+            Injection::PaperSlip { by: Millimetres::new(1.0) },
+            Injection::PaperSlip { by: Millimetres::new(2.0) },
+            Injection::ShiftAlignmentScan(3),
+            Injection::ShiftAlignmentScan(4),
+            Injection::LampOff(EventPlacement::AfterReply),
+        ]);
+        let FirmwareEffects { status, extras, paper_slips, stream, .. } = effects.firmware;
+        assert_eq!(status, Some(InjectedStatus { status: 0x05, performed: false }));
+        assert_eq!(extras.replace, Some(vec![2]));
+        assert_eq!(paper_slips, [Millimetres::new(1.0), Millimetres::new(2.0)]);
+        assert_eq!(stream.alignment_shift, 7);
+        assert!(extras.lamp_off);
+        assert_eq!(extras.after, [event(EVENT_ID, TOKEN_LAMP_OFF)]);
+        assert!(extras.before.is_empty() && !effects.transport.short_write);
     }
 
     #[test]

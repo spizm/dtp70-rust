@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use super::super::row::reading_step;
-use crate::align::{ChartMapping, InstrumentPoint};
+use crate::align::ChartMapping;
 use crate::chart::ChartPoint;
 use crate::spectral::Spectrum;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
@@ -237,12 +237,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
         let samples: Vec<RowSample> = stream
             .iter()
             .map(|sample| RowSample {
-                x: mapping
-                    .to_chart(InstrumentPoint {
-                        x: sample.reading.head_x.into(),
-                        y: sample.reading.head_y.into(),
-                    })
-                    .x,
+                x: mapping.to_chart(sample.reading.head).x,
                 reflectance: state.reflectance(&spectral, sample),
             })
             .collect();

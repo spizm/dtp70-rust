@@ -288,14 +288,14 @@ fn head_clean_moves_the_head_there_and_head_park_brings_it_back() {
 #[test]
 fn head_clean_is_refused_while_a_sheet_may_be_gripped() {
     use dtp70::protocol::command::{Location, Mnemonic};
-    use dtp70::sim::{Injection, Trigger};
+    use dtp70::sim::{InjectedStatus, Injection, Trigger};
     // Every EP of the start-up eject fails: a sheet may still be gripped. The close ejects
     // it, so each run injects the failures again.
     let sim = SimulatedInstrument::builder().gripped(Sheet::letter()).build();
     for action in ["clean", "park"] {
         sim.inject(
             Trigger::next(Mnemonic::Ep).times(3),
-            Injection::Status { status: 0x01, performed: false },
+            Injection::Status(InjectedStatus { status: 0x01, performed: false }),
         );
         let run = run_command(
             &["head", action],

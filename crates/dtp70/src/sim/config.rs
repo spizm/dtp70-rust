@@ -12,9 +12,8 @@ use crate::spectral::PerBand;
 use crate::units::Band;
 
 /// The factory data and identity the unit reports. Every field is the payload of a
-/// status 00 reply (or the source of one), as sent on the wire: the per-band tables are
-/// raw arrays (band 0, 400 nm, first) because they are the firmware's tables as it holds
-/// and sends them.
+/// status 00 reply (or the source of one), as sent on the wire: the per-band tables hold
+/// the firmware's raw values, one per band.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Constants {
     /// `MN`: "DTP70" and a NUL, as on the unit.
@@ -29,12 +28,12 @@ pub struct Constants {
     pub scale_raw: [u16; 2],
     /// `FS wl`: actual centre wavelength x 100 per band (nominal less 0.5 nm; the unit's
     /// differ by up to 2.7 nm).
-    pub channel_wavelength: [u32; Band::COUNT],
+    pub channel_wavelength: PerBand<u32>,
     /// `LC wl`: lamp compensation x 1e7 per band (0.99375, as on the unit).
-    pub lamp_compensation: [u32; Band::COUNT],
+    pub lamp_compensation: PerBand<u32>,
     /// `LW wl`: plaque reflectance in percent x 1e6 per band (78.45 % at 400 nm, rising
     /// 0.04 % per nm).
-    pub plaque_reflectance: [i32; Band::COUNT],
+    pub plaque_reflectance: PerBand<i32>,
     /// `UR 0`, `UR 1`: UV ratios x 1e7 (0.3616 and 0.2220, as on the unit).
     pub uv_ratio: [u32; 2],
     /// The protected blob `GC` reads: 1280 bytes, zero but for an identity cross-talk
@@ -71,8 +70,8 @@ impl Default for Constants {
             }
         }
         // A raw factory table, from a function of each band's nominal wavelength, nm.
-        let per_band = |value: fn(u32) -> u32| -> [u32; Band::COUNT] {
-            Band::ALL.map(|band| value(u32::from(band.wavelength_nm())))
+        let per_band = |value: fn(u32) -> u32| -> PerBand<u32> {
+            PerBand::from_fn(|band| value(u32::from(band.wavelength_nm())))
         };
         Self {
             model: b"DTP70\0".to_vec(),
@@ -89,7 +88,7 @@ impl Default for Constants {
             ],
             scale_raw: [8198, 3459],
             channel_wavelength: per_band(|nm| nm * 100 - 50),
-            lamp_compensation: [9_937_500; Band::COUNT],
+            lamp_compensation: PerBand::new([9_937_500; Band::COUNT]),
             plaque_reflectance: per_band(|nm| 78_450_000 + (nm - 400) * 40_000)
                 .map(|value| i32::try_from(value).unwrap_or(i32::MAX)),
             uv_ratio: [3_616_000, 2_220_000],

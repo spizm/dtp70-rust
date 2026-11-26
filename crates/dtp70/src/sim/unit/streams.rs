@@ -4,23 +4,21 @@
 
 use std::time::Duration;
 
-use crate::geometry::Point;
 use crate::sim::config::AlignmentStamps;
 use crate::sim::fault::StreamTweaks;
-use crate::sim::sheet::Sheet;
 use crate::sim::wire::{TOKEN_STREAM_END, TOKEN_STREAM_START, event, frame};
-use crate::units::{Band, Millimetres};
+use crate::units::Band;
 
 use super::firmware::{Answer, STATUS_USER_ABORT};
-use super::{Unit, count_u16, i16_bytes, round_i32, seconds};
+use super::{HeadPosition, Unit, count_u16, i16_bytes, round_i32, seconds};
 
 /// Lamp timer counts per second (5 ms units).
 const LAMP_TIMER_PER_SECOND: f64 = 200.0;
 
 impl Unit {
-    /// A reading record at head (`x`, `y`) taken at `at`.
-    fn reading(&self, x: i32, y: i32, at: Duration) -> [u8; 40] {
-        let seen = self.seen(x, y);
+    /// A reading record at head position `head` taken at `at`.
+    fn reading(&self, head: HeadPosition, at: Duration) -> [u8; 40] {
+        let seen = self.seen(head);
         let mut record = [0_u8; 40];
         for ((band, reflectance), word) in seen.iter().zip(record.as_chunks_mut::<2>().0) {
             word.copy_from_slice(&count_u16(self.counts(*reflectance, band, at)).to_be_bytes());
@@ -42,7 +40,7 @@ impl Unit {
             reason = "wraps by design"
         )]
         let timer = (timer.clamp(0.0, 1e15) as u64 & 0xFFFF) as u16;
-        write_tail(&mut record, side_sensor, timer, x, y);
+        write_tail(&mut record, side_sensor, timer, head);
         record
     }
 
@@ -54,7 +52,7 @@ impl Unit {
         {
             word.copy_from_slice(&offset.to_be_bytes());
         }
-        write_tail(&mut record, 0, temperature, self.x, self.y);
+        write_tail(&mut record, 0, temperature, self.head);
         record
     }
 
@@ -94,7 +92,7 @@ impl Unit {
         }
         for index in 0..u32::from(count) {
             let at = start.saturating_add(interval.saturating_mul(index));
-            frames.push((at, frame(reply_id, 0, &self.reading(self.x, self.y, at))));
+            frames.push((at, frame(reply_id, 0, &self.reading(self.head, at))));
         }
         let end_at = start.saturating_add(interval.saturating_mul(u32::from(count)));
         frames.push((end_at, event(reply_id, TOKEN_STREAM_END)));
@@ -112,7 +110,7 @@ impl Unit {
     ) -> Answer {
         self.location = None;
         let (events_before, start) = self.lamp_for_stream(ready, false);
-        let (x0, y0) = (self.x, self.y);
+        let from = self.head;
         let speed = f64::from(self.head_speed.max(1));
         let rate = f64::from(self.sample_rate.max(1));
         let distance = f64::from(dx.unsigned_abs());
@@ -135,55 +133,49 @@ impl Unit {
                 ),
             ),
         ];
-        let view_width = self.gripped_sheet().map(Sheet::width);
         let mut aborted_at = None;
         for index in 0..count {
             let travelled = (f64::from(index) * speed / rate).min(distance);
             let fraction = if distance > 0.0 { travelled / distance } else { 0.0 };
-            let x = x0.saturating_add(sign * round_i32(travelled)).min(self.mechanics.x_stop);
-            let y = y0.saturating_add(round_i32(fraction * f64::from(dy)));
+            let head = HeadPosition {
+                x: from.x.saturating_add(sign * round_i32(travelled)).min(self.mechanics.x_stop),
+                y: from.y.saturating_add(round_i32(fraction * f64::from(dy))),
+            };
             let at = start.saturating_add(interval.saturating_mul(index));
             if tweaks.abort && index == count / 2 {
                 frames.push((at, frame(reply_id, STATUS_USER_ABORT, &[])));
-                aborted_at = Some((x, y, at));
+                aborted_at = Some((head, at));
                 break;
             }
-            if self.reading_dropped(x, y, view_width, tweaks) {
+            if self.reading_dropped(head, tweaks) {
                 continue;
             }
-            frames.push((at, frame(reply_id, 0, &self.reading(x, y, at))));
+            frames.push((at, frame(reply_id, 0, &self.reading(head, at))));
         }
-        let end_at = if let Some((x, y, at)) = aborted_at {
-            self.x = x;
-            self.y = y;
+        let end_at = if let Some((head, at)) = aborted_at {
+            self.head = head;
             at
         } else {
-            self.x = x0.saturating_add(dx).min(self.mechanics.x_stop);
-            self.y = y0.saturating_add(dy);
+            self.head = HeadPosition {
+                x: from.x.saturating_add(dx).min(self.mechanics.x_stop),
+                y: from.y.saturating_add(dy),
+            };
             let end_at = start.saturating_add(interval.saturating_mul(count));
             frames.push((end_at, event(reply_id, TOKEN_STREAM_END)));
             end_at
         };
         self.extremes.reverse(dy);
-        self.extremes.track(self.x, self.y);
+        self.extremes.track(self.head);
         Answer::Stream { frames, end_at, events_before }
     }
 
-    /// Whether an injected gap drops the reading at head (`x`, `y`).
-    fn reading_dropped(
-        &self,
-        x: i32,
-        y: i32,
-        width: Option<Millimetres>,
-        tweaks: &StreamTweaks,
-    ) -> bool {
-        let (Some(sheet), Some(width)) = (self.gripped_sheet(), width) else { return false };
-        let view = sheet.view();
-        let paper = view.paper_point(Point::new(
-            f64::from(x) * self.mechanics.x_mm_per_tick,
-            f64::from(y) * self.mechanics.y_mm_per_tick,
-        ));
-        let chart_x = paper.x - width / 2.0;
+    /// Whether an injected gap drops the reading at head position `head`.
+    fn reading_dropped(&self, head: HeadPosition, tweaks: &StreamTweaks) -> bool {
+        if tweaks.drop_readings.is_empty() {
+            return false;
+        }
+        let Some(sheet) = self.gripped_sheet() else { return false };
+        let chart_x = sheet.paper_to_chart(sheet.view().paper_point(self.head_point(head))).x;
         tweaks.drop_readings.iter().any(|gap| {
             chart_x > gap.from
                 && chart_x < gap.to
@@ -217,15 +209,16 @@ impl Unit {
             AlignmentStamps::FirstStep => 1,
         };
         let divisor = i32::from(self.constants.alignment_divisor);
-        let (x0, y0) = (self.x, self.y);
+        let from = self.head;
         let mut frames = vec![(start, event(reply_id, TOKEN_STREAM_START))];
         for index in 0..u32::from(steps) {
             let step = i32::try_from(index).unwrap_or(i32::MAX).saturating_add(first);
-            let x = x0.saturating_add(step_x * step);
-            let y = y0.saturating_add(step_y * step);
+            let x = from.x.saturating_add(step_x * step);
+            let y = from.y.saturating_add(step_y * step);
             let at = start.saturating_add(step_time.saturating_mul(index));
             let count = tweaks.flat_alignment.unwrap_or_else(|| {
-                let seen = self.aperture(x.saturating_sub(tweaks.alignment_shift), y);
+                let seen =
+                    self.aperture(HeadPosition { x: x.saturating_sub(tweaks.alignment_shift), y });
                 count_u16(self.counts(seen[Band::ALIGNMENT], Band::ALIGNMENT, at))
             });
             let record = [
@@ -239,17 +232,20 @@ impl Unit {
         let end_at = start.saturating_add(step_time.saturating_mul(u32::from(steps)));
         frames.push((end_at, event(reply_id, TOKEN_STREAM_END)));
         let steps = i32::from(steps);
-        self.x = x0.saturating_add(step_x * steps);
-        self.y = y0.saturating_add(step_y * steps);
+        self.head = HeadPosition {
+            x: from.x.saturating_add(step_x * steps),
+            y: from.y.saturating_add(step_y * steps),
+        };
         self.extremes.reverse(step_y * steps);
-        self.extremes.track(self.x, self.y);
+        self.extremes.track(self.head);
         Answer::Stream { frames, end_at, events_before }
     }
 }
 
-/// Words 16 to 19 of a record.
-fn write_tail(record: &mut [u8; 40], word16: u16, word17: u16, x: i32, y: i32) {
-    let tail = [word16.to_be_bytes(), word17.to_be_bytes(), i16_bytes(x), i16_bytes(y)].concat();
+/// Words 16 to 19 of a record: two words, then the head position.
+fn write_tail(record: &mut [u8; 40], word16: u16, word17: u16, head: HeadPosition) {
+    let tail =
+        [word16.to_be_bytes(), word17.to_be_bytes(), i16_bytes(head.x), i16_bytes(head.y)].concat();
     if let Some(target) = record.get_mut(32..) {
         target.copy_from_slice(&tail);
     }

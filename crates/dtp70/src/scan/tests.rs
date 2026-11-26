@@ -18,7 +18,7 @@ use crate::align::{ChartMapping, RUNUP_TICKS};
 use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::options::{Tolerance, Tolerances};
-use crate::protocol::command::FormError;
+use crate::protocol::command::{FormError, Position, TickOffset};
 use crate::spectral::{LampTime, PerBand, Reading, Sample, Spectrum};
 use crate::test_support::unit_scale;
 use crate::units::{Band, HeadSpeed, Millimetres, XTicks, YTicks};
@@ -398,8 +398,7 @@ fn sample(x: i32, y: i32, side_sensor: u16) -> Sample {
             counts: PerBand::new([1000; Band::COUNT]),
             side_sensor,
             lamp_timer: 0,
-            head_x: XTicks::new(x),
-            head_y: YTicks::new(y),
+            head: Position { x: XTicks::new(x), y: YTicks::new(y) },
         },
         lamp_time: LampTime::from_units(0.0),
     }
@@ -408,10 +407,8 @@ fn sample(x: i32, y: i32, side_sensor: u16) -> Sample {
 #[test]
 fn row_samples_must_be_lit_and_on_the_line() {
     let travel = RowTravel {
-        start_x: XTicks::new(150),
-        start_y: YTicks::new(1000),
-        dx: XTicks::new(-100),
-        dy: YTicks::new(3),
+        start: Position { x: XTicks::new(150), y: YTicks::new(1000) },
+        travel: TickOffset::new(XTicks::new(-100), YTicks::new(3)),
     };
     let on_line = [sample(150, 1000, 53_400), sample(48, 1005, 53_400)];
     assert_eq!(check_row_samples(&on_line, travel, 0), Ok(()));

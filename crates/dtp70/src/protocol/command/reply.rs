@@ -9,6 +9,7 @@ use super::{
     ReadLampMode, ReadLampTemperature, ReadLampUsage, ReadModelName, ReadPlaqueReflectance,
     ReadSampleRate, ReadScaleFactors, ReadSerialNumber, ReadUvRatio, ReadVersion,
     ReadWhiteBaseline, Reset, SetHeadSpeed, SetLampMode, SetLed, SetSampleRate, SwitchLampOff,
+    TickOffset,
 };
 use crate::units::{Celsius, XTicks, YTicks};
 
@@ -105,6 +106,18 @@ pub struct Position {
 }
 
 impl Position {
+    /// The position moved by `offset`, each axis saturating.
+    #[must_use]
+    pub const fn saturating_add(self, offset: TickOffset) -> Self {
+        Self { x: self.x.saturating_add(offset.x), y: self.y.saturating_add(offset.y) }
+    }
+
+    /// The position moved back by `offset`, each axis saturating.
+    #[must_use]
+    pub const fn saturating_sub(self, offset: TickOffset) -> Self {
+        Self { x: self.x.saturating_sub(offset.x), y: self.y.saturating_sub(offset.y) }
+    }
+
     /// Decodes an `XY` reply.
     ///
     /// # Errors

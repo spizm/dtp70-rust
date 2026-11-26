@@ -1,18 +1,38 @@
 //! The printed sheet: paper, chart grid, alignment bars, and where it lies in the feeder.
 //!
-//! Chart geometry is in the driver's chart frame
-//! ([`ChartFrame`](crate::geometry::ChartFrame)): x in mm from the sheet's centre line,
-//! positive to the right, y in mm from the leading (top) edge. Internally the rendering
-//! works in the paper frame ([`PaperFrame`]), from the sheet's left and leading edges,
-//! which the placement maps the instrument frame ([`InstrumentFrame`]) into.
+//! Chart geometry is given in the driver's [`ChartFrame`](crate::geometry::ChartFrame).
+//! The rendering works in [`PaperFrame`], which the placement maps
+//! [`InstrumentFrame`] into through [`PivotFrame`].
 
-use crate::chart::ChartPoint;
-use crate::geometry::{InstrumentFrame, Offset, PaperFrame, Point, Rigid};
+use crate::chart::{ChartOffset, ChartPoint};
+use crate::geometry::{Frame, InstrumentFrame, Offset, Point, Rigid, sealed};
 use crate::spectral::PerBand;
 use crate::units::{Angle, Band, Millimetres};
 
 /// A reflectance factor (0 to 1) per band.
 pub type Reflectance = PerBand<f64>;
+
+/// The simulated sheet's frame: x in mm from the sheet's left edge, y in mm from its
+/// leading edge, positive into the sheet. The chart frame moved by half the sheet's width
+/// ([`Sheet::chart_to_paper`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct PaperFrame;
+
+/// The frame a placement turns about: the instrument's axes in mm, its origin at the
+/// placement's pivot `c` ([`Placement`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct PivotFrame;
+
+impl sealed::Sealed for PaperFrame {}
+impl sealed::Sealed for PivotFrame {}
+
+impl Frame for PaperFrame {
+    const NAME: &'static str = "paper";
+}
+
+impl Frame for PivotFrame {
+    const NAME: &'static str = "pivot";
+}
 
 /// Reflectance of the black segments of the alignment bars, every band.
 const BAR_REFLECTANCE: f64 = 0.03;
@@ -53,10 +73,10 @@ pub fn synthetic_patch(row: usize, column: usize, shift: i64) -> Reflectance {
 
 /// Where a sheet lies in the instrument once gripped.
 ///
-/// The instrument point `i` (head X and paper Y in ticks times the mm per tick) sees the
-/// paper point `R(rotation) . ((i - corner) - c) + c`, in paper mm, where `c` is the
-/// centre of the chart grid (the sheet's centre without a chart), in paper mm. So with no
-/// rotation the sheet's left edge is at carriage `corner.x` and its leading edge at
+/// The point `i` of [`InstrumentFrame`] sees the paper point
+/// `R(rotation) . ((i - corner) - c) + c`, in mm from the sheet's left and leading edges,
+/// where `c` is the centre of the chart grid (the sheet's centre without a chart) in the
+/// same mm. So with no rotation the sheet's left edge is at carriage `corner.x` and its leading edge at
 /// instrument Y `corner.y`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
@@ -88,8 +108,7 @@ pub struct PrintedChart {
     columns: usize,
     rows: usize,
     patch_count: usize,
-    pitch_x: Millimetres,
-    pitch_y: Millimetres,
+    pitch: ChartOffset,
     top_left: ChartPoint,
     bars: bool,
     /// Pass (column) major: patch `column * rows + row`.
@@ -105,8 +124,7 @@ impl PrintedChart {
             columns,
             rows,
             patch_count: columns.saturating_mul(rows),
-            pitch_x: Millimetres::new(10.0),
-            pitch_y: Millimetres::new(10.0),
+            pitch: ChartOffset::new(10.0, 10.0),
             top_left: ChartPoint::new(-70.0, 160.0),
             bars: true,
             patches: Vec::new(),
@@ -122,11 +140,10 @@ impl PrintedChart {
         Self::grid(14, 6)
     }
 
-    /// The patch pitch across (`x`) and along (`y`) the feed. The bars are `x` wide.
+    /// The patch pitch across (x) and along (y) the feed. The bars are x wide.
     #[must_use]
-    pub const fn pitch(mut self, x: Millimetres, y: Millimetres) -> Self {
-        self.pitch_x = x;
-        self.pitch_y = y;
+    pub const fn pitch(mut self, pitch: ChartOffset) -> Self {
+        self.pitch = pitch;
         self
     }
 
@@ -192,13 +209,13 @@ impl PrintedChart {
     /// Pitch across the feed.
     #[must_use]
     pub const fn pitch_x(&self) -> Millimetres {
-        self.pitch_x
+        self.pitch.x
     }
 
     /// Pitch along the feed.
     #[must_use]
     pub const fn pitch_y(&self) -> Millimetres {
-        self.pitch_y
+        self.pitch.y
     }
 
     /// The grid's top-left corner on the chart: x its left edge from the centre line, y
@@ -310,20 +327,33 @@ impl Sheet {
         self.placement.corner.y += by;
     }
 
+    /// A chart point on this sheet's paper: x plus half the sheet's width.
+    pub(crate) fn chart_to_paper(&self, point: ChartPoint) -> Point<PaperFrame> {
+        Point::from_xy(point.x + self.width / 2.0, point.y)
+    }
+
+    /// A paper point on this sheet's chart: x less half the sheet's width.
+    pub(crate) fn paper_to_chart(&self, point: Point<PaperFrame>) -> ChartPoint {
+        ChartPoint::from_xy(point.x - self.width / 2.0, point.y)
+    }
+
     /// The sheet as rendered: the placement resolved into the centre it turns about and
     /// the turn.
     pub(crate) fn view(&self) -> SheetView<'_> {
-        let (centre_x, centre_y) = match &self.chart {
-            Some(chart) => (
-                chart.top_left.x + self.width / 2.0 + chart.pitch_x * chart.columns as f64 / 2.0,
-                chart.top_left.y + chart.pitch_y * chart.rows as f64 / 2.0,
-            ),
-            None => (self.width / 2.0, self.length / 2.0),
+        let centre: Point<PaperFrame> = match &self.chart {
+            Some(chart) => {
+                self.chart_to_paper(chart.top_left)
+                    + Offset::from_xy(
+                        chart.pitch.x * chart.columns as f64 / 2.0,
+                        chart.pitch.y * chart.rows as f64 / 2.0,
+                    )
+            }
+            None => Point::from_xy(self.width / 2.0, self.length / 2.0),
         };
         SheetView {
             sheet: self,
-            centre_from_corner: Offset::from_xy(centre_x, centre_y),
-            turn: Rigid::new(self.placement.rotation, Point::from_xy(centre_x, centre_y)),
+            centre_from_corner: Offset::from_xy(centre.x, centre.y),
+            turn: Rigid::new(self.placement.rotation, centre),
         }
     }
 }
@@ -344,10 +374,9 @@ pub(crate) enum Surface {
 /// A sheet with its placement resolved.
 ///
 /// The placement is a rotation about the centre `c` (the chart centre, the sheet's centre
-/// without a chart): the instrument point's offset from the pivot (from the placement's
-/// corner, then from `c`, in that order) is turned into the paper frame and added to `c`
-/// in paper mm. That is the rigid transform `turn` (the placement's rotation, its origin
-/// at `c`) applied to the offset from the pivot.
+/// without a chart): an instrument point is taken into [`PivotFrame`] (its offset from
+/// the placement's corner, then from `c`, in that order), and the rigid transform `turn`
+/// (the placement's rotation, its origin at `c` in paper mm) takes it to the paper.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SheetView<'a> {
     sheet: &'a Sheet,
@@ -355,14 +384,20 @@ pub(crate) struct SheetView<'a> {
     /// instrument's axes.
     centre_from_corner: Offset<InstrumentFrame>,
     /// The turn: the placement's rotation, then the centre in paper mm.
-    turn: Rigid<InstrumentFrame, PaperFrame>,
+    turn: Rigid<PivotFrame, PaperFrame>,
 }
 
 impl SheetView<'_> {
+    /// Instrument point `instrument` in the pivot frame: `(instrument - corner) - c`.
+    fn in_pivot_frame(&self, instrument: Point<InstrumentFrame>) -> Point<PivotFrame> {
+        let Offset { x, y, .. } =
+            (instrument - self.sheet.placement.corner) - self.centre_from_corner;
+        Point::from_xy(x, y)
+    }
+
     /// The paper point under instrument point `instrument`.
     pub(crate) fn paper_point(&self, instrument: Point<InstrumentFrame>) -> Point<PaperFrame> {
-        let from_pivot = (instrument - self.sheet.placement.corner) - self.centre_from_corner;
-        self.turn.origin() + self.turn.apply_offset(from_pivot)
+        self.turn.apply(self.in_pivot_frame(instrument))
     }
 
     /// What lies at paper point `point`.
@@ -376,22 +411,21 @@ impl SheetView<'_> {
         let Some(chart) = &sheet.chart else {
             return Surface::Paper;
         };
-        let top = chart.top_left.y;
-        let left = chart.top_left.x + sheet.width / 2.0;
-        let right = left + chart.pitch_x * chart.columns as f64;
-        let bottom = top + chart.pitch_y * chart.rows as f64;
+        let Point { x: left, y: top, .. } = sheet.chart_to_paper(chart.top_left);
+        let right = left + chart.pitch.x * chart.columns as f64;
+        let bottom = top + chart.pitch.y * chart.rows as f64;
         if y < top || y >= bottom {
             return Surface::Paper;
         }
-        let row = cell_index((y - top).get() / chart.pitch_y.get());
+        let row = cell_index((y - top).get() / chart.pitch.y.get());
         if chart.bars
-            && ((x >= left - chart.pitch_x && x < left)
-                || (x >= right && x < right + chart.pitch_x))
+            && ((x >= left - chart.pitch.x && x < left)
+                || (x >= right && x < right + chart.pitch.x))
         {
             return if row.is_multiple_of(2) { Surface::Bar } else { Surface::Paper };
         }
         if x >= left && x < right {
-            let column = cell_index((x - left).get() / chart.pitch_x.get());
+            let column = cell_index((x - left).get() / chart.pitch.x.get());
             let index = column.saturating_mul(chart.rows).saturating_add(row);
             if index < chart.patch_count && index < chart.patches.len() {
                 return Surface::Patch(index);

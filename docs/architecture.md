@@ -88,7 +88,7 @@ internal, and what a user needs of them is re-exported at the crate root.
 | Module | | Contents |
 |---|---|---|
 | `units` | pub | Newtypes for the quantities the driver computes with: ticks per axis, millimetres, head speed, temperature, wavelength/band. Scale factors (mm per tick) and the conversions between them |
-| `geometry` | pub | Frames of reference in mm (instrument, chart, and the simulated sheet's paper) as marker types; `Point<F>` and `Offset<F>` tagged with their frame (`ChartPoint` and `ChartOffset` are the chart's); `Rigid<From, To>`, the rotation and translation between two frames, with its inverse |
+| `geometry` | pub | Frames of reference in mm (instrument and chart; the simulated sheet declares its paper and pivot frames in `sim`) as sealed marker types; `Point<F>` and `Offset<F>` tagged with their frame (`ChartPoint` and `ChartOffset` are the chart's); the crate-internal `Rigid<From, To>`, the rotation and translation between two frames, with its inverse |
 | `error` | pub | The error types (section 5) |
 | `transport` | pub | `Transport` (write one whole frame or fail, a short write included; read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock`. `TransportError`, whose `Io` keeps the host's error (`IoError`) |
 | `usb` (feature `usb`) | pub | `UsbTransport`: `Transport` over nusb. Device discovery by VID:PID 0765:D070 |

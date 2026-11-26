@@ -8,7 +8,7 @@ use crate::protocol::command::LedState;
 use crate::protocol::frame::EVENT_ID;
 use crate::sim::config::Packets;
 use crate::sim::fault::{
-    Armed, Effects, Extras, Happening, HoldTiming, InjectedStatus, UserAbortPeriod,
+    Armed, Effects, Extras, FirmwareEffects, Happening, HoldTiming, InjectedStatus, UserAbortPeriod,
 };
 use crate::sim::recording::{Entry, ReceivedCommand, Violation, ViolationKind};
 use crate::sim::wire::{
@@ -20,7 +20,7 @@ use crate::units::{XTicks, YTicks};
 
 use super::allow_list::on_allow_list;
 use super::firmware::{Answer, Op, STATUS_BAD_COMMAND, STATUS_USER_ABORT};
-use super::{AbortPeriod, Grip, Unit};
+use super::{AbortPeriod, Grip, HeadPosition, Unit};
 
 impl Unit {
     // -----------------------------------------------------------------------------------
@@ -39,8 +39,8 @@ impl Unit {
             }
         }
         self.armed.retain(Armed::is_live);
-        let mut effects = Effects::from(fired.as_slice());
-        if let Some(error) = effects.fail_write.take() {
+        let Effects { transport, firmware } = Effects::from(fired);
+        if let Some(error) = transport.fail_write {
             self.recording.push(Entry::Unframed {
                 at: self.now,
                 bytes: bytes.to_vec(),
@@ -48,10 +48,10 @@ impl Unit {
             });
             return Err(error);
         }
-        if let Some(error) = effects.fail_read.take() {
+        if let Some(error) = transport.fail_read {
             self.read_error = Some(error);
         }
-        let short = effects.short_write;
+        let short = transport.short_write;
         let received = if short {
             bytes.get(..bytes.len().saturating_sub(1)).unwrap_or_default()
         } else {
@@ -64,7 +64,7 @@ impl Unit {
                 error: None,
             });
         }
-        self.receive(received, effects, short);
+        self.receive(received, firmware, short);
         if short {
             return Err(TransportError::ShortWrite {
                 written: received.len(),
@@ -107,8 +107,9 @@ impl Unit {
     // Receiving
 
     /// Takes `bytes` into the firmware's receiver and carries out every whole frame; the
-    /// first one gets `effects`.
-    fn receive(&mut self, bytes: &[u8], effects: Effects, short: bool) {
+    /// first one gets `effects`. `short`: the bytes are a short write's, all but the
+    /// frame's last.
+    fn receive(&mut self, bytes: &[u8], effects: FirmwareEffects, short: bool) {
         if self.wedged {
             if !short {
                 self.recording.push(Entry::Unframed {
@@ -165,7 +166,7 @@ impl Unit {
     // -----------------------------------------------------------------------------------
     // Carrying out a frame
 
-    fn execute(&mut self, input: &InputFrame, effects: Effects) {
+    fn execute(&mut self, input: &InputFrame, effects: FirmwareEffects) {
         self.frames_received = self.frames_received.saturating_add(1);
         self.recording.push(Entry::Command(ReceivedCommand {
             number: self.frames_received,
@@ -173,8 +174,8 @@ impl Unit {
             reply_id: input.reply_id,
             letters: input.letters,
             payload: input.payload.clone(),
-            x: XTicks::new(self.x),
-            y: YTicks::new(self.y),
+            x: XTicks::new(self.head.x),
+            y: YTicks::new(self.head.y),
         }));
         if !on_allow_list(input.reply_id, input.letters, &input.payload) {
             self.violation(ViolationKind::NotOnAllowList, input.bytes.clone());
@@ -279,10 +280,9 @@ impl Unit {
                         output.push((at, bytes));
                     }
                     let reply = frame(input.reply_id, status, &payload);
-                    output.push((at, extras.replace.clone().unwrap_or_else(|| reply.clone())));
-                    if extras.duplicate {
-                        output.push((at, reply));
-                    }
+                    let duplicate = extras.duplicate.then(|| reply.clone());
+                    output.push((at, extras.replace.take().unwrap_or(reply)));
+                    output.extend(duplicate.map(|reply| (at, reply)));
                     output.push((at, event(EVENT_ID, TOKEN_AFTER_REPLY)));
                     at
                 }
@@ -375,8 +375,7 @@ impl Unit {
             self.switch_lamp(false, at);
         }
         self.grip = Grip::Open;
-        self.x = 0;
-        self.y = 0;
+        self.head = HeadPosition::default();
         self.location = None;
         self.led = LedState::Idle;
         lamp_was_on

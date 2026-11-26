@@ -63,7 +63,8 @@ use std::time::Duration;
 
 pub use config::{AlignmentStamps, Constants, DiagonalMoves, Mechanics, Optics, Packets, Timing};
 pub use fault::{
-    EventPlacement, Happening, HoldTiming, Injection, Matcher, Trigger, UserAbortPeriod,
+    DroppedReadings, EventPlacement, Happening, HoldTiming, InjectedStatus, Injection, Matcher,
+    OversizedFrames, Trigger, UserAbortPeriod,
 };
 pub use recording::{Entry, ReceivedCommand, Recording, Violation, ViolationKind};
 pub use sheet::{A4_WIDTH, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};

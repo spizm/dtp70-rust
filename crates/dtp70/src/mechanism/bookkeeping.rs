@@ -132,7 +132,8 @@ impl Mechanism {
             Request::Command(Command::MoveHead(MoveHead(head_move))) => {
                 self.position = match self.position {
                     HeadPosition::Known { x, y, uncertainty } if answered => {
-                        match (x.checked_add(head_move.dx()), y.checked_add(head_move.dy())) {
+                        let offset = head_move.offset();
+                        match (x.checked_add(offset.x), y.checked_add(offset.y)) {
                             (Some(x), Some(y)) => HeadPosition::Known {
                                 x,
                                 y,

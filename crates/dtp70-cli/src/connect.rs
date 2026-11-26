@@ -75,8 +75,8 @@ pub use simulated::{SimConnect, printed_sheet};
 
 #[cfg(feature = "simulate")]
 mod simulated {
-    use dtp70::ChartPoint;
     use dtp70::sim::{PrintedChart, Reflectance, Sheet, SimulatedInstrument, synthetic_patch};
+    use dtp70::{ChartOffset, ChartPoint};
 
     use super::{Chart, Connect, DeviceInfo, DeviceSelector, Dtp70, Error, Options, UsbError};
     use crate::colorimetry::Xyz;
@@ -113,7 +113,10 @@ mod simulated {
         let steps = grid.steps.max(1);
         Some(
             PrintedChart::grid(grid.passes, grid.steps)
-                .pitch(grid.pass_increment.x.abs(), grid.step_increment.y.abs())
+                .pitch(ChartOffset::from_xy(
+                    grid.pass_increment.x.abs(),
+                    grid.step_increment.y.abs(),
+                ))
                 .top_left_at(ChartPoint::from_xy(
                     grid.origin.x - grid.pass_increment.x.abs() / 2.0,
                     grid.origin.y - grid.step_increment.y.abs() / 2.0,

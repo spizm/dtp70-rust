@@ -4,9 +4,9 @@
 use log::{debug, info};
 
 use super::edge::{AlignmentDivisor, EdgeKind};
-use super::mapping::{ChartMapping, TickOffset};
+use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
-use super::scan::{scan_direction, scan_for_edge};
+use super::scan::{AxisLength, scan_direction, scan_for_edge};
 use crate::chart::{APERTURE_MM, Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
@@ -57,12 +57,12 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
 ) -> Result<Millimetres, Error> {
     instrument.head_position()?;
     let window = match check {
-        RowCheck::Y { length, .. } => ChartOffset::from_xy(Millimetres::new(0.0), length),
-        RowCheck::X { length, .. } => ChartOffset::from_xy(-length, Millimetres::new(0.0)),
+        RowCheck::Y { length, .. } => AxisLength::Y(length),
+        RowCheck::X { length, .. } => AxisLength::X(-length),
     };
-    let window = TickOffset::scaled_per_axis(window, &mapping.scale())?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
-    let (direction, steps) = scan_direction(window).unwrap_or((ScanDirection::Backward, 0));
+    let (direction, steps) =
+        scan_direction(window, &mapping.scale())?.unwrap_or((ScanDirection::Backward, 0));
     let scan = AlignmentScan::new(direction, u16::try_from(steps).unwrap_or(u16::MAX))?;
     let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?.ok_or_else(|| {
         debug!(

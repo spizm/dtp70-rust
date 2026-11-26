@@ -54,7 +54,7 @@ impl StreamCommand {
     pub fn payload(&self) -> Payload {
         match *self {
             Self::Stationary(count) => Payload::new(count.get().to_be_bytes()),
-            Self::Moving(scan) => move_payload(scan.dx(), scan.dy()),
+            Self::Moving(scan) => move_payload(scan.travel()),
             Self::Alignment(scan) => {
                 let [wavelength_high, wavelength_low] =
                     Band::ALIGNMENT.wavelength_nm().to_be_bytes();

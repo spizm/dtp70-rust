@@ -21,15 +21,16 @@ use dtp70::geometry::Point;
 use dtp70::mechanism::{Busy, CleaningPosition};
 use dtp70::protocol::command::{LedState, Location, Mnemonic};
 use dtp70::sim::{
-    DiagonalMoves, EventPlacement, HoldTiming, Injection, Matcher, Mechanics, Optics, Placement,
-    PrintedChart, Rollers, Sheet, SimulatedInstrument, Trigger, UserAbortPeriod,
+    DiagonalMoves, DroppedReadings, EventPlacement, HoldTiming, InjectedStatus, Injection, Matcher,
+    Mechanics, Optics, Placement, PrintedChart, Rollers, Sheet, SimulatedInstrument, Trigger,
+    UserAbortPeriod,
 };
-use dtp70::spectral::HealthWarning;
+use dtp70::spectral::{HealthWarning, PerBand};
 use dtp70::{
-    AbortSource, AlignmentError, Angle, Backer, CalibrationError, Chart, ChartError, ChartPoint,
-    Constant, Dtp70, Error, HeadSpeed, MeasurementError, Millimetres, NoOperator, OptionError,
-    Options, Refusal, RequiredDetection, SheetError, SheetReading, Tolerance, TransportError,
-    TriggerMode, UvRatioIndex,
+    AbortSource, AlignmentError, Angle, Backer, CalibrationError, Chart, ChartError, ChartOffset,
+    ChartPoint, Constant, Dtp70, Error, HeadSpeed, MeasurementError, Millimetres, NoOperator,
+    OptionError, Options, Refusal, RequiredDetection, SheetError, SheetReading, Tolerance,
+    TransportError, TriggerMode, UvRatioIndex,
 };
 
 /// A sheet held, read and released with no operator.
@@ -176,9 +177,7 @@ fn the_head_speed_options() {
     assert_clean(&sim);
 
     let large = Sheet::letter_calibration().with_chart(
-        PrintedChart::grid(7, 3)
-            .pitch(Millimetres::new(20.0), Millimetres::new(20.0))
-            .synthetic_patches(0),
+        PrintedChart::grid(7, 3).pitch(ChartOffset::new(20.0, 20.0)).synthetic_patches(0),
     );
     let sim = SimulatedInstrument::builder().sheet(large).build();
     let mut dtp70 = start(&sim, Options::default());
@@ -198,10 +197,12 @@ fn the_head_speed_options() {
 fn readings_the_instrument_skipped() {
     // A 14 mm hole in row 3's scan empties column 9. With rescans (the default) the row
     // is scanned again and the read succeeds.
-    let hole = || Injection::DropReadings {
-        from: Millimetres::new(9.0),
-        to: Millimetres::new(23.0),
-        min_head_speed: None,
+    let hole = || {
+        Injection::DropReadings(DroppedReadings {
+            from: Millimetres::new(9.0),
+            to: Millimetres::new(23.0),
+            min_head_speed: None,
+        })
     };
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::nth(Mnemonic::Ms, 4), hole());
@@ -220,11 +221,11 @@ fn readings_the_instrument_skipped() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::nth(Mnemonic::Ms, 4),
-        Injection::DropReadings {
+        Injection::DropReadings(DroppedReadings {
             from: Millimetres::new(9.0),
             to: Millimetres::new(12.4),
             min_head_speed: None,
-        },
+        }),
     );
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
@@ -253,11 +254,11 @@ fn min_reads_makes_a_short_patch_an_error() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
-        Injection::DropReadings {
+        Injection::DropReadings(DroppedReadings {
             from: Millimetres::new(-19.0),
             to: Millimetres::new(-15.0),
             min_head_speed: None,
-        },
+        }),
     );
     let mut options = Options::default();
     options.tolerances.set(Tolerance::MinReads, 3.0).unwrap();
@@ -448,7 +449,7 @@ fn eject_failures() {
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
-    let failed_ep = || Injection::Status { status: 0x01, performed: false };
+    let failed_ep = || Injection::Status(InjectedStatus { status: 0x01, performed: false });
 
     let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
     let before = sent_count(&sim);
@@ -526,7 +527,7 @@ fn the_cleaning_position_is_refused_with_a_sheet_held() {
     // Three failed EPs leave a sheet that may be gripped: neither head move is sent.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
-    let failed_ep = || Injection::Status { status: 0x01, performed: false };
+    let failed_ep = || Injection::Status(InjectedStatus { status: 0x01, performed: false });
     let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
     sim.inject(Trigger::next(Mnemonic::Ep).times(3), failed_ep());
     assert!(sheet.release().is_err());
@@ -686,7 +687,7 @@ fn missing_constants_refuse_the_sheet() {
     dtp70.close().unwrap();
 
     let sim = SimulatedInstrument::new();
-    sim.update_constants(|constants| constants.plaque_reflectance = [0; 16]);
+    sim.update_constants(|constants| constants.plaque_reflectance = PerBand::default());
     let mut dtp70 = start(&sim, Options::default());
     let before = sent_count(&sim);
     assert!(matches!(
@@ -698,7 +699,10 @@ fn missing_constants_refuse_the_sheet() {
 
     // SF not read at all.
     let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::next(Mnemonic::Sf), Injection::Status { status: 0x01, performed: false });
+    sim.inject(
+        Trigger::next(Mnemonic::Sf),
+        Injection::Status(InjectedStatus { status: 0x01, performed: false }),
+    );
     let mut dtp70 = start(&sim, Options::default());
     assert_eq!(
         dtp70.hold_sheet(&mut NoOperator).unwrap_err(),
@@ -767,7 +771,10 @@ fn a_failed_start_closes_the_session() {
     // A setting refused at the initialisation: the session is closed (the sheet the
     // initialisation's EP ejected is out, so nothing more).
     let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::next(Mnemonic::Lm), Injection::Status { status: 0x04, performed: false });
+    sim.inject(
+        Trigger::next(Mnemonic::Lm),
+        Injection::Status(InjectedStatus { status: 0x04, performed: false }),
+    );
     let error = Dtp70::start(sim.clone(), sim.clone(), Options::default()).unwrap_err();
     assert!(matches!(error, Error::Instrument { command: Mnemonic::Lm, .. }), "{error:?}");
     let sent = sim.recording().command_texts();
@@ -1035,7 +1042,10 @@ fn the_calibration_checks_in_a_read() {
 fn an_led_that_fails_is_not_used_again() {
     // IS answered with an error: the read goes on and no IS is sent again in the session.
     let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::next(Mnemonic::Is), Injection::Status { status: 0x01, performed: false });
+    sim.inject(
+        Trigger::next(Mnemonic::Is),
+        Injection::Status(InjectedStatus { status: 0x01, performed: false }),
+    );
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
@@ -1056,7 +1066,7 @@ fn a_failed_read(sim: &SimulatedInstrument, failed_eps: u32) -> SimDtp70 {
     if failed_eps > 0 {
         sim.inject(
             Trigger::next(Mnemonic::Ep).times(failed_eps),
-            Injection::Status { status: 0x01, performed: false },
+            Injection::Status(InjectedStatus { status: 0x01, performed: false }),
         );
     }
     dtp70

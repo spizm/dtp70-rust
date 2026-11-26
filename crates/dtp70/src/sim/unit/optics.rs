@@ -11,7 +11,7 @@ use crate::sim::wire::TOKEN_LAMP_OFF;
 use crate::spectral::PerBand;
 use crate::units::Band;
 
-use super::Unit;
+use super::{HeadPosition, Unit};
 
 /// Half the side of the measuring aperture's sampling grid, in steps: points at
 /// (i x 1.7 / 6, j x 1.7 / 6) mm from the centre, -6 <= i, j <= 6, within a circle of 6
@@ -80,16 +80,22 @@ impl Unit {
     // -----------------------------------------------------------------------------------
     // Optics
 
-    /// The mean reflectance under the aperture centred at head (`x`, `y`) ticks.
-    pub(super) fn aperture(&self, x: i32, y: i32) -> Reflectance {
+    /// The instrument point at head position `head`: each axis's ticks times the
+    /// simulated mechanism's mm per tick.
+    pub(super) fn head_point(&self, head: HeadPosition) -> Point<InstrumentFrame> {
+        Point::new(
+            f64::from(head.x) * self.mechanics.x_mm_per_tick,
+            f64::from(head.y) * self.mechanics.y_mm_per_tick,
+        )
+    }
+
+    /// The mean reflectance under the aperture centred at head position `head`.
+    pub(super) fn aperture(&self, head: HeadPosition) -> Reflectance {
         let view = self.gripped_sheet().map(Sheet::view);
-        let centre = Point::<InstrumentFrame>::new(
-            f64::from(x) * self.mechanics.x_mm_per_tick,
-            f64::from(y) * self.mechanics.y_mm_per_tick,
-        );
+        let centre = self.head_point(head);
         let beyond = self.optics.beyond_sheet;
         // Each band's sum is taken over the sample points in this order, from 0.
-        let mut sums = PerBand::new([0.0; Band::COUNT]);
+        let mut sums = PerBand::<f64>::default();
         let mut points = 0_u32;
         for i in -APERTURE_STEPS..=APERTURE_STEPS {
             for j in -APERTURE_STEPS..=APERTURE_STEPS {
@@ -97,34 +103,35 @@ impl Unit {
                     continue;
                 }
                 points += 1;
-                // What the sample point sees: a surface of the sheet, none without a sheet.
-                let seen = view.map(|view| {
+                // What the sample point sees: a surface of the sheet, nothing without one.
+                if let Some(view) = view {
                     let sample =
                         centre + Offset::new(f64::from(i) * 1.7 / 6.0, f64::from(j) * 1.7 / 6.0);
-                    (view, view.surface(view.paper_point(sample)))
-                });
-                for band in Band::ALL {
-                    sums[band] += match seen {
-                        Some((view, surface)) => view.reflectance(surface, band, beyond),
-                        None => beyond,
-                    };
+                    let surface = view.surface(view.paper_point(sample));
+                    for band in Band::ALL {
+                        sums[band] += view.reflectance(surface, band, beyond);
+                    }
+                } else {
+                    for band in Band::ALL {
+                        sums[band] += beyond;
+                    }
                 }
             }
         }
         let points = f64::from(points);
-        PerBand::from_fn(|band| sums[band] / points)
+        sums.map(|sum| sum / points)
     }
 
-    /// The reflectance a reading sees in every band at head (`x`, `y`): a fixed location's
-    /// own, else the sheet's under the aperture.
-    pub(super) fn seen(&self, x: i32, y: i32) -> Reflectance {
+    /// The reflectance a reading sees in every band at head position `head`: a fixed
+    /// location's own, else the sheet's under the aperture.
+    pub(super) fn seen(&self, head: HeadPosition) -> Reflectance {
         match self.location {
             Some(Location::DarkReference) => {
                 PerBand::new([self.optics.dark_reference; Band::COUNT])
             }
             Some(Location::Plaque) => self.optics.plaque,
             Some(Location::Backer) => PerBand::new([self.optics.backer; Band::COUNT]),
-            Some(Location::Park | Location::OpticsCleaning) | None => self.aperture(x, y),
+            Some(Location::Park | Location::OpticsCleaning) | None => self.aperture(head),
         }
     }
 

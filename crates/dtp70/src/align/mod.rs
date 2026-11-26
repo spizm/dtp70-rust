@@ -47,7 +47,7 @@ mod tests;
 mod window;
 
 pub(crate) use edge::AlignmentDivisor;
-pub(crate) use mapping::{ChartMapping, InstrumentPoint, NotFiniteTicks, TickOffset};
+pub(crate) use mapping::{ChartMapping, NotFiniteTicks};
 pub(crate) use moves::move_to_chart_point;
 pub(crate) use page::{locate_chart, nominal_mapping, read_alignment_divisor};
 pub(crate) use row::align_before_row;

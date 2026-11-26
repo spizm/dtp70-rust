@@ -15,7 +15,7 @@ use common::{SimDtp70, assert_clean, assert_patches_match, grid, letter, start};
 use dtp70::geometry::Point;
 use dtp70::protocol::command::Mnemonic;
 use dtp70::sim::{
-    EventPlacement, Injection, Matcher, Placement, PrintedChart, Rollers, Sheet,
+    DroppedReadings, EventPlacement, Injection, Matcher, Placement, PrintedChart, Rollers, Sheet,
     SimulatedInstrument, Trigger,
 };
 use dtp70::{
@@ -117,11 +117,11 @@ fn a_row_with_an_empty_patch_is_scanned_again() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
-        Injection::DropReadings {
+        Injection::DropReadings(DroppedReadings {
             from: Millimetres::new(-19.0),
             to: Millimetres::new(-11.0),
             min_head_speed: Some(550),
-        },
+        }),
     );
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -318,11 +318,11 @@ fn readings_skipped_with_rescans_off_fail_the_read() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::nth(Mnemonic::Ms, 4),
-        Injection::DropReadings {
+        Injection::DropReadings(DroppedReadings {
             from: Millimetres::new(9.0),
             to: Millimetres::new(23.0),
             min_head_speed: None,
-        },
+        }),
     );
     let mut dtp70 = start(&sim, Options { rescan_rows: false, ..Options::default() });
     let chart = letter(&dtp70);

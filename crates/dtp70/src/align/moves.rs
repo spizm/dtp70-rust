@@ -7,7 +7,7 @@ use super::mapping::ChartMapping;
 use crate::chart::ChartPoint;
 use crate::error::Error;
 use crate::instrument::Instrument;
-use crate::protocol::command::HeadMove;
+use crate::protocol::command::{HeadMove, TickOffset};
 use crate::transport::{Clock, Transport};
 use crate::units::{XTicks, YTicks};
 
@@ -23,7 +23,8 @@ fn move_head<T: Transport, C: Clock>(
     dx: i64,
     dy: i64,
 ) -> Result<(), Error> {
-    let head_move = HeadMove::new(XTicks::new(saturate(dx)), YTicks::new(saturate(dy)))?;
+    let head_move =
+        HeadMove::new(TickOffset::new(XTicks::new(saturate(dx)), YTicks::new(saturate(dy))))?;
     instrument.move_head_by(head_move)
 }
 

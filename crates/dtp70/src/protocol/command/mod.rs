@@ -29,7 +29,7 @@ use std::time::Duration;
 pub(crate) use params::PLAQUE_NOMINAL_X;
 pub use params::{
     AlignmentScan, FormError, HeadMove, LampMode, LedState, Location, MAX_MOVE_TICKS, ReadingCount,
-    RowScan, SampleRate, ScanDirection, SerialSlot, UvRatioIndex, VersionId,
+    RowScan, SampleRate, ScanDirection, SerialSlot, TickOffset, UvRatioIndex, VersionId,
 };
 pub use reply::{Position, RawScale, ReplyError, TextReply};
 pub(crate) use stream::{ALIGNMENT_RECORD_BYTES, MEASUREMENT_RECORD_BYTES};
@@ -39,7 +39,7 @@ pub use timeout::TimeoutClass;
 #[cfg(test)]
 pub(crate) use timeout::QUERY_TIMEOUT;
 
-use crate::units::{Band, HeadSpeed, XTicks, YTicks};
+use crate::units::{Band, HeadSpeed};
 
 /// The two letters that name a command on the wire. Only the mnemonics the driver may
 /// send exist.
@@ -438,7 +438,7 @@ impl Command {
             }
             Self::SetLampMode(SetLampMode(mode)) => Payload::new([mode.byte()]),
             Self::MoveToLocation(MoveToLocation(location)) => Payload::new([location.byte()]),
-            Self::MoveHead(MoveHead(head_move)) => move_payload(head_move.dx(), head_move.dy()),
+            Self::MoveHead(MoveHead(head_move)) => move_payload(head_move.offset()),
         }
     }
 
@@ -450,9 +450,9 @@ impl Command {
 }
 
 /// The payload of `MH` and `MS`: i32 dx, then i32 dy.
-fn move_payload(dx: XTicks, dy: YTicks) -> Payload {
-    let [x0, x1, x2, x3] = dx.get().to_be_bytes();
-    let [y0, y1, y2, y3] = dy.get().to_be_bytes();
+fn move_payload(offset: TickOffset) -> Payload {
+    let [x0, x1, x2, x3] = offset.x.get().to_be_bytes();
+    let [y0, y1, y2, y3] = offset.y.get().to_be_bytes();
     Payload::new([x0, x1, x2, x3, y0, y1, y2, y3])
 }
 

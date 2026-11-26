@@ -55,8 +55,8 @@ use row::{
 };
 
 use crate::align::{
-    AlignmentDivisor, ChartMapping, InstrumentPoint, TickOffset, align_before_row, locate_chart,
-    move_to_chart_point, nominal_mapping, read_alignment_divisor,
+    AlignmentDivisor, ChartMapping, align_before_row, locate_chart, move_to_chart_point,
+    nominal_mapping, read_alignment_divisor,
 };
 use crate::calibration::{
     Calibration, CalibrationConstants, PageCalibration, RecalibrationSchedule,
@@ -438,21 +438,21 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// readings. **Moves the head** along the row with the lamp on.
     fn scan_and_cut(&mut self, label: &str) -> Result<ScannedRow, Error> {
         let row_length = ChartOffset::from_xy(self.row.length, Millimetres::new(0.0));
-        let TickOffset { x: dx, y: dy } = self.mapping.chart_offset_to_instrument(row_length)?;
-        let Position { x: start_x, y: start_y } = self.head_position()?;
-        let scan_start_y = self.scale.to_mm(start_y);
+        let travel = self.mapping.chart_offset_to_instrument(row_length)?;
+        let start = self.head_position()?;
+        let scan_start_y = self.scale.to_mm(start.y);
         self.record_row(|row| row.scan_start_y = Some(scan_start_y));
 
         // The MS guard's own X check, so that the row is refused as a chart that does not
         // fit.
-        let end_x = start_x.saturating_add(dx);
+        let end_x = start.saturating_add(travel).x;
         if self.instrument.mechanism().x_outside_travel_limits(end_x) {
             debug!("row end X {} outside the travel", end_x.get());
-            return Err(row_outside_head_travel(start_x, end_x).into());
+            return Err(row_outside_head_travel(start.x, end_x).into());
         }
-        let scan = RowScan::with_reported_speed(dx, dy, self.row.head_speed)?;
+        let scan = RowScan::with_reported_speed(travel, self.row.head_speed)?;
         let stream = self.calibrator.scan_moving(self.instrument, self.operator, scan)?;
-        let travel = RowTravel { start_x, start_y, dx, dy };
+        let travel = RowTravel { start, travel };
         check_row_samples(&stream.samples, travel, self.calibrator.unexpected_restarts())?;
 
         // The cut, with SR and HS in force: the head travel per reading.
@@ -478,12 +478,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             .samples
             .iter()
             .map(|sample| RowSample {
-                x: mapping
-                    .to_chart(InstrumentPoint {
-                        x: sample.reading.head_x.into(),
-                        y: sample.reading.head_y.into(),
-                    })
-                    .x,
+                x: mapping.to_chart(sample.reading.head).x,
                 reflectance: calibration.reflectance(sample),
             })
             .collect();

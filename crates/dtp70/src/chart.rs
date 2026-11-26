@@ -5,13 +5,11 @@
 //! give it. [`Chart`] is the geometry once it has passed the eleven checks; it can be
 //! made in no other way.
 //!
-//! All lengths are mm in the chart frame ([`ChartFrame`]): the sheet printed side up and fed top edge
-//! first; x from the sheet's centre line, positive to the right (a chart's left half is
-//! negative); y from the leading (top) edge, positive into the sheet. A pass is a column
-//! of patches along the feed, a step a row across it.
+//! All lengths are mm in [`ChartFrame`]. A pass is a column of patches along the feed, a
+//! step a row across it.
 //!
-//! The layout: a gapless grid of `cols` x `rows` patches, `pitch_x` wide and `pitch_y`
-//! high; an alignment bar one patch wide touching the grid on each side and spanning
+//! The layout: a gapless grid of `cols` x `rows` patches, each the pitch's x wide and its
+//! y high; an alignment bar one patch wide touching the grid on each side and spanning
 //! every row, black beside even rows (0, 2, ...) and plain paper beside odd rows; a
 //! leader of at least 30.5 mm above the grid and a trailer of at least 6.5 mm below it.
 //! The first (black) segment of each bar is the mark the alignment looks for. The bars
@@ -81,11 +79,10 @@ pub(crate) const APERTURE_MM: f64 = 3.4;
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
 pub(crate) const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
 
-/// A point on the chart: mm in the chart frame, x from the sheet's centre line (positive to
-/// the right), y from the leading edge (positive into the sheet).
+/// A point in [`ChartFrame`].
 pub type ChartPoint = Point<ChartFrame>;
 
-/// A displacement on the chart, from one point to another: mm in the chart frame.
+/// A displacement in [`ChartFrame`], from one point to another.
 pub type ChartOffset = Offset<ChartFrame>;
 
 /// The chart of a sheet as a caller describes it (the short names the check messages use
@@ -210,14 +207,14 @@ impl PatchGrid {
 /// A chart geometry that passed the checks.
 ///
 /// The layout has no gaps, so a patch is as wide as the pass pitch, and each alignment
-/// bar is as wide as a patch: `pitch_x` is the bar width too.
+/// bar is as wide as a patch: the pitch's x is the bar width too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chart {
     grid: PatchGrid,
-    pitch_x: Millimetres,
-    pitch_y: Millimetres,
-    left_x: Millimetres,
-    top_y: Millimetres,
+    /// The pitch across the feed (x) and along it (y).
+    pitch: ChartOffset,
+    /// The grid's top-left corner.
+    top_left: ChartPoint,
 }
 
 impl Chart {
@@ -260,10 +257,11 @@ impl Chart {
         }
         let chart = Self {
             grid: PatchGrid { rows: grid.steps, cols: grid.passes, patch_count: grid.patch_count },
-            pitch_x: grid.pass_increment.x,
-            pitch_y: grid.step_increment.y,
-            left_x: grid.origin.x - grid.pass_increment.x / 2.0,
-            top_y: grid.origin.y - grid.step_increment.y / 2.0,
+            pitch: ChartOffset::from_xy(grid.pass_increment.x, grid.step_increment.y),
+            top_left: ChartPoint::from_xy(
+                grid.origin.x - grid.pass_increment.x / 2.0,
+                grid.origin.y - grid.step_increment.y / 2.0,
+            ),
         };
 
         // 1. Every length finite.
@@ -318,8 +316,8 @@ impl Chart {
 
         // 7. Leader.
         let min_leader = Millimetres::new(MIN_LEADER_MM);
-        if chart.top_y < min_leader {
-            return Err(ChartError::LeaderTooShort { top: chart.top_y, min: min_leader });
+        if chart.top_y() < min_leader {
+            return Err(ChartError::LeaderTooShort { top: chart.top_y(), min: min_leader });
         }
 
         // 8. Grid bottom plus trailer within the longest sheet (the sum the Y ceiling is
@@ -375,9 +373,9 @@ impl Chart {
         }
 
         // 11. The patch leaves a window for the readings.
-        let window = patch_window(self.pitch_x, tolerances);
+        let window = patch_window(self.pitch_x(), tolerances);
         if window.get() <= 0.0 {
-            return Err(no_patch_window(self.pitch_x, window));
+            return Err(no_patch_window(self.pitch_x(), window));
         }
         Ok(())
     }
@@ -406,28 +404,41 @@ impl Chart {
         self.grid.patch_count
     }
 
+    /// The pitch: x across the feed (the patch width and the bar width), y along it (the
+    /// patch height).
+    #[must_use]
+    pub const fn pitch(&self) -> ChartOffset {
+        self.pitch
+    }
+
     /// Pitch across the feed: the patch width and the bar width.
     #[must_use]
     pub const fn pitch_x(&self) -> Millimetres {
-        self.pitch_x
+        self.pitch.x
     }
 
     /// Pitch along the feed: the patch height.
     #[must_use]
     pub const fn pitch_y(&self) -> Millimetres {
-        self.pitch_y
+        self.pitch.y
+    }
+
+    /// The grid's top-left corner: x its left edge, y its top edge.
+    #[must_use]
+    pub const fn top_left(&self) -> ChartPoint {
+        self.top_left
     }
 
     /// The grid's left edge, x.
     #[must_use]
     pub const fn left_x(&self) -> Millimetres {
-        self.left_x
+        self.top_left.x
     }
 
     /// The grid's top edge, y: where both marks start.
     #[must_use]
     pub const fn top_y(&self) -> Millimetres {
-        self.top_y
+        self.top_left.y
     }
 
     // The bar layout across the feed. Each bar is one pitch wide and touches the grid.
@@ -436,15 +447,15 @@ impl Chart {
     // that the checks and the page read compute the same values.
 
     fn left_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        origin_x + self.left_x - self.pitch_x
+        origin_x + self.left_x() - self.pitch_x()
     }
 
     fn right_bar_inner_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        origin_x + self.left_x + self.pitch_x * self.grid.cols as f64
+        origin_x + self.left_x() + self.pitch_x() * self.grid.cols as f64
     }
 
     fn right_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
-        self.right_bar_inner_x_from(origin_x) + self.pitch_x
+        self.right_bar_inner_x_from(origin_x) + self.pitch_x()
     }
 
     /// The left bar's outer (left) edge: the left mark's left edge.
@@ -463,20 +474,20 @@ impl Chart {
     /// The left bar's centre, where row 0 starts.
     #[must_use]
     pub fn left_bar_centre_x(&self) -> Millimetres {
-        self.left_x - self.pitch_x / 2.0
+        self.left_x() - self.pitch_x() / 2.0
     }
 
     /// From the left bar's centre to the right bar's: a row's length.
     #[must_use]
     pub fn bar_centre_spacing(&self) -> Millimetres {
-        self.pitch_x * self.grid.cols as f64 + self.pitch_x
+        self.pitch_x() * self.grid.cols as f64 + self.pitch_x()
     }
 
     /// How far from the leading edge the chart's paper must reach: the grid bottom plus
     /// the [`MIN_TRAILER_MM`] trailer. At most [`MAX_SHEET_LENGTH_MM`] (check 8).
     #[must_use]
     pub fn bottom_with_trailer(&self) -> Millimetres {
-        self.top_y + self.pitch_y * self.grid.rows as f64 + Millimetres::new(MIN_TRAILER_MM)
+        self.top_y() + self.pitch_y() * self.grid.rows as f64 + Millimetres::new(MIN_TRAILER_MM)
     }
 
     /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
@@ -540,8 +551,8 @@ mod tests {
         // The geometry that follows from the grid.
         let chart = check(&letter_grid()).unwrap();
         assert_eq!((chart.cols(), chart.rows(), chart.patch_count()), (14, 6, 84));
-        assert_eq!(chart.left_x(), Millimetres::new(-70.0));
-        assert_eq!(chart.top_y(), Millimetres::new(160.0));
+        assert_eq!(chart.top_left(), ChartPoint::new(-70.0, 160.0));
+        assert_eq!(chart.pitch(), ChartOffset::new(10.0, 10.0));
         assert_eq!(chart.left_bar_outer_x(), Millimetres::new(-80.0));
         assert_eq!(chart.right_bar_inner_x(), Millimetres::new(70.0));
         assert_eq!(chart.right_bar_outer_x_from(Millimetres::new(0.0)), Millimetres::new(80.0));
@@ -595,14 +606,6 @@ mod tests {
         assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
         assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
         assert!((chart.right_bar_outer_x_from(Millimetres::new(0.0)).get() - 92.05).abs() < 1e-9);
-    }
-
-    #[test]
-    fn offsets_move_points() {
-        let from = ChartPoint::new(-75.0, 160.0);
-        let to = ChartPoint::new(75.0, 159.5);
-        assert_eq!(to - from, ChartOffset::new(150.0, -0.5));
-        assert_eq!(from + (to - from), to);
     }
 
     #[test]

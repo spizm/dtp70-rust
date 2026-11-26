@@ -13,7 +13,7 @@
 //! | 18, 19 | head X, Y at the stream start, ticks | head X, Y of this reading, ticks |
 
 use crate::error::MeasurementError;
-use crate::protocol::command::MeasurementRecord;
+use crate::protocol::command::{MeasurementRecord, Position};
 use crate::spectral::bands::PerBand;
 use crate::units::{Celsius, XTicks, YTicks};
 
@@ -37,6 +37,12 @@ impl<'a> Words<'a> {
     fn next_unsigned(&mut self) -> u16 {
         u16::from_be_bytes(self.next_bytes())
     }
+
+    /// Two signed words: head X, then paper Y.
+    fn next_position(&mut self) -> Position {
+        let x = XTicks::from(self.next_signed());
+        Position { x, y: YTicks::from(self.next_signed()) }
+    }
 }
 
 /// The record of a stream's reading: the raw values of one sample.
@@ -51,10 +57,8 @@ pub struct Reading {
     /// Word 17: the lamp timer, 5 ms units since the lamp last changed state. 16 bits
     /// wide; [`LampTimer`](crate::spectral::LampTimer) unwraps it.
     pub lamp_timer: u16,
-    /// Word 18: the head's X position at this reading.
-    pub head_x: XTicks,
-    /// Word 19: the paper's Y position at this reading.
-    pub head_y: YTicks,
+    /// Words 18 and 19: the head's X and the paper's Y position at this reading.
+    pub head: Position,
 }
 
 impl Reading {
@@ -65,9 +69,8 @@ impl Reading {
         let counts = PerBand::from_fn(|_| words.next_signed());
         let side_sensor = words.next_unsigned();
         let lamp_timer = words.next_unsigned();
-        let head_x = XTicks::from(words.next_signed());
-        let head_y = YTicks::from(words.next_signed());
-        Self { counts, side_sensor, lamp_timer, head_x, head_y }
+        let head = words.next_position();
+        Self { counts, side_sensor, lamp_timer, head }
     }
 }
 
@@ -79,10 +82,8 @@ pub struct StreamHeader {
     pub dark_offsets: PerBand<i16>,
     /// Word 17: the lamp temperature.
     pub lamp_temperature: Celsius,
-    /// Word 18: the head's X position when the stream started.
-    pub head_x: XTicks,
-    /// Word 19: the paper's Y position when the stream started.
-    pub head_y: YTicks,
+    /// Words 18 and 19: the head's X and the paper's Y position when the stream started.
+    pub head: Position,
 }
 
 impl StreamHeader {
@@ -93,9 +94,8 @@ impl StreamHeader {
         let dark_offsets = PerBand::from_fn(|_| words.next_signed());
         let _side_sensor = words.next_unsigned();
         let lamp_temperature = Celsius::from_lamp_count(words.next_unsigned());
-        let head_x = XTicks::from(words.next_signed());
-        let head_y = YTicks::from(words.next_signed());
-        Self { dark_offsets, lamp_temperature, head_x, head_y }
+        let head = words.next_position();
+        Self { dark_offsets, lamp_temperature, head }
     }
 }
 
@@ -148,8 +148,7 @@ mod tests {
         );
         assert_eq!(reading.side_sensor, 53457);
         assert_eq!(reading.lamp_timer, 522);
-        assert_eq!(reading.head_x, XTicks::new(32));
-        assert_eq!(reading.head_y, YTicks::new(274));
+        assert_eq!(reading.head, Position { x: XTicks::new(32), y: YTicks::new(274) });
     }
 
     #[test]
@@ -160,7 +159,7 @@ mod tests {
         assert_eq!(offsets, [-48, -35, -2, -6, -15, -9, 0, 0, 0, -1, 6, -1, -3, 0, -1, -15]);
         // 481 x 0.0625 = 30.0625 C
         assert_eq!(header.lamp_temperature, Celsius::new(30.0625));
-        assert_eq!((header.head_x, header.head_y), (XTicks::new(32), YTicks::new(274)));
+        assert_eq!(header.head, Position { x: XTicks::new(32), y: YTicks::new(274) });
     }
 
     #[test]
@@ -169,7 +168,7 @@ mod tests {
         let reading = Reading::from_record(&[0xFF; 40]);
         assert!(reading.counts.values().all(|&count| count == -1));
         assert_eq!((reading.side_sensor, reading.lamp_timer), (65535, 65535));
-        assert_eq!((reading.head_x, reading.head_y), (XTicks::new(-1), YTicks::new(-1)));
+        assert_eq!(reading.head, Position { x: XTicks::new(-1), y: YTicks::new(-1) });
         // All zero, and the extremes of the signed words.
         let zero = Reading::from_record(&[0; 40]);
         assert_eq!(zero.counts[Band::ALL[7]], 0);
@@ -180,7 +179,7 @@ mod tests {
         let extreme = Reading::from_record(&record);
         assert_eq!(extreme.counts[Band::ALL[0]], i16::MIN);
         assert_eq!(extreme.counts[Band::ALL[15]], i16::MAX);
-        assert_eq!(extreme.head_x, XTicks::new(-32768));
+        assert_eq!(extreme.head.x, XTicks::new(-32768));
         let header = StreamHeader::from_record(&[0xFF; 40]);
         assert_eq!(header.lamp_temperature, Celsius::new(65535.0 * 0.0625));
     }

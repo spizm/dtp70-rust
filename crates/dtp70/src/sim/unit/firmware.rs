@@ -10,7 +10,7 @@ use crate::sim::wire::{TOKEN_LAMP_OFF, i32_at, u16_at};
 use crate::spectral::PerBand;
 use crate::units::{Band, XTicks};
 
-use super::{Grip, Unit, i16_bytes, seconds};
+use super::{Grip, HeadPosition, Unit, i16_bytes, seconds};
 
 /// Status of a command the firmware does not know (also a lone 0x0D).
 pub(super) const STATUS_BAD_COMMAND: u8 = 0x01;
@@ -178,9 +178,9 @@ impl Op {
 
 /// The entry of a factory table (one raw value per band, as the firmware holds and sends
 /// it) for a nominal wavelength, nm; `None` for a wavelength that is not a band's.
-fn table_entry<T: Copy>(table: [T; Band::COUNT], wavelength_nm: u16) -> Option<T> {
+fn table_entry<T: Copy>(table: &PerBand<T>, wavelength_nm: u16) -> Option<T> {
     let band = Band::from_wavelength_nm(wavelength_nm).ok()?;
-    Some(PerBand::new(table)[band])
+    Some(table[band])
 }
 
 impl Unit {
@@ -222,13 +222,13 @@ impl Unit {
                 [x.to_be_bytes(), y.to_be_bytes()].concat()
             }
             Op::ChannelWavelength(wavelength) => {
-                table_entry(constants.channel_wavelength, wavelength)?.to_be_bytes().to_vec()
+                table_entry(&constants.channel_wavelength, wavelength)?.to_be_bytes().to_vec()
             }
             Op::LampCompensation(wavelength) => {
-                table_entry(constants.lamp_compensation, wavelength)?.to_be_bytes().to_vec()
+                table_entry(&constants.lamp_compensation, wavelength)?.to_be_bytes().to_vec()
             }
             Op::PlaqueReflectance(wavelength) => {
-                table_entry(constants.plaque_reflectance, wavelength)?.to_be_bytes().to_vec()
+                table_entry(&constants.plaque_reflectance, wavelength)?.to_be_bytes().to_vec()
             }
             Op::UvRatio(index) => {
                 constants.uv_ratio.get(usize::from(index))?.to_be_bytes().to_vec()
@@ -251,7 +251,7 @@ impl Unit {
             Op::LampUsage(0) => self.lamp_usage(ready).to_be_bytes().to_vec(),
             Op::AlignmentDivisor => vec![constants.alignment_divisor],
             Op::WhiteBaseline => constants.white_baseline.to_be_bytes().to_vec(),
-            Op::Position => [i16_bytes(self.x), i16_bytes(self.y)].concat(),
+            Op::Position => [i16_bytes(self.head.x), i16_bytes(self.head.y)].concat(),
             Op::ReadHeadSpeed => self.head_speed.to_be_bytes().to_vec(),
             Op::SetHeadSpeed(speed @ 1..) => {
                 self.head_speed = speed;
@@ -301,14 +301,12 @@ impl Unit {
                     self.grip = Grip::Closed(sheet.cloned().map(Box::new));
                     self.next_sheet = self.next_sheet.saturating_add(1);
                 }
-                self.x = 0;
-                self.y = self.mechanics.grip_y;
+                self.head = HeadPosition { x: 0, y: self.mechanics.grip_y };
                 self.timing.grip
             }
             Op::Eject => {
                 self.grip = Grip::Open;
-                self.x = 0;
-                self.y = 0;
+                self.head = HeadPosition::default();
                 self.timing.eject
             }
             Op::MoveToLocation(number) => {
@@ -320,7 +318,7 @@ impl Unit {
                     4 => Location::OpticsCleaning,
                     _ => return None,
                 };
-                self.x = location.nominal_x().map_or(OPTICS_CLEANING_X, XTicks::get);
+                self.head.x = location.nominal_x().map_or(OPTICS_CLEANING_X, XTicks::get);
                 self.location = Some(location);
                 return Some(Answer::reply(
                     ready.saturating_add(self.timing.location_move),
@@ -330,17 +328,21 @@ impl Unit {
             }
             Op::MoveBy { dx, dy } => {
                 let diagonal = dx != 0 && dy != 0;
-                self.x = self.x.saturating_add(dx);
-                self.y = self.y.saturating_add(dy);
+                self.head.x = self.head.x.saturating_add(dx);
+                self.head.y = self.head.y.saturating_add(dy);
                 match self.mechanics.diagonal_moves {
-                    DiagonalMoves::XOneShort if diagonal => self.x = self.x.saturating_sub(1),
-                    DiagonalMoves::YOneFurther if diagonal => self.y = self.y.saturating_add(1),
+                    DiagonalMoves::XOneShort if diagonal => {
+                        self.head.x = self.head.x.saturating_sub(1);
+                    }
+                    DiagonalMoves::YOneFurther if diagonal => {
+                        self.head.y = self.head.y.saturating_add(1);
+                    }
                     DiagonalMoves::Exact
                     | DiagonalMoves::XOneShort
                     | DiagonalMoves::YOneFurther => {}
                 }
                 self.extremes.reverse(dy);
-                self.extremes.track(self.x, self.y);
+                self.extremes.track(self.head);
                 let travel = f64::from(dx.unsigned_abs()) + f64::from(dy.unsigned_abs());
                 seconds(travel / f64::from(self.head_speed.max(1)))
                     .saturating_add(self.timing.move_settle)
