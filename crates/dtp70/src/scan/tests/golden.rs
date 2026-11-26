@@ -13,6 +13,7 @@ use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use super::super::row::reading_step;
 use crate::align::{ChartMapping, InstrumentPoint};
 use crate::chart::ChartPoint;
+use crate::spectral::Spectrum;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
 use crate::test_support::unit_scale;
 use crate::units::{Angle, Band, Millimetres};
@@ -248,9 +249,9 @@ fn the_letter_rows_cut_to_the_golden_values() {
         let patches = cut_row(&windows, &samples);
         for (column, patch) in patches.iter().enumerate() {
             let name = format!("letter.row{row}.patch.{column}");
-            let spectrum = patch.map_or([0.0; Band::COUNT], |patch| *patch.spectrum.as_array());
-            assert_close(&name, &spectrum, &GOLDEN.values(&name));
-            let percent = spectrum[Band::WHITE_BASELINE.index()] * 100.0;
+            let spectrum = patch.map_or_else(Spectrum::default, |patch| patch.spectrum);
+            assert_close(&name, spectrum.as_array(), &GOLDEN.values(&name));
+            let percent = spectrum[Band::WHITE_BASELINE] * 100.0;
             let difference = (percent - REFERENCE_560[row][column]).abs();
             largest = largest.max(difference);
             total += difference;

@@ -9,6 +9,7 @@ use crate::error::{AbortSource, CalibrationError, Error, MeasurementError};
 use crate::mechanism::SheetAtStart;
 use crate::options::Options;
 use crate::protocol::command::{LampMode, ReadingCount};
+use crate::spectral::PerBand;
 use crate::test_support::{Script, ScriptedOperator, start};
 
 /// 50.5 C in sixteenths: a header over the 50 C limit.
@@ -20,7 +21,9 @@ fn count(readings: u16) -> ReadingCount {
 
 fn stream(script: &Script, temperature: u16, timers: &[u16]) {
     let mut records = vec![header(temperature)];
-    records.extend(timers.iter().map(|&timer| reading([100; 16], 53_400, timer, 32, 274)));
+    records.extend(
+        timers.iter().map(|&timer| reading(PerBand::new([100; 16]), 53_400, timer, 32, 274)),
+    );
     queue_stream(script, &records);
 }
 

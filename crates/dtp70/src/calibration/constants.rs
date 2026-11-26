@@ -128,7 +128,7 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
     };
     log_rejected(&wavelengths);
     let lamp_compensation = query_channels(instrument, "LC", Instrument::lamp_compensation)?
-        .map(|raw| PerBand::new(raw).map(|raw| f64::from(raw) / LAMP_COMPENSATION_RAW_DIVISOR));
+        .map(|raw| raw.map(|raw| f64::from(raw) / LAMP_COMPENSATION_RAW_DIVISOR));
     let plaque = match query_channels(instrument, "LW", Instrument::plaque_reflectance)? {
         Some(raw) => PlaqueReflectance::from_raw(raw),
         None => Err(not_read(Constant::PlaqueReflectance)),
@@ -208,6 +208,7 @@ fn load_cross_talk<T: Transport, C: Clock>(
     let start = blob.len().saturating_sub(usize::from(CROSS_TALK_MATRIX_BYTES));
     let matrix = blob.get(start..).unwrap_or_default();
     let mut entries = matrix.as_chunks::<4>().0.iter().map(|bytes| i32::from_be_bytes(*bytes));
+    // The matrix as the blob lays it out: 16 rows of 16, output band first.
     let raw: [[i32; Band::COUNT]; Band::COUNT] =
         std::array::from_fn(|_| std::array::from_fn(|_| entries.next().unwrap_or_default()));
     Ok(CrossTalk::from_raw(raw))
@@ -219,7 +220,7 @@ fn query_channels<T: Transport, C: Clock, V>(
     instrument: &mut Instrument<T, C>,
     mnemonic: &str,
     mut query: impl FnMut(&mut Instrument<T, C>, Band) -> Result<V, Error>,
-) -> Result<Option<[V; Band::COUNT]>, Error> {
+) -> Result<Option<PerBand<V>>, Error> {
     let mut values = Vec::with_capacity(Band::COUNT);
     for band in Band::ALL {
         let what = format!("{mnemonic} {}", band.wavelength_nm());
@@ -228,7 +229,7 @@ fn query_channels<T: Transport, C: Clock, V>(
             None => return Ok(None),
         }
     }
-    Ok(<[V; Band::COUNT]>::try_from(values).ok())
+    Ok(<[V; Band::COUNT]>::try_from(values).ok().map(PerBand::new))
 }
 
 const fn not_read(constant: Constant) -> CalibrationError {

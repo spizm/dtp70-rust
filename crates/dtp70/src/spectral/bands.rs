@@ -1,6 +1,6 @@
 //! Values per spectral band, and the reflectance spectrum.
 
-use std::ops::Index;
+use std::ops::{Index, IndexMut};
 
 use crate::units::Band;
 
@@ -60,6 +60,13 @@ impl<T> Index<Band> for PerBand<T> {
     }
 }
 
+impl<T> IndexMut<Band> for PerBand<T> {
+    #[expect(clippy::indexing_slicing, reason = "a Band is always below Band::COUNT")]
+    fn index_mut(&mut self, band: Band) -> &mut T {
+        &mut self.0[band.index()]
+    }
+}
+
 impl<T> From<[T; Band::COUNT]> for PerBand<T> {
     fn from(values: [T; Band::COUNT]) -> Self {
         Self(values)
@@ -110,6 +117,12 @@ impl Index<Band> for Spectrum {
     }
 }
 
+impl From<PerBand<f64>> for Spectrum {
+    fn from(fractions: PerBand<f64>) -> Self {
+        Self(fractions)
+    }
+}
+
 impl From<[f64; Band::COUNT]> for Spectrum {
     fn from(fractions: [f64; Band::COUNT]) -> Self {
         Self::new(fractions)
@@ -129,6 +142,10 @@ mod tests {
         assert_eq!(pairs.len(), 16);
         assert_eq!(pairs[0], (Band::ALL[0], 0));
         assert_eq!(values.map(|v| v + 1).into_array()[1], 11);
+        let mut values = values;
+        values[Band::ALL[3]] = 7;
+        assert_eq!(values[Band::ALL[3]], 7);
+        assert_eq!(values[Band::ALL[4]], 40);
     }
 
     #[test]
@@ -143,5 +160,6 @@ mod tests {
         assert_eq!(spectrum.iter().nth(5), Some((500, 0.05)));
         assert_eq!(spectrum.by_band().nth(2), Some((Band::ALL[2], 0.02)));
         assert_eq!(Spectrum::default().as_array(), &[0.0; 16]);
+        assert_eq!(Spectrum::from(PerBand::new([0.5; 16])), Spectrum::new([0.5; 16]));
     }
 }

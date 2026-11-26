@@ -17,7 +17,7 @@
 use std::ops::Range;
 
 use crate::chart::APERTURE_MM;
-use crate::spectral::Spectrum;
+use crate::spectral::{PerBand, Spectrum};
 use crate::units::{Band, Millimetres};
 
 /// Two samples differ if the ratio of any band, sample over neighbour, is below this.
@@ -88,8 +88,8 @@ impl Run {
 /// counts as the same.
 #[must_use]
 pub(crate) fn samples_differ(sample: &Spectrum, neighbour: &Spectrum) -> bool {
-    sample.as_array().iter().zip(neighbour.as_array()).any(|(value, other)| {
-        let ratio = value / other;
+    Band::ALL.into_iter().any(|band| {
+        let ratio = sample[band] / neighbour[band];
         ratio < SAMPLE_RATIO_MIN || ratio > SAMPLE_RATIO_MAX
     })
 }
@@ -179,18 +179,18 @@ fn accumulate(samples: &[RowSample], run: &Run) -> CutPatch {
         end = k + 1;
     }
 
-    let mut weighted_sum = [0.0; Band::COUNT];
+    let mut weighted_sum = PerBand::<f64>::default();
     let mut weight_sum = 0.0;
     for sample in samples.get(begin..end).unwrap_or_default() {
         let weight = run.weight(sample.x);
-        for (sum, value) in weighted_sum.iter_mut().zip(sample.reflectance.as_array()) {
-            *sum += value * weight;
+        for (band, value) in sample.reflectance.by_band() {
+            weighted_sum[band] += value * weight;
         }
         weight_sum += weight;
     }
     let mean = weighted_sum.map(|sum| if weight_sum == 0.0 { 0.0 } else { sum / weight_sum });
     CutPatch {
-        spectrum: Spectrum::new(mean),
+        spectrum: Spectrum::from(mean),
         used: u32::try_from(end - begin).unwrap_or(u32::MAX),
         trimmed: u32::try_from(trimmed).unwrap_or(u32::MAX),
     }

@@ -18,6 +18,7 @@ use std::time::Duration;
 use super::{CalibrationConstants, PageCalibration};
 use crate::options::Options;
 use crate::protocol::command::MeasurementRecord;
+use crate::spectral::PerBand;
 use crate::test_support::{
     Script, TestInstrument, event, flat_spectral_constants, frame, position, unit_scale,
 };
@@ -38,9 +39,15 @@ fn page(instrument: &mut TestInstrument, options: &Options) -> PageCalibration {
 }
 
 /// A reading record: 16 channel counts, the side sensor, the lamp timer, X and Y.
-fn reading(counts: [i16; 16], side_sensor: u16, timer: u16, x: i16, y: i16) -> MeasurementRecord {
+fn reading(
+    counts: PerBand<i16>,
+    side_sensor: u16,
+    timer: u16,
+    x: i16,
+    y: i16,
+) -> MeasurementRecord {
     let mut record = [0_u8; 40];
-    for (slot, count) in record.as_chunks_mut::<2>().0.iter_mut().zip(counts) {
+    for (slot, count) in record.as_chunks_mut::<2>().0.iter_mut().zip(counts.values()) {
         *slot = count.to_be_bytes();
     }
     record[32..34].copy_from_slice(&side_sensor.to_be_bytes());
@@ -52,7 +59,7 @@ fn reading(counts: [i16; 16], side_sensor: u16, timer: u16, x: i16, y: i16) -> M
 
 /// A header record with the lamp temperature in sixteenths of a degree.
 fn header(temperature_sixteenths: u16) -> MeasurementRecord {
-    reading([-5; 16], 0, temperature_sixteenths, 0, 274)
+    reading(PerBand::new([-5; 16]), 0, temperature_sixteenths, 0, 274)
 }
 
 /// 30.06 C, the header temperature of a cool lamp.
@@ -117,7 +124,7 @@ struct FakeUnit {
     /// The white, counts, in every channel but those of `white_overrides`.
     white: i16,
     /// Channels of the white that read otherwise: (channel, counts).
-    white_overrides: Vec<(usize, i16)>,
+    white_overrides: Vec<(Band, i16)>,
     /// The 540 nm count at the backer check location.
     backer_540: i16,
     /// The raw lamp timer of the first `CS 1` (`t1`) and of the one at the plaque (`t2`).
@@ -144,7 +151,7 @@ impl Default for FakeUnit {
             dark_offset: 10,
             dark_reference_percent: 1.0,
             white: 13_510,
-            white_overrides: vec![(0, 10 + 1_755)],
+            white_overrides: vec![(Band::ALL[0], 10 + 1_755)],
             backer_540: 16_347,
             timer_start: 2_000,
             timer_plaque: 2_400,
@@ -158,17 +165,17 @@ impl Default for FakeUnit {
 }
 
 impl FakeUnit {
-    fn dark_reference_counts(&self) -> [i16; 16] {
+    fn dark_reference_counts(&self) -> PerBand<i16> {
         self.white_counts().map(|white| {
             let above = f64::from(white - self.dark_offset) * self.dark_reference_percent / 100.0;
             self.dark_offset + above.round() as i16
         })
     }
 
-    fn white_counts(&self) -> [i16; 16] {
-        let mut counts = [self.white; 16];
-        for &(channel, value) in &self.white_overrides {
-            counts[channel] = value;
+    fn white_counts(&self) -> PerBand<i16> {
+        let mut counts = PerBand::new([self.white; 16]);
+        for &(band, value) in &self.white_overrides {
+            counts[band] = value;
         }
         counts
     }
@@ -178,7 +185,7 @@ impl FakeUnit {
     fn records(
         &self,
         count: u16,
-        counts: [i16; 16],
+        counts: PerBand<i16>,
         side: u16,
         timer: u16,
         x: i16,
@@ -200,13 +207,15 @@ impl FakeUnit {
         let white = self.white_counts();
         script.ok(&[]); // MR
         script.ok(&[]); // SR 100
-        queue_stream(script, &self.records(1, [10; 16], 490, self.timer_start, 0)); // CS 1
+        let first = PerBand::new([10; 16]);
+        queue_stream(script, &self.records(1, first, 490, self.timer_start, 0)); // CS 1
         script.ok(&[]); // HS 1000
         queue_position(script, 0, 274); // XY
         script.ok(&[]); // MH 50 0
         script.ok(&[]); // ML 2
         script.ok(&[]); // LM 0
-        queue_stream(script, &self.records(25, [self.dark_offset; 16], 490, 100, -2)); // F
+        let lamp_off = PerBand::new([self.dark_offset; 16]);
+        queue_stream(script, &self.records(25, lamp_off, 490, 100, -2)); // F
         if let Some(token) = self.event_before_lamp_on {
             script.bytes(&event(0xFF, token));
         }
@@ -229,7 +238,7 @@ impl FakeUnit {
         let timer = self.timer_plaque.wrapping_add(1_100);
         queue_stream(script, &self.records(25, white, lamp_on, timer, 32)); // W0
         let timer = self.timer_plaque.wrapping_add(1_400);
-        let second: [i16; 16] = white.map(|count| count - 100);
+        let second = white.map(|count| count - 100);
         queue_stream(script, &self.records(25, second, lamp_on - 100, timer, 32)); // W1
         script.ok(&self.factory_white_560.to_be_bytes()); // SS
         script.ok(&self.lamp_usage.to_be_bytes()); // GG 0
@@ -244,7 +253,7 @@ impl FakeUnit {
         script.ok(&[]); // MH 18 0
         script.ok(&[]); // ML 3
         let mut backer = second;
-        backer[Band::ALIGNMENT.index()] = self.backer_540;
+        backer[Band::ALIGNMENT] = self.backer_540;
         let timer = self.timer_plaque.wrapping_add(1_510);
         queue_stream(script, &self.records(1, backer, lamp_on, timer, 86)); // CS 1 backer
         if last == Step::RowSpeed {

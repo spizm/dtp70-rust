@@ -109,7 +109,7 @@ fn uniform_patches_are_read_back_exactly_from_their_windows() {
                 Some(CutPatch { spectrum, used, trimmed }) => {
                     assert_eq!((*used + *trimmed) as usize, inside, "case {case} column {column}");
                     let level = row.levels[column];
-                    for value in spectrum.as_array() {
+                    for (_, value) in spectrum.by_band() {
                         assert!((value - level).abs() <= 1e-12 * level, "case {case}: {value}");
                     }
                 }
@@ -129,10 +129,8 @@ fn a_patch_lies_within_its_samples_and_counts_add_up() {
         let left_to_right = rng.below(2) == 0;
         let mut row = generated_row(&mut rng, case % geometries, left_to_right);
         for sample in &mut row.samples {
-            let noisy: [f64; Band::COUNT] = std::array::from_fn(|band| {
-                sample.reflectance[Band::from_index(band).unwrap()] * rng.range(0.85, 1.15)
-            });
-            sample.reflectance = Spectrum::new(noisy);
+            let noisy = PerBand::from_fn(|band| sample.reflectance[band] * rng.range(0.85, 1.15));
+            sample.reflectance = Spectrum::from(noisy);
         }
         // Empty one column's window now and then.
         let emptied = (rng.below(3) == 0).then(|| rng.below(row.windows.columns));
@@ -183,7 +181,7 @@ fn the_direction_does_not_matter_without_a_forward_offset() {
                 (None, None) => {}
                 (Some(a), Some(b)) => {
                     assert_eq!((a.used, a.trimmed), (b.used, b.trimmed));
-                    for (x, y) in a.spectrum.as_array().iter().zip(b.spectrum.as_array()) {
+                    for ((_, x), (_, y)) in a.spectrum.by_band().zip(b.spectrum.by_band()) {
                         assert!((x - y).abs() <= 1e-12);
                     }
                 }
@@ -266,14 +264,15 @@ fn a_run_where_no_two_agree_keeps_its_middle_sample() {
         .collect();
     let patch = cut_row(&windows, &samples)[0].unwrap();
     assert_eq!((patch.used, patch.trimmed), (1, 4));
-    for (value, middle) in patch.spectrum.as_array().iter().zip(samples[2].reflectance.as_array()) {
+    for ((_, value), (_, middle)) in patch.spectrum.by_band().zip(samples[2].reflectance.by_band())
+    {
         assert!((value - middle).abs() < 1e-15);
     }
 }
 
 #[test]
 fn zero_over_zero_counts_as_the_same() {
-    let zero = Spectrum::new([0.0; Band::COUNT]);
+    let zero = flat(0.0);
     assert!(!samples_differ(&zero, &zero));
     assert!(samples_differ(&flat(1.0), &flat(1.0 / (SAMPLE_RATIO_MAX + 0.01))));
     assert!(!samples_differ(&flat(1.0), &flat(1.0 / (SAMPLE_RATIO_MAX - 0.01))));

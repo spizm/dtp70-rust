@@ -16,10 +16,9 @@ use std::collections::VecDeque;
 use crate::error::CalibrationError;
 use crate::protocol::command::ReadingCount;
 use crate::spectral::bands::{PerBand, Spectrum};
-use crate::spectral::constants::{SpectralConstants, nominal_wavelengths};
+use crate::spectral::constants::SpectralConstants;
 use crate::spectral::interpolate::{self, Row};
 use crate::spectral::lamp_timer::{LampTime, MS_PER_UNIT, Sample};
-use crate::units::Band;
 
 /// A difference or divisor whose magnitude is not above this is not divided by.
 const MIN_DIVISOR: f64 = 1e-9;
@@ -76,19 +75,19 @@ impl ScanAverage {
         if samples.is_empty() {
             return Err(CalibrationError::NoWhiteCalibration);
         }
-        let mut counts = [0.0_f64; Band::COUNT];
+        let mut counts = PerBand::<f64>::default();
         let mut side_sensor = 0.0;
         let mut lamp_time = 0.0;
         for sample in samples {
-            for (sum, &count) in counts.iter_mut().zip(sample.reading.counts.values()) {
-                *sum += f64::from(count);
+            for (band, &count) in sample.reading.counts.iter() {
+                counts[band] += f64::from(count);
             }
             side_sensor += f64::from(sample.reading.side_sensor);
             lamp_time += sample.lamp_time.units();
         }
         let sample_count = samples.len() as f64;
         Ok(Self {
-            counts: PerBand::new(counts.map(|sum| sum / sample_count)),
+            counts: counts.map(|sum| sum / sample_count),
             side_sensor: side_sensor / sample_count,
             lamp_time: LampTime::from_units(lamp_time / sample_count),
         })
@@ -441,6 +440,7 @@ impl ScanCalibration {
         let reference_indicator = self.whites.oldest().indicator(indicator);
         let reference_white = &self.whites.oldest().counts;
 
+        // The resampling kernel takes the channel values and their grid as arrays.
         let channel_reflectance: Row = PerBand::from_fn(|band| {
             let mut counts = f64::from(sample.reading.counts[band]) - self.dark_offset()[band];
             let mut lamp_divisor = 1.0;
@@ -460,16 +460,16 @@ impl ScanCalibration {
         })
         .into_array();
 
-        let nominal_grid = nominal_wavelengths();
         let actual_grid = constants.wavelengths().as_array();
-        let nominal_reflectance: Row = nominal_grid.map(|nominal_nm| {
+        let nominal_reflectance = PerBand::from_fn(|band| {
+            let nominal_nm = f64::from(band.wavelength_nm());
             interpolate::interpolate(actual_grid, &channel_reflectance, nominal_nm)
         });
 
         let cross_talk = constants.cross_talk();
-        Spectrum::new(Band::ALL.map(|output| {
+        Spectrum::from(PerBand::from_fn(|output| {
             let mut sum = 0.0;
-            for (input, &reflectance) in Band::ALL.into_iter().zip(&nominal_reflectance) {
+            for (input, &reflectance) in nominal_reflectance.iter() {
                 sum += cross_talk.coefficient(output, input) * reflectance;
             }
             sum
