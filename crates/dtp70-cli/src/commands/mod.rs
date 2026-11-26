@@ -1,78 +1,20 @@
-//! `dtp70 info`, `list`, `eject` and `head`.
+//! The commands: `dtp70 info`, `list`, `eject` and `head` here, `dtp70 chart`
+//! in `generate`, and `dtp70 read` in [`crate::read`].
+
+pub(crate) mod generate;
 
 use std::fmt::Write as _;
 
-use dtp70::usb::{DeviceInfo, DeviceSelector, UsbError};
-use dtp70::{Clock, Dtp70, Error, Options, Transport, TriggerMode};
+use dtp70::TriggerMode;
+use dtp70::usb::{DeviceInfo, UsbError};
 use serde::Serialize;
 
-use crate::cli::{EjectArgs, HeadAction, InfoArgs, ListArgs};
+use crate::cli::{HeadAction, InfoArgs, ListArgs, SessionArgs};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::CliError;
 use crate::info::InfoReport;
-use crate::signals::InstrumentHold;
-
-/// A session with the instrument, and the hold that keeps Ctrl-Z and a
-/// second interrupt from stopping the program while it is open
-/// ([`crate::signals`]). Ended by [`close_session`].
-#[derive(Debug)]
-pub(crate) struct Session<T: Transport, C: Clock> {
-    /// The instrument.
-    pub(crate) dtp70: Dtp70<T, C>,
-    /// Dropped after the session is closed.
-    hold: InstrumentHold,
-}
-
-/// Opens the instrument and starts a session, unless the program has been
-/// interrupted already; and if an interrupt comes while the session starts,
-/// closes it again.
-///
-/// **Sends** what [`Connect::start`] sends, and the close's commands after an
-/// interrupt.
-///
-/// # Errors
-///
-/// [`CliError::Interrupted`] (nothing sent, or the session closed again);
-/// [`CliError::NoInstrument`] if the instrument cannot be opened or
-/// initialised.
-pub(crate) fn open_session<C: Connect, K: Console>(
-    connect: &mut C,
-    console: &mut K,
-    selector: &DeviceSelector,
-    options: Options,
-) -> Result<Session<C::Transport, C::Clock>, CliError> {
-    if console.interrupt_requested() {
-        return Err(CliError::Interrupted { instrument_opened: false });
-    }
-    let hold = InstrumentHold::new();
-    let dtp70 = connect.start(selector, options).map_err(CliError::NoInstrument)?;
-    let session = Session { dtp70, hold };
-    if console.interrupt_requested() {
-        warn_on_close_error(close_session(session));
-        return Err(CliError::Interrupted { instrument_opened: true });
-    }
-    Ok(session)
-}
-
-/// Ends a session: the lamp off if it may be on, a gripped sheet ejected,
-/// the LED idle (see [`Dtp70::close`]); then the hold is let go.
-pub(crate) fn close_session<T: Transport, C: Clock>(session: Session<T, C>) -> Result<(), Error> {
-    let Session { dtp70, hold } = session;
-    let closed = dtp70.close().map(drop);
-    drop(hold);
-    closed
-}
-
-/// Logs a failed close as a warning, unless the session was already dead (a
-/// read has told the operator then).
-pub(crate) fn warn_on_close_error(closed: Result<(), Error>) {
-    match closed {
-        Ok(()) => {}
-        Err(error) if error.is_session_dead() => log::debug!("the session was dead: {error}"),
-        Err(error) => log::warn!("closing the session: {error}"),
-    }
-}
+use crate::session::{close_session, open_session, warn_on_close_error};
 
 /// `dtp70 info`: opens the instrument, prints what it found and the settings,
 /// closes it.
@@ -114,12 +56,11 @@ pub(crate) fn info<C: Connect, K: Console>(
 /// (a sheet may still be gripped); [`CliError::Interrupted`] if the program
 /// was interrupted.
 pub(crate) fn eject<C: Connect, K: Console>(
-    args: &EjectArgs,
+    args: &SessionArgs,
     connect: &mut C,
     console: &mut K,
 ) -> Result<(), CliError> {
-    let options = dtp70::Options { use_led: !args.no_led, ..dtp70::Options::default() };
-    let session = open_session(connect, console, &args.device.selector(), options)?;
+    let session = open_session(connect, console, &args.device.selector(), args.options())?;
     let closed = close_session(session);
     if console.interrupt_requested() {
         warn_on_close_error(closed);
@@ -170,8 +111,7 @@ pub(crate) fn head<C: Connect, K: Console>(
     console: &mut K,
 ) -> Result<(), CliError> {
     let args = action.args();
-    let options = dtp70::Options { use_led: !args.no_led, ..dtp70::Options::default() };
-    let mut session = open_session(connect, console, &args.device.selector(), options)?;
+    let mut session = open_session(connect, console, &args.device.selector(), args.options())?;
     let (moved, done) = match action {
         HeadAction::Clean(_) => {
             (session.dtp70.move_head_to_cleaning_position(), AT_CLEANING_POSITION)

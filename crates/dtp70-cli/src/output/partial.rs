@@ -23,7 +23,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use dtp70::Band;
+use dtp70::spectral::PerBand;
 use thiserror::Error;
 
 use super::{Measurement, OutputError, PatchReading, Provenance, spectral_field_names, ti3};
@@ -297,8 +297,8 @@ pub fn resume(
         table.field_index(name).ok_or_else(|| PartialError::MissingField { field: name.to_owned() })
     };
     let xyz_fields = [find("XYZ_X")?, find("XYZ_Y")?, find("XYZ_Z")?];
-    let spectrum_fields =
-        spectral_field_names().iter().map(|name| find(name)).collect::<Result<Vec<_>, _>>()?;
+    let spectral_names = spectral_field_names();
+    let spectrum_fields = PerBand::try_from_fn(|band| find(&spectral_names[band]))?;
     let found = table.keyword("DEVCALSTD");
     if found.and_then(|name| name.parse::<CalibrationStandard>().ok()) != Some(standard) {
         return Err(PartialError::WrongStandard {
@@ -370,16 +370,15 @@ pub fn resume(
         }
         let [x, y, z] = xyz_fields.map(number);
         let xyz = Xyz { x: x?, y: y?, z: z? };
-        let percent = spectrum_fields.iter().map(|&f| number(f)).collect::<Result<Vec<_>, _>>()?;
-        let spectrum = <[f64; Band::COUNT]>::try_from(percent)
-            .ok()
-            .map(spectrum_from_percent)
-            .filter(SpectrumExt::is_finite)
-            .ok_or_else(|| PartialError::NotANumber {
-                id: id.clone(),
-                location: location.clone(),
+        let spectrum =
+            spectrum_from_percent(PerBand::try_from_fn(|band| number(spectrum_fields[band]))?);
+        if !spectrum.is_finite() {
+            return Err(PartialError::NotANumber {
+                id,
+                location,
                 field: "the spectrum".to_owned(),
-            })?;
+            });
+        }
         // The index came from this chart, so it exists.
         let _ = measurement.insert(patch_index, PatchReading { spectrum, xyz });
     }

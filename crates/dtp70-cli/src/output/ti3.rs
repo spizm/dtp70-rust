@@ -15,7 +15,7 @@ use dtp70::Band;
 use super::{Measurement, OutputError, Provenance, result_fields};
 use crate::cgats::{Cell, Document, Keyword, Table};
 use crate::chart::Chart;
-use crate::colorimetry::{FIRST_BAND_NM, LAST_BAND_NM, SpectrumExt};
+use crate::colorimetry::{FIRST_BAND, LAST_BAND, SpectrumExt};
 
 /// The identifier line of a `.ti3`.
 pub(crate) const IDENTIFIER: &str = "CTI3";
@@ -49,8 +49,8 @@ pub(crate) fn to_document(
     keywords.push(Keyword::new("TARGET_INSTRUMENT", provenance.instrument.as_str()));
     keywords.push(Keyword::new("DEVCALSTD", measurement.standard().as_str()));
     keywords.push(Keyword::new("SPECTRAL_BANDS", Band::COUNT.to_string()));
-    keywords.push(Keyword::new("SPECTRAL_START_NM", format!("{FIRST_BAND_NM:.6}")));
-    keywords.push(Keyword::new("SPECTRAL_END_NM", format!("{LAST_BAND_NM:.6}")));
+    keywords.push(Keyword::new("SPECTRAL_START_NM", format!("{:.6}", FIRST_BAND.get())));
+    keywords.push(Keyword::new("SPECTRAL_END_NM", format!("{:.6}", LAST_BAND.get())));
 
     let mut table = Table::new(keywords, result_fields(chart))?;
     for (patch, reading) in measurement.written_patches(chart) {
@@ -58,7 +58,7 @@ pub(crate) fn to_document(
             .into_iter()
             .chain(patch.device_values.iter().map(|&value| Cell::Real(value)))
             .chain(reading.xyz.to_array().map(Cell::Real))
-            .chain(reading.spectrum.percent().map(Cell::Real))
+            .chain(reading.spectrum.percent().map(Cell::Real).into_array())
             .collect();
         // The row has one cell per field by construction.
         let _ = table.push_row(row);

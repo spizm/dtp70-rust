@@ -6,11 +6,11 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 use dtp70::usb::DeviceSelector;
 use dtp70::{Tolerance, TriggerMode};
-use dtp70_cli::cli::{Cli, Command, HeadAction, ReadArgs, StandardArg};
+use dtp70_cli::cli::{Cli, Command, HeadAction, ReadArgs};
 use dtp70_cli::colorimetry::CalibrationStandard;
 use dtp70_cli::error::{CliError, ExitStatus};
 use dtp70_cli::output::OutputFormat;
-use dtp70_cli::read::ReadPlan;
+use dtp70_cli::read::{ReadPlan, SheetNumber};
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("dtp70").chain(args.iter().copied()))
@@ -89,8 +89,8 @@ fn every_option_of_read_is_accepted() {
         "c.ti2",
         "o",
     ]);
-    assert_eq!(args.calstd, Some(StandardArg::Xrga));
-    assert_eq!(args.sheet, Some(2));
+    assert_eq!(args.calstd, Some(CalibrationStandard::Xrga));
+    assert_eq!(args.sheet.map(SheetNumber::get), Some(2));
     assert!(args.resume);
     let names: Vec<&str> =
         args.driver.tolerance.iter().map(|setting| setting.tolerance.name()).collect();
@@ -99,7 +99,7 @@ fn every_option_of_read_is_accepted() {
     let plan = read_plan(&args, None).unwrap();
     assert_eq!(plan.format, OutputFormat::Json);
     assert_eq!(plan.standard, CalibrationStandard::Xrga);
-    assert_eq!(plan.first_sheet, Some(2));
+    assert_eq!(plan.first_sheet.map(SheetNumber::index), Some(1));
     let options = plan.options;
     assert_eq!(options.max_head_speed.ticks_per_second(), 500);
     assert_eq!(options.tolerances.get(Tolerance::ExpectedReads), 4.0);
@@ -110,7 +110,7 @@ fn every_option_of_read_is_accepted() {
     assert_eq!(options.trigger, TriggerMode::OperatorOrButton);
     // Short forms.
     let args = read_args(&["read", "-s", "3", "-r", "-vv", "c.ti2", "o"]);
-    assert_eq!((args.sheet, args.resume), (Some(3), true));
+    assert_eq!((args.sheet.map(SheetNumber::get), args.resume), (Some(3), true));
 }
 
 #[test]
@@ -241,11 +241,6 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     ] {
         assert!(help.contains(needed), "{needed}");
     }
-    // Every exit status is documented in the long help, with its meaning.
-    for status in ExitStatus::ALL {
-        let line = format!("{} {}", status.code(), flat(status.meaning()));
-        assert!(help.contains(&line), "{line}");
-    }
     let (kind, read_help) = refused(&["read", "--help"]);
     assert_eq!(kind, ErrorKind::DisplayHelp);
     let read_help = flat(&read_help);
@@ -284,6 +279,43 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     assert!(short.lines().count() < 40, "{short}");
 }
 
+/// The exit-status list of the long help, which is made from
+/// `ExitStatus::meaning`, byte for byte.
+#[test]
+fn the_long_help_lists_every_exit_status() {
+    const EXIT_STATUS: &str = "
+Exit status:
+  0  done: the result or the chart is written, or the instrument was
+     listed, described or ejected, or the head moved
+  1  an internal error of the program (please report it)
+  2  bad command line, or an option value the driver or a chart's layout
+     refuses
+  3  the chart, the patch set, the partial file or an output path cannot
+     be used (an OUTPUT.partial left without --resume included); nothing
+     was read or made. Found before the instrument is opened, except a
+     sheet too wide for the head's travel, which is found once the
+     session has started
+  4  no instrument could be opened or initialised (none attached, no
+     permission, not a DTP70), or `list` found none
+  5  an instrument or measurement error ended the read, and you gave up
+     after it; or the session of `info` or `eject` could not be closed; or
+     `head` could not move the head
+  6  communication with the instrument failed: switch it off and on again
+  7  you gave up (q, Esc, or the instrument's button), or the program was
+     interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was
+     released first
+  8  the chart is not complete (a sheet was skipped, or --sheet left
+     sheets out); the sheets read are in OUTPUT.partial
+  9  sheets were read but the result or the partial file could not be
+     written (the message says where the readings were kept, if
+     anywhere); or `chart` could not write its files
+
+Environment:
+";
+    let (_, help) = refused(&["--help"]);
+    assert!(help.contains(&format!("head back home after the cleaning\n{EXIT_STATUS}")), "{help}");
+}
+
 #[test]
 fn eject_says_what_it_sends() {
     let mut command = Cli::command();
@@ -294,6 +326,7 @@ fn eject_says_what_it_sends() {
 
 #[test]
 fn chart_takes_a_patch_set_a_chart_and_a_layout() {
+    use dtp70::Millimetres;
     use dtp70_cli::generate::layout::Paper;
 
     let parse = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
@@ -302,7 +335,7 @@ fn chart_takes_a_patch_set_a_chart_and_a_layout() {
     };
     let args = parse(&["dtp70", "chart", "set.ti1", "chart.ti2"]);
     assert_eq!((args.patches.to_str(), args.chart.to_str()), (Some("set.ti1"), Some("chart.ti2")));
-    assert_eq!((args.paper, args.patch_size, args.margin), (Paper::LETTER, 10.0, 6.0));
+    assert_eq!((args.paper, args.patch_size.get(), args.margin.get()), (Paper::LETTER, 10.0, 6.0));
     assert!(!args.no_random && !args.force && args.seed.is_none() && args.pdf.is_none());
 
     let args = parse(&[
@@ -321,8 +354,11 @@ fn chart_takes_a_patch_set_a_chart_and_a_layout() {
         "set.ti1",
         "chart.ti2",
     ]);
-    assert_eq!(args.paper, Paper { width_mm: 100.0, length_mm: 200.0 });
-    assert_eq!((args.patch_size, args.margin, args.seed), (7.5, 4.0, Some(9)));
+    assert_eq!(args.paper, Paper::new(100.0, 200.0));
+    assert_eq!(
+        (args.patch_size, args.margin, args.seed),
+        (Millimetres::new(7.5), Millimetres::new(4.0), Some(9))
+    );
     assert_eq!(args.pdf.as_deref().and_then(|path| path.to_str()), Some("print.pdf"));
 
     for (args, text) in [

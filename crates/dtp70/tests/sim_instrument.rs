@@ -74,7 +74,7 @@ fn identity_and_factory_constants() {
     }
     assert_eq!(instrument.read_blob(0x104, 4).unwrap(), [0; 4]);
     assert!((instrument.lamp_temperature().unwrap().get() - 29.5625).abs() < 1e-9);
-    assert_eq!(instrument.lamp_usage().unwrap(), 4562);
+    assert_eq!(instrument.lamp_usage().unwrap(), Duration::from_secs(4562));
     assert_eq!(instrument.alignment_divisor().unwrap(), 8);
     assert_eq!(instrument.white_baseline().unwrap(), 15961);
     // Queued temperatures come first (a lamp cooling down), then the constant.

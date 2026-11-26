@@ -14,23 +14,28 @@ use std::str::FromStr;
 
 use thiserror::Error;
 
-use super::{BAND_SPACING_NM, Band, FIRST_BAND_NM, LAST_BAND_NM, lagrange_cubic};
+use dtp70::spectral::PerBand;
 
-/// The wavelength at which a conversion gain is given, nm.
-const GAIN_REFERENCE_NM: f64 = 550.0;
+use super::{Nanometres, lagrange_cubic};
 
-/// A reflective calibration standard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// The wavelength at which a conversion gain is given.
+const GAIN_REFERENCE: Nanometres = Nanometres::new(550.0);
+
+/// A reflective calibration standard: `--calstd XRDI`, `XRGA` or `GMDI`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, clap::ValueEnum)]
 pub enum CalibrationStandard {
     /// The historical X-Rite standard. The DTP70 is taken to measure to
     /// this one, as the other X-Rite DTP instruments do (assumed, not
     /// verified), and Argyll's default is to leave it unconverted.
     #[default]
+    #[value(name = "XRDI", help = "The instrument's own, unconverted")]
     Xrdi,
-    /// The historical Gretag-Macbeth standard.
-    Gmdi,
     /// The current X-Rite standard.
+    #[value(name = "XRGA", help = "The current X-Rite standard")]
     Xrga,
+    /// The historical Gretag-Macbeth standard.
+    #[value(name = "GMDI", help = "The Gretag-Macbeth standard")]
+    Gmdi,
 }
 
 impl CalibrationStandard {
@@ -77,14 +82,14 @@ struct Conversion {
     gain_at_550: f64,
     /// Change of the gain per nm of destination wavelength.
     gain_slope_per_nm: f64,
-    /// Source wavelength minus destination wavelength, nm.
-    source_shift_nm: f64,
+    /// Source wavelength minus destination wavelength.
+    source_shift: Nanometres,
 }
 
 /// The unpolarised conversion from one standard to a different one.
 const fn conversion(from: CalibrationStandard, to: CalibrationStandard) -> Option<Conversion> {
     use CalibrationStandard::{Gmdi, Xrdi, Xrga};
-    let (gain_at_550_nm, gain_slope_per_nm, source_shift_nm) = match (from, to) {
+    let (gain_at_550, gain_slope_per_nm, source_shift_nm) = match (from, to) {
         (Xrdi, Gmdi) => (1.000_046, -0.000_050, -1.400_568),
         (Xrdi, Xrga) => (1.000_005, -0.000_025, -0.400_084),
         (Gmdi, Xrdi) => (1.000_046, 0.000_050, 1.400_568),
@@ -93,7 +98,11 @@ const fn conversion(from: CalibrationStandard, to: CalibrationStandard) -> Optio
         (Xrga, Gmdi) => (1.000_015, -0.000_025, -1.000_207),
         (Xrdi, Xrdi) | (Gmdi, Gmdi) | (Xrga, Xrga) => return None,
     };
-    Some(Conversion { gain_at_550: gain_at_550_nm, gain_slope_per_nm, source_shift_nm })
+    Some(Conversion {
+        gain_at_550,
+        gain_slope_per_nm,
+        source_shift: Nanometres::new(source_shift_nm),
+    })
 }
 
 /// Converts a spectrum: each destination band is the source spectrum at the
@@ -101,21 +110,17 @@ const fn conversion(from: CalibrationStandard, to: CalibrationStandard) -> Optio
 /// that varies linearly with wavelength. The scale of the values does not
 /// matter and the result is not clamped.
 pub(super) fn convert(
-    source: &[f64; Band::COUNT],
+    source: &PerBand<f64>,
     from: CalibrationStandard,
     to: CalibrationStandard,
-) -> [f64; Band::COUNT] {
+) -> PerBand<f64> {
     let Some(parameters) = conversion(from, to) else {
         return *source;
     };
-    std::array::from_fn(|band| {
-        let destination_nm = FIRST_BAND_NM
-            + band as f64 * (LAST_BAND_NM - FIRST_BAND_NM) / (Band::COUNT as f64 - 1.0);
-        let source_nm = destination_nm + parameters.source_shift_nm;
+    PerBand::from_fn(|band| {
+        let destination = Nanometres::from(band);
         let gain = parameters.gain_at_550
-            + (destination_nm - GAIN_REFERENCE_NM) * parameters.gain_slope_per_nm;
-        let position = (source_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
-            * (Band::COUNT as f64 - 1.0);
-        gain * lagrange_cubic(source, FIRST_BAND_NM, BAND_SPACING_NM, position, source_nm)
+            + (destination - GAIN_REFERENCE).get() * parameters.gain_slope_per_nm;
+        gain * lagrange_cubic(source, destination + parameters.source_shift)
     })
 }

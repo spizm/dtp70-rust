@@ -44,7 +44,7 @@
 //! sheet.release()?;
 //!
 //! for patch in reading.patches() {
-//!     println!("{} {}: {:?}", patch.row, patch.col, patch.spectrum.as_array());
+//!     println!("{} {}: {:?}", patch.row, patch.col, patch.spectrum.fractions().as_array());
 //! }
 //! println!("rotation {:?}", reading.info().chart_found.map(|found| found.rotation.degrees()));
 //! dtp70.close()?;

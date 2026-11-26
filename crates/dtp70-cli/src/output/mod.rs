@@ -28,7 +28,7 @@ mod timestamp;
 use std::fmt;
 use std::str::FromStr;
 
-use dtp70::Band;
+use dtp70::spectral::PerBand;
 use thiserror::Error;
 
 pub use self::timestamp::{InvalidTimestamp, Timestamp};
@@ -287,15 +287,18 @@ pub enum OutputError {
     Csv(#[from] csv::Error),
 }
 
-/// How a result is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// How a result is written: `--format ti3`, `json` or `csv`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, clap::ValueEnum)]
 pub enum OutputFormat {
     /// The CGATS `.ti3` of `chartread` ([`ti3`]).
     #[default]
+    #[value(help = "The CGATS file `chartread` writes, which `colprof` reads")]
     Ti3,
     /// One JSON document (`json`).
+    #[value(help = "One JSON document")]
     Json,
     /// One CSV table (`csv_text`).
+    #[value(help = "One CSV table")]
     Csv,
 }
 
@@ -354,9 +357,9 @@ impl FromStr for OutputFormat {
 }
 
 /// The spectral field names, `SPEC_400` to `SPEC_700`: the wavelength of
-/// each band in nm, at least three digits, band 0 first.
-pub(crate) fn spectral_field_names() -> [String; Band::COUNT] {
-    Band::ALL.map(|band| format!("SPEC_{:03}", band.wavelength_nm()))
+/// each band in nm, at least three digits.
+pub(crate) fn spectral_field_names() -> PerBand<String> {
+    PerBand::from_fn(|band| format!("SPEC_{:03}", band.wavelength_nm()))
 }
 
 /// The fields of a result in order, which are the `.ti3`'s fields and the
@@ -368,7 +371,7 @@ pub(crate) fn result_fields(chart: &Chart) -> Vec<String> {
         .map(str::to_owned)
         .chain(chart.device_fields().iter().cloned())
         .chain(["XYZ_X", "XYZ_Y", "XYZ_Z"].into_iter().map(str::to_owned))
-        .chain(spectral_field_names())
+        .chain(spectral_field_names().into_array())
         .collect()
 }
 

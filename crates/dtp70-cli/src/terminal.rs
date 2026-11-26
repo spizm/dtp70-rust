@@ -6,7 +6,7 @@
 //! terminal; on a panic, the hook of [`install_panic_hook`] restores it before
 //! the message is printed). While it is on, a newline does not return the
 //! cursor, so every line this module writes ends in CR LF, and so does the
-//! logger ([`line_ending`]).
+//! logger (`stderr_line`, where this module records the mode).
 //!
 //! **Keys on a terminal.** Return, space, Esc and the printable characters
 //! are keys; Ctrl-C and Ctrl-\\ are [`Key::Interrupt`] (and count as an
@@ -30,8 +30,6 @@
 
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Read, Write};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::thread;
 use std::time::Duration;
@@ -40,43 +38,15 @@ use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 
 use crate::console::{Console, Key, Phase};
-use crate::signals;
+use crate::{signals, stderr_line};
 
 /// How long a wait for a key sleeps between polls (ours).
 const KEY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Whether the terminal is in raw mode, so that output needs CR LF. Global
-/// because the logger, which writes to standard error from anywhere in the
-/// driver, has to follow the console's mode.
-static RAW_MODE: AtomicBool = AtomicBool::new(false);
-
-/// Whether standard output ends in the middle of a line (a prompt waiting for
-/// its answer), so that a line on standard error must start a new one.
-static MID_LINE: AtomicBool = AtomicBool::new(false);
-
-/// Whether standard output and standard error are the same terminal, as far
-/// as can be told: both are terminals. Only then do their lines run on.
-static SHARED_TERMINAL: LazyLock<bool> =
-    LazyLock::new(|| io::stdout().is_terminal() && io::stderr().is_terminal());
-
-/// The end of a line for output right now: `"\r\n"` in raw mode.
-#[must_use]
-pub(crate) fn line_ending() -> &'static str {
-    if RAW_MODE.load(Ordering::Relaxed) { "\r\n" } else { "\n" }
-}
-
-/// What a line on standard error starts with: a line ending if standard
-/// output, on the same terminal, has been left in the middle of a line (a
-/// prompt), so that the line does not run on after the prompt.
-#[must_use]
-pub(crate) fn log_line_start() -> &'static str {
-    if MID_LINE.swap(false, Ordering::Relaxed) && *SHARED_TERMINAL { line_ending() } else { "" }
-}
-
 /// Restores the terminal if it is in raw mode. Nothing can be done about a
 /// terminal that cannot be restored.
 fn restore_terminal() {
-    if RAW_MODE.swap(false, Ordering::Relaxed) {
+    if stderr_line::set_raw_mode(false) {
         let _ = disable_raw_mode();
     }
 }
@@ -100,7 +70,7 @@ struct RawModeGuard;
 impl RawModeGuard {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
-        RAW_MODE.store(true, Ordering::Relaxed);
+        stderr_line::set_raw_mode(true);
         Ok(Self)
     }
 }
@@ -249,7 +219,7 @@ impl TerminalConsole {
 
     /// The text with every newline as the terminal needs it now.
     fn terminal_text(text: &str) -> String {
-        if RAW_MODE.load(Ordering::Relaxed) { text.replace('\n', "\r\n") } else { text.to_owned() }
+        if stderr_line::raw_mode() { text.replace('\n', "\r\n") } else { text.to_owned() }
     }
 }
 
@@ -309,7 +279,7 @@ impl Console for TerminalConsole {
         let _ = out.write_all(Self::terminal_text(text).as_bytes());
         let _ = out.flush();
         if !text.is_empty() {
-            MID_LINE.store(!text.ends_with('\n'), Ordering::Relaxed);
+            stderr_line::set_mid_line(!text.ends_with('\n'));
         }
     }
 
@@ -450,9 +420,9 @@ mod tests {
     #[test]
     fn newlines_follow_the_raw_mode() {
         assert_eq!(TerminalConsole::terminal_text("a\nb"), "a\nb");
-        RAW_MODE.store(true, Ordering::Relaxed);
+        stderr_line::set_raw_mode(true);
         assert_eq!(TerminalConsole::terminal_text("a\nb"), "a\r\nb");
-        assert_eq!(line_ending(), "\r\n");
-        RAW_MODE.store(false, Ordering::Relaxed);
+        assert_eq!(stderr_line::line_ending(), "\r\n");
+        stderr_line::set_raw_mode(false);
     }
 }

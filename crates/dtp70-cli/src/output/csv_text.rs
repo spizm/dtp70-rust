@@ -37,7 +37,7 @@ pub(crate) fn render(chart: &Chart, measurement: &Measurement) -> Result<String,
             .iter()
             .copied()
             .chain(reading.xyz.to_array())
-            .chain(reading.spectrum.percent())
+            .chain(reading.spectrum.percent().into_array())
             .map(|value| value.to_string());
         writer
             .write_record([patch.id.clone(), patch.location.clone()].into_iter().chain(numbers))?;

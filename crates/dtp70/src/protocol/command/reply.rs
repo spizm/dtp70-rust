@@ -2,6 +2,7 @@
 //! reply.
 
 use std::fmt;
+use std::time::Duration;
 
 use super::{
     CommandForm, EjectSheet, GripSheet, MoveHead, MoveToLocation, ReadAlignmentDivisor, ReadBlob,
@@ -186,7 +187,9 @@ fixed_reply! {
     ReadBlobSize => u16, |payload| exact::<2>(payload).map(u16::from_be_bytes);
     ReadLampTemperature => Celsius,
         |payload| exact::<2>(payload).map(|bytes| Celsius::from_lamp_count(u16::from_be_bytes(bytes)));
-    ReadLampUsage => u32, |payload| exact::<4>(payload).map(u32::from_be_bytes);
+    ReadLampUsage => Duration, |payload| {
+        exact::<4>(payload).map(|bytes| Duration::from_secs(u64::from(u32::from_be_bytes(bytes))))
+    };
     ReadHeadPosition => Position, Position::decode;
     ReadHeadSpeed => u16, |payload| exact::<2>(payload).map(u16::from_be_bytes);
     ReadSampleRate => u16, |payload| exact::<2>(payload).map(u16::from_be_bytes);

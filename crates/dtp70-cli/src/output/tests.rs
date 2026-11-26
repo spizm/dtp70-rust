@@ -1,5 +1,7 @@
 //! Unit tests of the measurement store and the output formats on small charts.
 
+use dtp70::Band;
+
 use super::*;
 use crate::cgats::Document;
 
@@ -15,7 +17,8 @@ fn provenance() -> Provenance {
 }
 
 fn reading(level: f64) -> PatchReading {
-    PatchReading::from_instrument(&Spectrum::new([level; Band::COUNT]), CalibrationStandard::Xrdi)
+    let spectrum = Spectrum::from(PerBand::new([level; Band::COUNT]));
+    PatchReading::from_instrument(&spectrum, CalibrationStandard::Xrdi)
 }
 
 fn full(chart: &Chart) -> Measurement {
@@ -170,8 +173,8 @@ fn format_names() {
     assert_eq!(error.to_string(), "unknown output format \"xml\": use ti3, json or csv");
     assert_eq!(OutputFormat::Json.to_string(), "json");
     assert_eq!(OutputFormat::default(), OutputFormat::Ti3);
-    let names = spectral_field_names();
-    assert_eq!((names[0].as_str(), names[15].as_str()), ("SPEC_400", "SPEC_700"));
+    let [first, .., last] = spectral_field_names().into_array();
+    assert_eq!((first.as_str(), last.as_str()), ("SPEC_400", "SPEC_700"));
 }
 
 #[test]

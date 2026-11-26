@@ -14,7 +14,6 @@ use crate::commands;
 use crate::connect::{Connect, UsbConnect};
 use crate::console::Console;
 use crate::error::{CliError, ExitStatus};
-use crate::generate;
 use crate::logger;
 use crate::output::Timestamp;
 use crate::read::{self, ReadPlan, STANDARD_VARIABLE};
@@ -64,7 +63,7 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
                 ReadPlan::new(args, app.standard_variable.as_deref(), app.rescue_dir.clone())?;
             read::read(&plan, &mut app.connect, &mut app.console, app.now)
         }
-        Command::Chart(args) => generate::chart(args, &mut app.console, app.now),
+        Command::Chart(args) => commands::generate::chart(args, &mut app.console, app.now),
         Command::Info(args) => commands::info(args, &mut app.connect, &mut app.console),
         Command::List(args) => commands::list(args, &mut app.connect, &mut app.console),
         Command::Eject(args) => commands::eject(args, &mut app.connect, &mut app.console),

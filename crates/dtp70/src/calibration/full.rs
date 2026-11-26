@@ -189,7 +189,8 @@ impl PageCalibration {
         let verdict = check_health(white_raw, factory_white_560, lamp_usage);
         debug!(
             "health check: 560 nm {white_560_counts:.0} counts, SS {factory_white_560}, \
-             GG {lamp_usage} -> {verdict:?}"
+             GG {} -> {verdict:?}",
+            lamp_usage.as_secs()
         );
         if let Some(warning) = health_warning(white_raw, factory_white_560, lamp_usage) {
             self.info.warnings = self.info.warnings.saturating_add(1);

@@ -4,20 +4,20 @@
 //! row found by the alignment bars beside the grid. `PageLayout` places the
 //! largest grid of square, gapless patches the paper takes:
 //!
-//! - **along the feed**: a leader of at least `LEADER_MM` with nothing
+//! - **along the feed**: a leader of at least `LEADER` with nothing
 //!   printed in it, the rows, then a trailer that holds the pass letters and
 //!   the page label. Paper left over is split
 //!   between the leader and the trailer;
-//! - **across the feed**: a lane of clear paper of at least `MIN_LANE_MM`
+//! - **across the feed**: a lane of clear paper of at least `MIN_LANE`
 //!   outside each bar, a bar one patch wide on each side, and between them
 //!   as many passes as fit. The grid is centred unless that puts the centre
-//!   of the right bar more than `RIGHT_BAR_CENTRE_LIMIT_MM` from the
+//!   of the right bar more than `RIGHT_BAR_CENTRE_LIMIT` from the
 //!   sheet's centre line; it is then moved left, as far as the left lane
 //!   allows. If that still leaves the right bar's centre more than
-//!   `MAX_RIGHT_BAR_CENTRE_MM` out, where the head's reach ends, passes
+//!   `MAX_RIGHT_BAR_CENTRE` out, where the head's reach ends, passes
 //!   are left out until it is not.
 //!
-//! Lengths are mm in the device frame: x from the centre line of the sheet as
+//! Lengths are in the device frame: x from the centre line of the sheet as
 //! fed, positive to the right; y from the leading (top) edge.
 //!
 //! Pure: no I/O.
@@ -25,59 +25,60 @@
 use std::fmt;
 use std::str::FromStr;
 
+use dtp70::Millimetres;
 use dtp70::chart::{MAX_HALF_WIDTH, MAX_PITCH, MAX_SHEET_LENGTH, MIN_PITCH};
 use thiserror::Error;
 
-/// Narrowest sheet the instrument takes, mm (the vendor's figure).
-pub(crate) const MIN_SHEET_WIDTH_MM: f64 = 88.9;
+/// Narrowest sheet the instrument takes (the vendor's figure).
+pub(crate) const MIN_SHEET_WIDTH: Millimetres = Millimetres::new(88.9);
 
-/// Widest sheet the instrument takes, mm (the vendor's figure).
-pub(crate) const MAX_SHEET_WIDTH_MM: f64 = 2.0 * MAX_HALF_WIDTH.get();
+/// Widest sheet the instrument takes (the vendor's figure).
+pub(crate) const MAX_SHEET_WIDTH: Millimetres = Millimetres::new(2.0 * MAX_HALF_WIDTH.get());
 
-/// Shortest sheet the instrument takes, mm (the vendor's figure).
-pub(crate) const MIN_SHEET_LENGTH_MM: f64 = 139.7;
+/// Shortest sheet the instrument takes (the vendor's figure).
+pub(crate) const MIN_SHEET_LENGTH: Millimetres = Millimetres::new(139.7);
 
-/// Paper left clear above the grid, mm, at least. The head grips the sheet
+/// Paper left clear above the grid, at least. The head grips the sheet
 /// about 29 mm down the page and the first edge scan starts 10 mm above the
 /// grid, so 40 mm gives that scan clean paper. The driver itself accepts
 /// 30.5 mm.
-pub(crate) const LEADER_MM: f64 = 40.0;
+pub(crate) const LEADER: Millimetres = Millimetres::new(40.0);
 
-/// Clear paper outside each alignment bar, mm, at least. A layout rule: the
+/// Clear paper outside each alignment bar, at least. A layout rule: the
 /// vendor asks for 6.35 mm.
-pub(crate) const MIN_LANE_MM: f64 = 10.0;
+pub(crate) const MIN_LANE: Millimetres = Millimetres::new(10.0);
 
 /// Farthest the centre of the right bar is put from the centre line when the
-/// left lane leaves a choice, mm. The head stops about 105 mm right of the
+/// left lane leaves a choice. The head stops about 105 mm right of the
 /// centre line and a row runs 15 mm past the bar's centre, and a sheet can
 /// lie several mm off centre in the feeder.
-pub(crate) const RIGHT_BAR_CENTRE_LIMIT_MM: f64 = 80.0;
+pub(crate) const RIGHT_BAR_CENTRE_LIMIT: Millimetres = Millimetres::new(80.0);
 
-/// Farthest the centre of the right bar may be from the centre line, mm. A
+/// Farthest the centre of the right bar may be from the centre line. A
 /// row runs 15.26 mm past that centre and must end about 104.9 mm right of
 /// the centre line at the latest; beyond 89.65 mm the driver shortens the
 /// run, and it refuses a row whose bar it cannot reach. At 90 mm a sheet may
 /// lie almost 15 mm to the right of where it should before that happens. A
 /// layout rule: passes are left out to keep it.
-pub(crate) const MAX_RIGHT_BAR_CENTRE_MM: f64 = 90.0;
+pub(crate) const MAX_RIGHT_BAR_CENTRE: Millimetres = Millimetres::new(90.0);
 
 /// Height of a line of labels below the grid (the pass letters, and the page
-/// label under them), mm.
-pub(crate) const LABEL_LINE_MM: f64 = 4.0;
+/// label under them).
+pub(crate) const LABEL_LINE: Millimetres = Millimetres::new(4.0);
 
-/// Shortest trailer below the grid, mm. The driver counts on 6.5 mm of paper
-/// after the last row.
-pub(crate) const MIN_TRAILER_MM: f64 = 7.0;
+/// Shortest trailer below the grid of a chart made here. The driver counts on
+/// 6.5 mm of paper after the last row (its `MIN_TRAILER`).
+pub(crate) const GENERATED_TRAILER: Millimetres = Millimetres::new(7.0);
 
-/// The default patch size, mm: the size the instrument's users report the
+/// The default patch size: the size the instrument's users report the
 /// best results with.
-pub(crate) const DEFAULT_PATCH_MM: f64 = 10.0;
+pub(crate) const DEFAULT_PATCH: Millimetres = Millimetres::new(10.0);
 
-/// The default margin, mm: what a printer is taken not to print on.
-pub(crate) const DEFAULT_MARGIN_MM: f64 = 6.0;
+/// The default margin: what a printer is taken not to print on.
+pub(crate) const DEFAULT_MARGIN: Millimetres = Millimetres::new(6.0);
 
-/// Largest margin accepted, mm.
-pub(crate) const MAX_MARGIN_MM: f64 = 50.0;
+/// Largest margin accepted.
+pub(crate) const MAX_MARGIN: Millimetres = Millimetres::new(50.0);
 
 /// Slack when counting how many patches fit, in patches, so that rounding
 /// cannot lose a row or a pass that fits exactly.
@@ -86,27 +87,33 @@ const FIT_SLACK: f64 = 1e-6;
 /// A sheet of paper as it is fed: short edge first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Paper {
-    /// Across the feed, mm.
-    pub width_mm: f64,
-    /// Along the feed, mm.
-    pub length_mm: f64,
+    /// Across the feed.
+    pub width: Millimetres,
+    /// Along the feed.
+    pub length: Millimetres,
 }
 
 impl Paper {
     /// ISO A4, 210 x 297 mm.
-    pub(crate) const A4: Self = Self { width_mm: 210.0, length_mm: 297.0 };
+    pub(crate) const A4: Self = Self::new(210.0, 297.0);
     /// ISO A5, 148 x 210 mm.
-    pub(crate) const A5: Self = Self { width_mm: 148.0, length_mm: 210.0 };
+    pub(crate) const A5: Self = Self::new(148.0, 210.0);
     /// US Letter, 8.5 x 11 in.
-    pub const LETTER: Self = Self { width_mm: 215.9, length_mm: 279.4 };
+    pub const LETTER: Self = Self::new(215.9, 279.4);
     /// US Legal, 8.5 x 14 in.
-    pub(crate) const LEGAL: Self = Self { width_mm: 215.9, length_mm: 355.6 };
+    pub(crate) const LEGAL: Self = Self::new(215.9, 355.6);
+
+    /// A paper `width_mm` across the feed and `length_mm` along it.
+    #[must_use]
+    pub const fn new(width_mm: f64, length_mm: f64) -> Self {
+        Self { width: Millimetres::new(width_mm), length: Millimetres::new(length_mm) }
+    }
 }
 
 impl fmt::Display for Paper {
     /// `215.9 x 279.4 mm`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} x {} mm", self.width_mm, self.length_mm)
+        write!(f, "{} x {} mm", self.width.get(), self.length.get())
     }
 }
 
@@ -124,10 +131,7 @@ impl FromStr for Paper {
             _ => {}
         }
         let size = text.split_once(['x', 'X']).and_then(|(width, length)| {
-            Some(Self {
-                width_mm: width.trim().parse().ok()?,
-                length_mm: length.trim().parse().ok()?,
-            })
+            Some(Self::new(width.trim().parse().ok()?, length.trim().parse().ok()?))
         });
         size.ok_or_else(|| {
             format!("'{text}' is not a4, a5, letter, legal or a size in mm such as 210x297")
@@ -141,9 +145,12 @@ impl FromStr for Paper {
 pub(crate) enum LayoutError {
     /// The instrument does not take a sheet of this size.
     #[error(
-        "paper of {paper} cannot be used: the DTP70 takes sheets {MIN_SHEET_WIDTH_MM} to \
-         {MAX_SHEET_WIDTH_MM} mm wide and {MIN_SHEET_LENGTH_MM} to {max_length} mm long, \
-         fed short edge first (trim a larger sheet)",
+        "paper of {paper} cannot be used: the DTP70 takes sheets {min_width} to {max_width} \
+         mm wide and {min_length} to {max_length} mm long, fed short edge first (trim a \
+         larger sheet)",
+        min_width = MIN_SHEET_WIDTH.get(),
+        max_width = MAX_SHEET_WIDTH.get(),
+        min_length = MIN_SHEET_LENGTH.get(),
         max_length = MAX_SHEET_LENGTH.get()
     )]
     PaperSize {
@@ -152,60 +159,60 @@ pub(crate) enum LayoutError {
     },
     /// The patch size is outside what the driver reads.
     #[error(
-        "a patch size of {patch_mm} mm is out of range ({min} to {max} mm)",
+        "a patch size of {patch} is out of range ({min} to {max} mm)",
         min = MIN_PITCH.get(),
         max = MAX_PITCH.get()
     )]
     PatchSize {
         /// The size asked for.
-        patch_mm: f64,
+        patch: Millimetres,
     },
     /// The margin is negative, not a number or too large.
-    #[error("a margin of {margin_mm} mm is out of range (0 to {MAX_MARGIN_MM} mm)")]
+    #[error("a margin of {margin} is out of range (0 to {MAX_MARGIN})")]
     Margin {
         /// The margin asked for.
-        margin_mm: f64,
+        margin: Millimetres,
     },
     /// No pass fits between the bars.
     #[error(
-        "paper {width_mm} mm wide is too narrow for two alignment bars and one pass of \
-         {patch_mm} mm patches with {lane_mm} mm of clear paper outside each bar"
+        "paper {width} wide is too narrow for two alignment bars and one pass of {patch} \
+         patches with {lane} of clear paper outside each bar"
     )]
     TooNarrow {
         /// The paper's width.
-        width_mm: f64,
+        width: Millimetres,
         /// The patch size.
-        patch_mm: f64,
+        patch: Millimetres,
         /// The lane outside each bar.
-        lane_mm: f64,
+        lane: Millimetres,
     },
 }
 
-/// How many whole patches of `patch_mm` fit in `space_mm`.
+/// How many whole patches of side `patch` fit in `space`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the quotient is finite, not negative and at most 381 / 6"
 )]
-fn patches_in(space_mm: f64, patch_mm: f64) -> usize {
-    (space_mm / patch_mm + FIT_SLACK).floor().max(0.0) as usize
+fn patches_in(space: Millimetres, patch: Millimetres) -> usize {
+    (space.get() / patch.get() + FIT_SLACK).floor().max(0.0) as usize
 }
 
 /// The grid of a full sheet and where it lies on the paper.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PageLayout {
     paper: Paper,
-    patch_mm: f64,
-    lane_mm: f64,
+    patch: Millimetres,
+    lane: Millimetres,
     passes: usize,
     steps: usize,
-    grid_left_mm: f64,
-    grid_top_mm: f64,
+    grid_left: Millimetres,
+    grid_top: Millimetres,
 }
 
 impl PageLayout {
-    /// Lays out the largest grid of `patch_mm` square patches on `paper`.
-    /// `margin_mm` is what the printer cannot print on: the lanes beside the
+    /// Lays out the largest grid of square patches of side `patch` on `paper`.
+    /// `margin` is what the printer cannot print on: the lanes beside the
     /// bars are at least that wide, and the labels end that far above the
     /// trailing edge.
     ///
@@ -213,67 +220,71 @@ impl PageLayout {
     ///
     /// A [`LayoutError`] if the instrument does not take the paper, the patch
     /// size or margin is out of range, or no pass fits between the bars.
-    pub(crate) fn new(paper: Paper, patch_mm: f64, margin_mm: f64) -> Result<Self, LayoutError> {
-        if !(MIN_SHEET_WIDTH_MM..=MAX_SHEET_WIDTH_MM).contains(&paper.width_mm)
-            || !(MIN_SHEET_LENGTH_MM..=MAX_SHEET_LENGTH.get()).contains(&paper.length_mm)
+    pub(crate) fn new(
+        paper: Paper,
+        patch: Millimetres,
+        margin: Millimetres,
+    ) -> Result<Self, LayoutError> {
+        if !(MIN_SHEET_WIDTH..=MAX_SHEET_WIDTH).contains(&paper.width)
+            || !(MIN_SHEET_LENGTH..=MAX_SHEET_LENGTH).contains(&paper.length)
         {
             return Err(LayoutError::PaperSize { paper });
         }
-        if !(MIN_PITCH.get()..=MAX_PITCH.get()).contains(&patch_mm) {
-            return Err(LayoutError::PatchSize { patch_mm });
+        if !(MIN_PITCH..=MAX_PITCH).contains(&patch) {
+            return Err(LayoutError::PatchSize { patch });
         }
-        if !(0.0..=MAX_MARGIN_MM).contains(&margin_mm) {
-            return Err(LayoutError::Margin { margin_mm });
+        if !(Millimetres::new(0.0)..=MAX_MARGIN).contains(&margin) {
+            return Err(LayoutError::Margin { margin });
         }
 
         // Across the feed: the bars' outer edges stay between the lanes.
-        let lane_mm = margin_mm.max(MIN_LANE_MM);
-        let leftmost_mm = lane_mm - 0.5 * paper.width_mm;
-        let rightmost_mm = 0.5 * paper.width_mm - lane_mm;
-        let fitting = patches_in(rightmost_mm - leftmost_mm, patch_mm).saturating_sub(2);
+        let lane = margin.max(MIN_LANE);
+        let leftmost = lane - paper.width * 0.5;
+        let rightmost = paper.width * 0.5 - lane;
+        let fitting = patches_in(rightmost - leftmost, patch).saturating_sub(2);
         if fitting == 0 {
-            return Err(LayoutError::TooNarrow { width_mm: paper.width_mm, patch_mm, lane_mm });
+            return Err(LayoutError::TooNarrow { width: paper.width, patch, lane });
         }
         // Where the left bar's outer edge goes for a number of passes: centred, or
         // moved left for the right bar, as far as the left lane allows.
         let place = |passes: usize| {
-            let span_mm = (passes + 2) as f64 * patch_mm;
-            let right_outer_limit_mm = RIGHT_BAR_CENTRE_LIMIT_MM + 0.5 * patch_mm;
-            let centred_mm = -0.5 * span_mm;
-            let left_outer_mm = centred_mm.min(right_outer_limit_mm - span_mm).max(leftmost_mm);
-            let right_centre_mm = left_outer_mm + span_mm - 0.5 * patch_mm;
-            (left_outer_mm, right_centre_mm)
+            let span = patch * (passes + 2) as f64;
+            let right_outer_limit = RIGHT_BAR_CENTRE_LIMIT + patch * 0.5;
+            let centred = span * -0.5;
+            let left_outer = centred.min(right_outer_limit - span).max(leftmost);
+            let right_centre = left_outer + span - patch * 0.5;
+            (left_outer, right_centre)
         };
         // The most passes whose right bar the head still reaches; one pass at least.
         let passes = (1..=fitting)
             .rev()
-            .find(|&passes| place(passes).1 <= MAX_RIGHT_BAR_CENTRE_MM + FIT_SLACK)
+            .find(|&passes| place(passes).1 <= MAX_RIGHT_BAR_CENTRE + Millimetres::new(FIT_SLACK))
             .unwrap_or(1);
-        let (left_outer_mm, _) = place(passes);
+        let (left_outer, _) = place(passes);
 
         // Along the feed: the rows between the leader and the trailer, what is left
         // over split between the two.
-        let trailer_mm = (margin_mm + 2.0 * LABEL_LINE_MM).max(MIN_TRAILER_MM);
-        let room_mm = paper.length_mm - LEADER_MM - trailer_mm;
+        let trailer = (margin + LABEL_LINE * 2.0).max(GENERATED_TRAILER);
+        let room = paper.length - LEADER - trailer;
         // At least two rows fit whatever the paper, patch and margin: the shortest paper
         // less the leader and the longest trailer takes two of the largest patches.
         const {
             assert!(
-                MIN_SHEET_LENGTH_MM - LEADER_MM - (MAX_MARGIN_MM + 2.0 * LABEL_LINE_MM)
+                MIN_SHEET_LENGTH.get() - LEADER.get() - (MAX_MARGIN.get() + 2.0 * LABEL_LINE.get())
                     >= 2.0 * MAX_PITCH.get()
             );
         }
-        let steps = patches_in(room_mm, patch_mm);
-        let spare_mm = (room_mm - steps as f64 * patch_mm).max(0.0);
+        let steps = patches_in(room, patch);
+        let spare = (room - patch * steps as f64).max(Millimetres::new(0.0));
 
         Ok(Self {
             paper,
-            patch_mm,
-            lane_mm,
+            patch,
+            lane,
             passes,
             steps,
-            grid_left_mm: left_outer_mm + patch_mm,
-            grid_top_mm: LEADER_MM + 0.5 * spare_mm,
+            grid_left: left_outer + patch,
+            grid_top: LEADER + spare * 0.5,
         })
     }
 
@@ -284,17 +295,17 @@ impl PageLayout {
     }
 
     /// The side of a patch, the pitch of the grid on both axes and the width
-    /// of a bar, mm.
+    /// of a bar.
     #[must_use]
-    pub(crate) const fn patch_mm(&self) -> f64 {
-        self.patch_mm
+    pub(crate) const fn patch(&self) -> Millimetres {
+        self.patch
     }
 
-    /// The clear paper kept outside each bar, mm: the margin, or
-    /// [`MIN_LANE_MM`] if that is more.
+    /// The clear paper kept outside each bar: the margin, or [`MIN_LANE`] if
+    /// that is more.
     #[must_use]
-    pub(crate) const fn lane_mm(&self) -> f64 {
-        self.lane_mm
+    pub(crate) const fn lane(&self) -> Millimetres {
+        self.lane
     }
 
     /// Passes (columns) on a full sheet.
@@ -312,32 +323,32 @@ impl PageLayout {
     /// The grid's left edge, x: where the left bar ends. The same on every
     /// sheet, a short last sheet included.
     #[must_use]
-    pub(crate) const fn grid_left_mm(&self) -> f64 {
-        self.grid_left_mm
+    pub(crate) const fn grid_left(&self) -> Millimetres {
+        self.grid_left
     }
 
     /// The grid's bottom edge, y: where the labels start.
     #[must_use]
-    pub(crate) fn grid_bottom_mm(&self) -> f64 {
-        self.grid_top_mm + self.steps as f64 * self.patch_mm
+    pub(crate) fn grid_bottom(&self) -> Millimetres {
+        self.grid_top + self.patch * self.steps as f64
     }
 
-    /// The centre of the first patch (pass 0, step 0): `XY_ORIGIN`.
+    /// The centre of the first patch (pass 0, step 0), x and y: `XY_ORIGIN`.
     #[must_use]
-    pub(crate) fn origin_mm(&self) -> (f64, f64) {
-        (self.grid_left_mm + 0.5 * self.patch_mm, self.grid_top_mm + 0.5 * self.patch_mm)
+    pub(crate) fn origin(&self) -> (Millimetres, Millimetres) {
+        (self.grid_left + self.patch * 0.5, self.grid_top + self.patch * 0.5)
     }
 
     /// The left edge of a pass, x.
     #[must_use]
-    pub(crate) fn pass_left_mm(&self, pass: usize) -> f64 {
-        self.grid_left_mm + pass as f64 * self.patch_mm
+    pub(crate) fn pass_left(&self, pass: usize) -> Millimetres {
+        self.grid_left + self.patch * pass as f64
     }
 
     /// The top edge of a step, y.
     #[must_use]
-    pub(crate) fn step_top_mm(&self, step: usize) -> f64 {
-        self.grid_top_mm + step as f64 * self.patch_mm
+    pub(crate) fn step_top(&self, step: usize) -> Millimetres {
+        self.grid_top + self.patch * step as f64
     }
 }
 
@@ -345,17 +356,21 @@ impl PageLayout {
 mod tests {
     use super::*;
 
-    fn layout(paper: Paper, patch_mm: f64) -> PageLayout {
-        PageLayout::new(paper, patch_mm, DEFAULT_MARGIN_MM).unwrap()
+    fn mm(length: f64) -> Millimetres {
+        Millimetres::new(length)
+    }
+
+    fn layout(paper: Paper, patch: f64) -> PageLayout {
+        PageLayout::new(paper, mm(patch), DEFAULT_MARGIN).unwrap()
     }
 
     /// Paper below the grid, mm.
     fn trailer_mm(layout: &PageLayout) -> f64 {
-        layout.paper.length_mm - layout.grid_bottom_mm()
+        (layout.paper.length - layout.grid_bottom()).get()
     }
 
-    fn close(found: f64, expected: f64) -> bool {
-        (found - expected).abs() < 1e-9
+    fn close(found: Millimetres, expected: f64) -> bool {
+        (found.get() - expected).abs() < 1e-9
     }
 
     #[test]
@@ -370,16 +385,16 @@ mod tests {
         ] {
             let layout = layout(paper, patch);
             assert_eq!((layout.passes(), layout.steps()), (passes, steps), "{paper}");
-            let (x, y) = layout.origin_mm();
+            let (x, y) = layout.origin();
             assert!(close(x, origin.0) && close(y, origin.1), "{paper}: {x} {y}");
         }
         // Letter: bars -97.95 .. -87.95 and 82.05 .. 92.05, trailer 14 mm and half
         // the 5.4 mm left over.
         let letter = layout(Paper::LETTER, 10.0);
-        assert!(close(letter.grid_left_mm(), -87.95));
-        assert!(close(letter.pass_left_mm(17), 82.05));
-        assert!(close(letter.grid_bottom_mm(), 262.7));
-        assert!(close(trailer_mm(&letter), 16.7));
+        assert!(close(letter.grid_left(), -87.95));
+        assert!(close(letter.pass_left(17), 82.05));
+        assert!(close(letter.grid_bottom(), 262.7));
+        assert!((trailer_mm(&letter) - 16.7).abs() < 1e-9);
         assert_eq!(letter.passes() * letter.steps(), 374);
     }
 
@@ -390,23 +405,24 @@ mod tests {
             Paper::A5,
             Paper::LETTER,
             Paper::LEGAL,
-            Paper { width_mm: MIN_SHEET_WIDTH_MM, length_mm: MIN_SHEET_LENGTH_MM },
-            Paper { width_mm: MAX_SHEET_WIDTH_MM, length_mm: MAX_SHEET_LENGTH.get() },
+            Paper { width: MIN_SHEET_WIDTH, length: MIN_SHEET_LENGTH },
+            Paper { width: MAX_SHEET_WIDTH, length: MAX_SHEET_LENGTH },
         ];
         for paper in papers {
             for patch in [6.0, 7.3, 10.0, 13.0, 20.0] {
                 for margin in [0.0, 6.0, 12.5] {
-                    let layout = PageLayout::new(paper, patch, margin).unwrap();
-                    let lane = margin.max(MIN_LANE_MM);
-                    let left_outer = layout.grid_left_mm() - patch;
-                    let right_outer = layout.pass_left_mm(layout.passes()) + patch;
+                    let layout = PageLayout::new(paper, mm(patch), mm(margin)).unwrap();
+                    let lane = margin.max(MIN_LANE.get());
+                    let width = paper.width.get();
+                    let left_outer = layout.grid_left().get() - patch;
+                    let right_outer = layout.pass_left(layout.passes()).get() + patch;
                     let what = format!("{paper}, {patch} mm, margin {margin}");
-                    assert!(left_outer >= lane - paper.width_mm / 2.0 - 1e-9, "{what}");
-                    assert!(right_outer <= paper.width_mm / 2.0 - lane + 1e-9, "{what}");
-                    assert!(layout.grid_top_mm >= LEADER_MM, "{what}");
+                    assert!(left_outer >= lane - width / 2.0 - 1e-9, "{what}");
+                    assert!(right_outer <= width / 2.0 - lane + 1e-9, "{what}");
+                    assert!(layout.grid_top >= LEADER, "{what}");
                     let right_centre = right_outer - 0.5 * patch;
-                    assert!(right_centre <= MAX_RIGHT_BAR_CENTRE_MM + 1e-6, "{what}");
-                    let trailer = (margin + 2.0 * LABEL_LINE_MM).max(MIN_TRAILER_MM);
+                    assert!(right_centre <= MAX_RIGHT_BAR_CENTRE.get() + 1e-6, "{what}");
+                    let trailer = (margin + 2.0 * LABEL_LINE.get()).max(GENERATED_TRAILER.get());
                     assert!(trailer_mm(&layout) >= trailer - 1e-9, "{what}");
                     // One more row or pass would not fit.
                     assert!(trailer_mm(&layout) - trailer < 2.0 * patch, "{what}");
@@ -419,34 +435,31 @@ mod tests {
     fn the_right_bar_is_kept_near_the_centre_line() {
         // 100 mm wide with 6 mm patches: 11 passes fit centred, the right bar's
         // centre 36 mm out. Nothing is moved.
-        let narrow = layout(Paper { width_mm: 100.0, length_mm: 200.0 }, 6.0);
+        let narrow = layout(Paper::new(100.0, 200.0), 6.0);
         assert_eq!(narrow.passes(), 11);
-        assert!(close(narrow.grid_left_mm(), -33.0));
+        assert!(close(narrow.grid_left(), -33.0));
         // Letter with 20 mm patches centres exactly at the limit (bar centre 80 mm).
         let wide = layout(Paper::LETTER, 20.0);
-        assert!(close(wide.pass_left_mm(wide.passes()) + 10.0, RIGHT_BAR_CENTRE_LIMIT_MM));
+        assert!(close(wide.pass_left(wide.passes()) + mm(10.0), RIGHT_BAR_CENTRE_LIMIT.get()));
         // The widest sheet with 10 mm patches: 18 passes fit between the lanes, but
         // moved left to the lane their right bar's centre is at 92.5 mm, beyond the
         // head's reach. 17 are laid out, moved left to the lane: the centre at 82.5 mm.
-        let widest = layout(Paper { width_mm: 225.0, length_mm: 297.0 }, 10.0);
+        let widest = layout(Paper::new(225.0, 297.0), 10.0);
         assert_eq!(widest.passes(), 17);
-        assert!(close(widest.grid_left_mm() - 10.0, -102.5));
-        assert!(close(widest.pass_left_mm(17) + 5.0, 82.5));
+        assert!(close(widest.grid_left() - mm(10.0), -102.5));
+        assert!(close(widest.pass_left(17) + mm(5.0), 82.5));
         // 6 mm patches on it: 32 fit (centre 98.5 mm); 30 are laid out (86.5 mm).
-        let small = layout(Paper { width_mm: 225.0, length_mm: 297.0 }, 6.0);
+        let small = layout(Paper::new(225.0, 297.0), 6.0);
         assert_eq!(small.passes(), 30);
-        assert!(close(small.pass_left_mm(30) + 3.0, 86.5));
+        assert!(close(small.pass_left(30) + mm(3.0), 86.5));
     }
 
     #[test]
     fn refusals() {
-        let new = |paper, patch, margin| PageLayout::new(paper, patch, margin).unwrap_err();
+        let new = |paper, patch, margin| PageLayout::new(paper, mm(patch), mm(margin)).unwrap_err();
+        assert!(matches!(new(Paper::new(297.0, 420.0), 10.0, 6.0), LayoutError::PaperSize { .. }));
         assert!(matches!(
-            new(Paper { width_mm: 297.0, length_mm: 420.0 }, 10.0, 6.0),
-            LayoutError::PaperSize { .. }
-        ));
-        assert!(matches!(
-            new(Paper { width_mm: f64::NAN, length_mm: 297.0 }, 10.0, 6.0),
+            new(Paper::new(f64::NAN, 297.0), 10.0, 6.0),
             LayoutError::PaperSize { .. }
         ));
         assert!(matches!(new(Paper::A4, 5.9, 6.0), LayoutError::PatchSize { .. }));
@@ -454,11 +467,11 @@ mod tests {
         assert!(matches!(new(Paper::A4, 10.0, -1.0), LayoutError::Margin { .. }));
         assert!(matches!(new(Paper::A4, 10.0, f64::INFINITY), LayoutError::Margin { .. }));
         // 88.9 mm less two 30 mm lanes leaves 28.9 mm: no room for three 10 mm columns.
-        let narrow = Paper { width_mm: MIN_SHEET_WIDTH_MM, length_mm: 200.0 };
+        let narrow = Paper { width: MIN_SHEET_WIDTH, length: mm(200.0) };
         assert!(matches!(new(narrow, 10.0, 30.0), LayoutError::TooNarrow { .. }));
         // The shortest paper with the largest patch and margin still takes two rows.
-        let short = Paper { width_mm: 200.0, length_mm: MIN_SHEET_LENGTH_MM };
-        assert_eq!(PageLayout::new(short, MAX_PITCH.get(), MAX_MARGIN_MM).unwrap().steps(), 2);
+        let short = Paper { width: mm(200.0), length: MIN_SHEET_LENGTH };
+        assert_eq!(PageLayout::new(short, MAX_PITCH, MAX_MARGIN).unwrap().steps(), 2);
     }
 
     #[test]
@@ -468,7 +481,7 @@ mod tests {
         assert_eq!("LEGAL".parse(), Ok(Paper::LEGAL));
         assert_eq!("a5".parse(), Ok(Paper::A5));
         assert_eq!("215.9x279.4".parse(), Ok(Paper::LETTER));
-        assert_eq!(" 100 X 200".parse(), Ok(Paper { width_mm: 100.0, length_mm: 200.0 }));
+        assert_eq!(" 100 X 200".parse(), Ok(Paper::new(100.0, 200.0)));
         for bad in ["", "a3", "210", "210x", "x297", "210 by 297"] {
             assert!(bad.parse::<Paper>().is_err(), "{bad:?}");
         }

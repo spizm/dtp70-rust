@@ -90,7 +90,7 @@ fn another_calibration_standard_is_named_and_converted() {
     let after = xrga.reading(0).unwrap();
     assert_ne!(before.spectrum, after.spectrum);
     assert_eq!(after.xyz, after.spectrum.to_xyz());
-    for (a, b) in before.spectrum.percent().iter().zip(after.spectrum.percent()) {
+    for (a, b) in before.spectrum.percent().values().zip(after.spectrum.percent().values()) {
         assert!((a - b).abs() < 1.0, "{a} {b}");
     }
     // It resumes only as XRGA.

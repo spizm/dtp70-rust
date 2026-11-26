@@ -22,6 +22,23 @@ impl<T> PerBand<T> {
         Self(Band::ALL.map(function))
     }
 
+    /// The value of each band, from a fallible function of the band, called band 0 first;
+    /// the first error stops it.
+    ///
+    /// # Errors
+    ///
+    /// The function's first error.
+    pub fn try_from_fn<E>(mut function: impl FnMut(Band) -> Result<T, E>) -> Result<Self, E>
+    where
+        T: Default,
+    {
+        let mut values = Self::default();
+        for band in Band::ALL {
+            values[band] = function(band)?;
+        }
+        Ok(values)
+    }
+
     /// The values as an array, band 0 first.
     #[must_use]
     pub const fn as_array(&self) -> &[T; Band::COUNT] {
@@ -80,22 +97,10 @@ impl<T> From<[T; Band::COUNT]> for PerBand<T> {
 pub struct Spectrum(PerBand<f64>);
 
 impl Spectrum {
-    /// A spectrum from its 16 values, 400 nm first.
+    /// The reflectance of each band, as fractions.
     #[must_use]
-    pub const fn new(fractions: [f64; Band::COUNT]) -> Self {
-        Self(PerBand::new(fractions))
-    }
-
-    /// The values, 400 nm first.
-    #[must_use]
-    pub const fn as_array(&self) -> &[f64; Band::COUNT] {
-        self.0.as_array()
-    }
-
-    /// The values, 400 nm first.
-    #[must_use]
-    pub fn into_array(self) -> [f64; Band::COUNT] {
-        self.0.into_array()
+    pub const fn fractions(&self) -> &PerBand<f64> {
+        &self.0
     }
 
     /// Each band's wavelength in nm and reflectance, 400 nm first.
@@ -123,12 +128,6 @@ impl From<PerBand<f64>> for Spectrum {
     }
 }
 
-impl From<[f64; Band::COUNT]> for Spectrum {
-    fn from(fractions: [f64; Band::COUNT]) -> Self {
-        Self::new(fractions)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,11 +145,20 @@ mod tests {
         values[Band::ALL[3]] = 7;
         assert_eq!(values[Band::ALL[3]], 7);
         assert_eq!(values[Band::ALL[4]], 40);
+        let tried = PerBand::<usize>::try_from_fn(|band| Ok::<_, ()>(band.index()));
+        assert_eq!(tried.map(|values| values[Band::ALL[5]]), Ok(5));
+        let mut called = Vec::new();
+        let failed = PerBand::<usize>::try_from_fn(|band| {
+            called.push(band.index());
+            if band.index() == 2 { Err(band) } else { Ok(0) }
+        });
+        assert_eq!(failed, Err(Band::ALL[2]));
+        assert_eq!(called, [0, 1, 2]);
     }
 
     #[test]
     fn spectrum_accessors() {
-        let spectrum = Spectrum::new(std::array::from_fn(|i| i as f64 / 100.0));
+        let spectrum = Spectrum::from(PerBand::from_fn(|band| band.index() as f64 / 100.0));
         assert_eq!(spectrum[Band::WHITE_BASELINE], 0.08);
         assert_eq!(spectrum[Band::ALIGNMENT], 0.07);
         let wavelengths: Vec<u16> = spectrum.iter().map(|(nm, _)| nm).collect();
@@ -159,7 +167,7 @@ mod tests {
         assert_eq!(wavelengths.len(), 16);
         assert_eq!(spectrum.iter().nth(5), Some((500, 0.05)));
         assert_eq!(spectrum.by_band().nth(2), Some((Band::ALL[2], 0.02)));
-        assert_eq!(Spectrum::default().as_array(), &[0.0; 16]);
-        assert_eq!(Spectrum::from(PerBand::new([0.5; 16])), Spectrum::new([0.5; 16]));
+        assert_eq!(Spectrum::default().fractions(), &PerBand::new([0.0; 16]));
+        assert_eq!(Spectrum::from(PerBand::new([0.5; 16])).fractions()[Band::ALL[15]], 0.5);
     }
 }

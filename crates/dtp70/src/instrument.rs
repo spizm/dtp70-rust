@@ -555,12 +555,13 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         self.command(ReadLampTemperature)
     }
 
-    /// `GG 00`: the lamp usage counter. Sends the query only.
+    /// `GG 00`: the lamp usage counter, the lamp's on time (the counter counts whole
+    /// seconds). Sends the query only.
     ///
     /// # Errors
     ///
     /// As [`Self::command`].
-    pub fn lamp_usage(&mut self) -> Result<u32, Error> {
+    pub fn lamp_usage(&mut self) -> Result<Duration, Error> {
         self.command(ReadLampUsage)
     }
 

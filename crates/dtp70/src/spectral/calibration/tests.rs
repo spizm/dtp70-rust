@@ -306,7 +306,7 @@ fn a_white_channel_reading_zero_gives_zero() {
     calibration.whites.oldest.counts = PerBand::new([0.0; 16]);
     let spectrum =
         calibration.reflectance(&flat_spectral_constants(), &flat_sample(9_950, 53_300, 0.0));
-    assert_eq!(spectrum.into_array(), [0.0; 16]);
+    assert_eq!(spectrum, Spectrum::default());
 }
 
 #[test]

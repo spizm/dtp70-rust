@@ -5,17 +5,21 @@
 //! driver's [`Options`] and the plan of a read, where the values the driver
 //! refuses become usage errors.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::builder::TypedValueParser as _;
+use clap::{Args, Parser, Subcommand};
 use dtp70::usb::DeviceSelector;
-use dtp70::{Options, Tolerance, TriggerMode};
+use dtp70::{HeadSpeed, Millimetres, Options, Tolerance, TriggerMode};
 
 use crate::colorimetry::CalibrationStandard;
-use crate::error::CliError;
+use crate::error::{CliError, ExitStatus};
 use crate::generate::MAX_SEED;
-use crate::generate::layout::{DEFAULT_MARGIN_MM, DEFAULT_PATCH_MM, Paper};
+use crate::generate::layout::{DEFAULT_MARGIN, DEFAULT_PATCH, Paper};
 use crate::output::OutputFormat;
+use crate::read::SheetNumber;
 
 /// What `--version` prints after the name.
 const LONG_VERSION: &str = concat!(
@@ -25,8 +29,8 @@ const LONG_VERSION: &str = concat!(
     "Used on macOS; Linux and Windows have not been tried."
 );
 
-/// What the long help ends with: examples, the exit status, the environment.
-const AFTER_LONG_HELP: &str = "\
+/// The examples the long help ends with, before the exit statuses.
+const EXAMPLES: &str = "\
 Examples:
   dtp70 list                              see whether the instrument is attached
   dtp70 info                              identity, calibration constants, settings
@@ -37,39 +41,29 @@ Examples:
   dtp70 read --resume chart.ti2 chart.ti3 continue a read that stopped
   dtp70 eject                             clear a sheet an earlier run left gripped
   dtp70 head clean                        head to the optics cleaning position
-  dtp70 head park                         head back home after the cleaning
+  dtp70 head park                         head back home after the cleaning";
 
-Exit status:
-  0  done: the result or the chart is written, or the instrument was
-     listed, described or ejected, or the head moved
-  1  an internal error of the program (please report it)
-  2  bad command line, or an option value the driver or a chart's layout
-     refuses
-  3  the chart, the patch set, the partial file or an output path cannot
-     be used (an OUTPUT.partial left without --resume included); nothing
-     was read or made. Found before the instrument is opened, except a
-     sheet too wide for the head's travel, which is found once the
-     session has started
-  4  no instrument could be opened or initialised (none attached, no
-     permission, not a DTP70), or `list` found none
-  5  an instrument or measurement error ended the read, and you gave up
-     after it; or the session of `info` or `eject` could not be closed; or
-     `head` could not move the head
-  6  communication with the instrument failed: switch it off and on again
-  7  you gave up (q, Esc, or the instrument's button), or the program was
-     interrupted (Ctrl-C, Ctrl-\\, SIGTERM, SIGHUP); the instrument was
-     released first
-  8  the chart is not complete (a sheet was skipped, or --sheet left
-     sheets out); the sheets read are in OUTPUT.partial
-  9  sheets were read but the result or the partial file could not be
-     written (the message says where the readings were kept, if
-     anywhere); or `chart` could not write its files
-
+/// What the long help ends with after the exit statuses: the environment.
+const ENVIRONMENT: &str = "\
 Environment:
   ARGYLL_XCALSTD  XRDI, XRGA or GMDI: the calibration standard of a read,
                   as in ArgyllCMS; --calstd overrides it
 
 Used on macOS; Linux and Windows have not been tried.";
+
+/// What the long help ends with: the examples, every exit status with its
+/// [`ExitStatus::meaning`], the environment.
+fn after_long_help() -> String {
+    let mut text = format!("{EXAMPLES}\n\nExit status:\n");
+    for status in ExitStatus::ALL {
+        // Writing to a String cannot fail.
+        let _ =
+            writeln!(text, "  {}  {}", status.code(), status.meaning().replace('\n', "\n     "));
+    }
+    text.push('\n');
+    text.push_str(ENVIRONMENT);
+    text
+}
 
 /// `dtp70`: read printed charts on an X-Rite DTP70.
 #[derive(Debug, Parser)]
@@ -91,7 +85,7 @@ Used on macOS; Linux and Windows have not been tried.";
         Only `--help`, `--version`, `chart` and `list` leave the instrument alone: `read`, \
         `info`, `eject` and `head` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
-    after_long_help = AFTER_LONG_HELP,
+    after_long_help = after_long_help(),
     propagate_version = true,
     arg_required_else_help = true,
     subcommand_required = true,
@@ -202,7 +196,7 @@ pub enum Command {
     /// head is never moved and nothing is scanned.
     ///
     /// With --no-led no `IS` is sent.
-    Eject(EjectArgs),
+    Eject(SessionArgs),
     /// Move the head for cleaning, and park it again
     ///
     /// `dtp70 head clean` moves the head to the optics cleaning position and
@@ -254,7 +248,7 @@ pub enum HeadAction {
     /// off and on is not known to.
     ///
     /// With --no-led no `IS` is sent.
-    Clean(HeadMoveArgs),
+    Clean(SessionArgs),
     /// Park the head: move it back to its home position
     ///
     /// Starts a session as `dtp70 eject` does (the same read-only queries,
@@ -265,13 +259,13 @@ pub enum HeadAction {
     /// after the start-up eject.
     ///
     /// With --no-led no `IS` is sent.
-    Park(HeadMoveArgs),
+    Park(SessionArgs),
 }
 
 impl HeadAction {
     /// The arguments of the move.
     #[must_use]
-    pub const fn args(&self) -> &HeadMoveArgs {
+    pub const fn args(&self) -> &SessionArgs {
         match self {
             Self::Clean(args) | Self::Park(args) => args,
         }
@@ -318,6 +312,17 @@ pub struct ToleranceSetting {
     pub(crate) value: f64,
 }
 
+/// `--patch-size`'s default as the help shows it and clap parses it: the number of mm.
+static DEFAULT_PATCH_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_PATCH.get().to_string());
+
+/// `--margin`'s default as the help shows it and clap parses it: the number of mm.
+static DEFAULT_MARGIN_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_MARGIN.get().to_string());
+
+/// Parses a length in mm: a number, such as `7.5`.
+fn parse_millimetres(text: &str) -> Result<Millimetres, std::num::ParseFloatError> {
+    text.parse().map(Millimetres::new)
+}
+
 /// Parses `NAME=VALUE`, such as `PatchOffset=8`.
 fn parse_tolerance(text: &str) -> Result<ToleranceSetting, String> {
     let names = Tolerance::ALL.map(Tolerance::name).join(", ");
@@ -343,8 +348,15 @@ pub struct DriverArgs {
     ///
     /// The default is 659. 1000 gives 1 or 2 readings per 10 mm patch
     /// instead of 3, and about twice the scatter.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(50..=1000), help_heading = "Driver")]
-    pub(crate) max_head_speed: Option<u16>,
+    #[arg(
+        long,
+        value_name = "N",
+        // clap checks the range first so that its message gives it ("49 is not in
+        // 50..=1000"); `HeadSpeed::new` then accepts every value it passes.
+        value_parser = clap::value_parser!(u16).range(50..=1000).try_map(HeadSpeed::new),
+        help_heading = "Driver"
+    )]
+    pub(crate) max_head_speed: Option<HeadSpeed>,
 
     /// Readings per patch the head speed allows for (tolerance ExpectedReads, 1 to 50)
     #[arg(long, value_name = "N", help_heading = "Driver")]
@@ -390,7 +402,7 @@ impl DriverArgs {
             |option: &str, error: dtp70::OptionError| CliError::Usage(format!("{option}: {error}"));
         let mut options = Options { trigger, ..Options::default() };
         if let Some(speed) = self.max_head_speed {
-            options.set_max_head_speed(speed).map_err(|error| usage("--max-head-speed", error))?;
+            options.max_head_speed = speed;
         }
         if let Some(reads) = self.expected_reads {
             options
@@ -414,54 +426,6 @@ impl DriverArgs {
         options.rescan_rows = !self.no_rescan;
         options.eject_at_init = !self.no_init_eject;
         Ok(options)
-    }
-}
-
-/// The formats of a result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum FormatArg {
-    /// The CGATS file `chartread` writes, which `colprof` reads.
-    #[value(name = "ti3")]
-    Ti3,
-    /// One JSON document.
-    #[value(name = "json")]
-    Json,
-    /// One CSV table.
-    #[value(name = "csv")]
-    Csv,
-}
-
-impl From<FormatArg> for OutputFormat {
-    fn from(format: FormatArg) -> Self {
-        match format {
-            FormatArg::Ti3 => Self::Ti3,
-            FormatArg::Json => Self::Json,
-            FormatArg::Csv => Self::Csv,
-        }
-    }
-}
-
-/// The calibration standards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum StandardArg {
-    /// The instrument's own, unconverted.
-    #[value(name = "XRDI")]
-    Xrdi,
-    /// The current X-Rite standard.
-    #[value(name = "XRGA")]
-    Xrga,
-    /// The Gretag-Macbeth standard.
-    #[value(name = "GMDI")]
-    Gmdi,
-}
-
-impl From<StandardArg> for CalibrationStandard {
-    fn from(standard: StandardArg) -> Self {
-        match standard {
-            StandardArg::Xrdi => Self::Xrdi,
-            StandardArg::Xrga => Self::Xrga,
-            StandardArg::Gmdi => Self::Gmdi,
-        }
     }
 }
 
@@ -494,7 +458,7 @@ pub struct ReadArgs {
     /// same values (spectra and XYZ in percent) without rounding; docs/reference.md
     /// lists their fields.
     #[arg(long, value_name = "FORMAT", value_enum, help_heading = "Output")]
-    pub format: Option<FormatArg>,
+    pub format: Option<OutputFormat>,
 
     /// Calibration standard of the spectra and XYZ written
     ///
@@ -502,14 +466,20 @@ pub struct ReadArgs {
     /// GMDI convert from it. Default: the environment variable
     /// ARGYLL_XCALSTD (exactly XRDI, XRGA or GMDI) if set, else XRDI.
     #[arg(long, value_name = "STANDARD", value_enum, ignore_case = true, help_heading = "Output")]
-    pub calstd: Option<StandardArg>,
+    pub calstd: Option<CalibrationStandard>,
 
     /// Start at sheet N; the sheets before it are not read
     ///
     /// The sheets from N on are read even if the partial file holds them. A
     /// read that leaves sheets out writes OUTPUT.partial, not OUTPUT.
-    #[arg(short, long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..), help_heading = "Sheets")]
-    pub sheet: Option<u32>,
+    #[arg(
+        short,
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u32).range(1..).try_map(SheetNumber::try_from),
+        help_heading = "Sheets"
+    )]
+    pub sheet: Option<SheetNumber>,
 
     /// Continue a read that stopped: take the sheets in OUTPUT.partial
     ///
@@ -580,16 +550,28 @@ pub struct ChartArgs {
     ///
     /// Smaller patches put more on a sheet and leave less room for a sheet
     /// that lies askew: a reading spot is 3.4 mm wide.
-    #[arg(long, value_name = "MM", default_value_t = DEFAULT_PATCH_MM, help_heading = "Layout")]
-    pub patch_size: f64,
+    #[arg(
+        long,
+        value_name = "MM",
+        value_parser = parse_millimetres,
+        default_value = DEFAULT_PATCH_TEXT.as_str(),
+        help_heading = "Layout"
+    )]
+    pub patch_size: Millimetres,
 
     /// What the printer leaves unprinted at the paper's edges, mm
     ///
     /// The paper beside the alignment bars is kept clear for this or
     /// 10 mm, whichever is more, and the labels end this far above the
     /// trailing edge.
-    #[arg(long, value_name = "MM", default_value_t = DEFAULT_MARGIN_MM, help_heading = "Layout")]
-    pub margin: f64,
+    #[arg(
+        long,
+        value_name = "MM",
+        value_parser = parse_millimetres,
+        default_value = DEFAULT_MARGIN_TEXT.as_str(),
+        help_heading = "Layout"
+    )]
+    pub margin: Millimetres,
 
     /// Place the patches in the order of the .ti1, not in a random order
     #[arg(long, help_heading = "Patch order")]
@@ -634,21 +616,10 @@ pub struct ListArgs {
     pub(crate) json: bool,
 }
 
-/// `dtp70 eject`.
+/// `dtp70 eject`, `dtp70 head clean` and `dtp70 head park`: a session with
+/// the driver's default settings.
 #[derive(Debug, Clone, Args)]
-pub struct EjectArgs {
-    /// Never set the instrument's LED
-    #[arg(long)]
-    pub(crate) no_led: bool,
-
-    /// Which instrument.
-    #[command(flatten)]
-    pub device: DeviceArgs,
-}
-
-/// `dtp70 head clean` and `dtp70 head park`.
-#[derive(Debug, Clone, Args)]
-pub struct HeadMoveArgs {
+pub struct SessionArgs {
     /// Never set the instrument's LED
     #[arg(long)]
     pub no_led: bool,
@@ -658,12 +629,21 @@ pub struct HeadMoveArgs {
     pub device: DeviceArgs,
 }
 
+impl SessionArgs {
+    /// The driver's default options, with the LED left alone if `--no-led`
+    /// was given.
+    #[must_use]
+    pub(crate) fn options(&self) -> Options {
+        Options { use_led: !self.no_led, ..Options::default() }
+    }
+}
+
 /// The format of an output file: the one asked for, else the one its
 /// extension names, else `.ti3`.
 #[must_use]
-pub(crate) fn output_format(requested: Option<FormatArg>, output: &Path) -> OutputFormat {
+pub(crate) fn output_format(requested: Option<OutputFormat>, output: &Path) -> OutputFormat {
     if let Some(format) = requested {
-        return format.into();
+        return format;
     }
     output
         .extension()

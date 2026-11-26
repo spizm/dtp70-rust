@@ -1,8 +1,10 @@
 //! The chart maker end to end, on made-up patch sets.
 
+use std::fmt::Write as _;
+
 use dtp70::Tolerances;
 
-use super::layout::{DEFAULT_MARGIN_MM, Paper};
+use super::layout::{DEFAULT_MARGIN, Paper};
 use super::patches::PatchSet;
 use super::*;
 
@@ -33,7 +35,7 @@ fn created() -> Timestamp {
 }
 
 fn letter() -> PageLayout {
-    PageLayout::new(Paper::LETTER, 10.0, DEFAULT_MARGIN_MM).unwrap()
+    PageLayout::new(Paper::LETTER, Millimetres::new(10.0), DEFAULT_MARGIN).unwrap()
 }
 
 fn make(count: usize, layout: &PageLayout, order: PatchOrder) -> GeneratedChart {
@@ -121,7 +123,8 @@ fn in_the_order_of_the_ti1_the_first_patch_is_a1() {
 fn every_paper_and_patch_size_gives_a_chart_the_driver_accepts() {
     for paper in [Paper::A4, Paper::A5, Paper::LETTER, Paper::LEGAL] {
         for patch_mm in [6.0, 8.5, 10.0, 20.0] {
-            let layout = PageLayout::new(paper, patch_mm, DEFAULT_MARGIN_MM).unwrap();
+            let layout =
+                PageLayout::new(paper, Millimetres::new(patch_mm), DEFAULT_MARGIN).unwrap();
             // A part-filled last pass on a second sheet.
             let count = (layout.passes() + 1) * layout.steps() + 3;
             let made = make(count, &layout, PatchOrder::Random { seed: 1 });
@@ -130,7 +133,7 @@ fn every_paper_and_patch_size_gives_a_chart_the_driver_accepts() {
                 let checked = dtp70::Chart::check(&sheet.grid, &Tolerances::default());
                 let chart = checked.unwrap_or_else(|error| panic!("{paper} {patch_mm}: {error}"));
                 // The paper reaches past the trailer the driver counts on.
-                assert!(chart.bottom_with_trailer().get() <= paper.length_mm);
+                assert!(chart.bottom_with_trailer() <= paper.length);
             }
         }
     }
@@ -146,7 +149,7 @@ fn pass_names_are_spelled_as_the_pattern_reads_them() {
     assert_eq!(pass_name(MAX_PASSES), None);
     // A chart of more than 26 passes reads back in the order it was laid out in
     // (generate checks that): A5 with 6 mm patches has 19 passes a sheet.
-    let layout = PageLayout::new(Paper::A5, 6.0, DEFAULT_MARGIN_MM).unwrap();
+    let layout = PageLayout::new(Paper::A5, Millimetres::new(6.0), DEFAULT_MARGIN).unwrap();
     let made = make(layout.steps() * 40, &layout, PatchOrder::AsListed);
     let last = made.chart.patches().last().unwrap();
     assert_eq!(last.location, format!("AN{}", layout.steps()));
@@ -154,7 +157,7 @@ fn pass_names_are_spelled_as_the_pattern_reads_them() {
 
 #[test]
 fn too_many_patches_for_the_pass_names_are_refused() {
-    let layout = PageLayout::new(Paper::A5, 20.0, DEFAULT_MARGIN_MM).unwrap();
+    let layout = PageLayout::new(Paper::A5, Millimetres::new(20.0), DEFAULT_MARGIN).unwrap();
     let count = layout.steps() * MAX_PASSES;
     assert!(generate(&rgb_set(count), &layout, PatchOrder::AsListed, "t", created()).is_ok());
     let error =
@@ -194,7 +197,7 @@ fn the_pages_hold_the_patches_the_bars_and_the_labels() {
 
     // Points from the left and the bottom edge of a 215.9 x 279.4 mm page, as the
     // file writes them.
-    let pt = |mm: f64| pdf::points(mm).to_string();
+    let pt = |mm: f64| pdf::Points::from_mm(Millimetres::new(mm)).get().to_string();
     let side = pt(10.0);
     let first_row_y = pt(279.4 - 42.7 - 10.0);
     let left_bar = format!("{} {first_row_y} {side} {side} re\nf", pt(107.95 - 97.95));
@@ -250,7 +253,8 @@ fn cmyk_patches_are_printed_as_they_are_with_bars_in_black_ink() {
 #[test]
 fn a_long_label_is_cut_to_the_paper() {
     let tail = label_tail(PatchOrder::Random { seed: 9 }, created());
-    let label = |room_mm| page_label("name", 1, 3, &tail, label_capacity(room_mm));
+    let label =
+        |room_mm| page_label("name", 1, 3, &tail, label_capacity(Millimetres::new(room_mm)));
     assert_eq!(
         label(1000.0),
         "name 1/3 - print at 100%, feed this side up, top edge first - random start 9 - Wed Nov \

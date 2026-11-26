@@ -22,29 +22,23 @@
 //! and every sheet's grid is put through the driver's checks, so a chart that
 //! is written is one `dtp70 read` accepts.
 //!
-//! No instrument is involved: nothing here opens USB.
+//! Pure: no file, no console and no instrument. The command that reads the
+//! `.ti1` and writes the two files is `commands::generate`.
 
 pub mod layout;
 pub(crate) mod patches;
 pub(crate) mod pdf;
 
-use std::fmt::Write as _;
-use std::path::Path;
-
-use dtp70::Tolerances;
+use dtp70::{Millimetres, Tolerances};
 use thiserror::Error;
 
-use self::layout::{LABEL_LINE_MM, PageLayout};
+use self::layout::{LABEL_LINE, PageLayout};
 use self::patches::{PatchSet, TargetPatch, XYZ_FIELDS};
 use self::pdf::Page;
 use crate::cgats::{Cell, Document, Keyword, Table};
 use crate::chart::{
     Chart, DEFAULT_PASS_PATTERN, DEFAULT_STEP_PATTERN, TARGET_INSTRUMENT, TI2_IDENTIFIER,
 };
-use crate::cli::ChartArgs;
-use crate::console::Console;
-use crate::error::{CliError, InputError};
-use crate::files::{self, same_file};
 use crate::output::{ORIGINATOR, Timestamp};
 
 /// `DESCRIPTOR` of a `.ti2`, as `printtarg` writes it.
@@ -61,11 +55,11 @@ pub(crate) const MAX_PASSES: usize = PASS_LETTERS * (PASS_LETTERS + 1);
 /// signed 32-bit number by `ArgyllCMS`.
 pub(crate) const MAX_SEED: u32 = i32::MAX.cast_unsigned();
 
-/// Size of the labels' type, mm.
-const LABEL_SIZE_MM: f64 = 3.0;
+/// Size of the labels' type.
+const LABEL_SIZE: Millimetres = Millimetres::new(3.0);
 
-/// How far below the top of its line a label's baseline is, mm.
-const LABEL_BASELINE_MM: f64 = 3.2;
+/// How far below the top of its line a label's baseline is.
+const LABEL_BASELINE: Millimetres = Millimetres::new(3.2);
 
 /// More passes than can be named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -174,9 +168,9 @@ fn passes_per_sheet(total_passes: usize, layout: &PageLayout) -> Vec<usize> {
     sheets
 }
 
-/// Two lengths as an `XY_` keyword holds them.
-fn xy(x_mm: f64, y_mm: f64) -> String {
-    format!("{x_mm:.6} {y_mm:.6}")
+/// Two lengths as an `XY_` keyword holds them, in mm.
+fn xy(x: Millimetres, y: Millimetres) -> String {
+    format!("{:.6} {:.6}", x.get(), y.get())
 }
 
 /// The text of the `.ti2`.
@@ -190,7 +184,8 @@ fn ti2_text(
 ) -> Result<String, GenerateError> {
     let internal = |error: &dyn std::fmt::Display| GenerateError::Unreadable(error.to_string());
     let paper = layout.paper();
-    let origin_mm = layout.origin_mm();
+    let (origin_x, origin_y) = layout.origin();
+    let zero = Millimetres::new(0.0);
 
     let mut keywords = vec![
         Keyword::new("DESCRIPTOR", DESCRIPTOR),
@@ -200,17 +195,17 @@ fn ti2_text(
     ];
     keywords.extend(set.carried_keywords().iter().cloned());
     keywords.push(Keyword::new("COLOR_REP", set.color_rep()));
-    keywords
-        .push(Keyword::new("PAPER_SIZE", format!("{:.1}x{:.1}", paper.width_mm, paper.length_mm)));
+    let paper_size = format!("{:.1}x{:.1}", paper.width.get(), paper.length.get());
+    keywords.push(Keyword::new("PAPER_SIZE", paper_size));
     if let PatchOrder::Random { seed } = order {
         keywords.push(Keyword::new("RANDOM_START", seed.to_string()));
     }
     let passes: Vec<String> = sheets.iter().map(ToString::to_string).collect();
     keywords.extend([
-        Keyword::new("XY_ORIGIN", xy(origin_mm.0, origin_mm.1)),
-        Keyword::new("XY_PASS_INCREMENT", xy(layout.patch_mm(), 0.0)),
-        Keyword::new("XY_STEP_INCREMENT", xy(0.0, layout.patch_mm())),
-        Keyword::new("XY_SHEET_SIZE", xy(paper.width_mm, paper.length_mm)),
+        Keyword::new("XY_ORIGIN", xy(origin_x, origin_y)),
+        Keyword::new("XY_PASS_INCREMENT", xy(layout.patch(), zero)),
+        Keyword::new("XY_STEP_INCREMENT", xy(zero, layout.patch())),
+        Keyword::new("XY_SHEET_SIZE", xy(paper.width, paper.length)),
         Keyword::new("STEPS_IN_PASS", layout.steps().to_string()),
         Keyword::new("PASSES_IN_STRIPS2", passes.join(",")),
         Keyword::new("STRIP_INDEX_PATTERN", DEFAULT_PASS_PATTERN),
@@ -256,14 +251,14 @@ fn label_tail(order: PatchOrder, created: Timestamp) -> String {
     }
 }
 
-/// How many characters of a label fit in `room_mm`.
+/// How many characters of a label fit in `room`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the quotient is finite, not negative and a few hundred at most"
 )]
-fn label_capacity(room_mm: f64) -> usize {
-    (room_mm / (pdf::COURIER_ADVANCE * LABEL_SIZE_MM)).floor().max(0.0) as usize
+fn label_capacity(room: Millimetres) -> usize {
+    (room.get() / (pdf::COURIER_ADVANCE * LABEL_SIZE.get())).floor().max(0.0) as usize
 }
 
 /// The label under the grid of a sheet, cut to `capacity` characters.
@@ -283,11 +278,11 @@ fn pages(
     label_tail: &str,
 ) -> Vec<Page> {
     let paper = layout.paper();
-    let patch_mm = layout.patch_mm();
+    let side = layout.patch();
     let mark = set.mark();
-    let label_left_mm = layout.lane_mm() - 0.5 * paper.width_mm;
-    let label_capacity = label_capacity(-2.0 * label_left_mm);
-    let pass_baseline_mm = layout.grid_bottom_mm() + LABEL_BASELINE_MM;
+    let label_left = layout.lane() - paper.width * 0.5;
+    let label_capacity = label_capacity(label_left * -2.0);
+    let pass_baseline = layout.grid_bottom() + LABEL_BASELINE;
 
     let mut pages = Vec::with_capacity(chart.sheets().len());
     for (index, sheet) in chart.sheets().iter().enumerate() {
@@ -296,29 +291,28 @@ fn pages(
             let Some(patch) = set.patches().get(patch) else { continue };
             page.rectangle(
                 set.model().fill(&patch.device),
-                layout.pass_left_mm(place / layout.steps()),
-                layout.step_top_mm(place % layout.steps()),
-                patch_mm,
-                patch_mm,
+                layout.pass_left(place / layout.steps()),
+                layout.step_top(place % layout.steps()),
+                side,
+                side,
             );
         }
         // The bars: black beside the even steps, the first included, paper beside
         // the odd ones; the right bar after this sheet's last pass.
-        let bars_left_mm =
-            [layout.grid_left_mm() - patch_mm, layout.pass_left_mm(sheet.pass_count)];
+        let bars_left = [layout.grid_left() - side, layout.pass_left(sheet.pass_count)];
         for step in (0..layout.steps()).step_by(2) {
-            for left_mm in bars_left_mm {
-                page.rectangle(mark, left_mm, layout.step_top_mm(step), patch_mm, patch_mm);
+            for left in bars_left {
+                page.rectangle(mark, left, layout.step_top(step), side, side);
             }
         }
         for pass in 0..sheet.pass_count {
             if let Some(name) = pass_name(sheet.first_pass + pass) {
-                let centre_mm = layout.pass_left_mm(pass) + 0.5 * patch_mm;
-                page.centred_text(mark, centre_mm, pass_baseline_mm, LABEL_SIZE_MM, &name);
+                let centre = layout.pass_left(pass) + side * 0.5;
+                page.centred_text(mark, centre, pass_baseline, LABEL_SIZE, &name);
             }
         }
         let label = page_label(name, index + 1, chart.sheets().len(), label_tail, label_capacity);
-        page.text(mark, label_left_mm, pass_baseline_mm + LABEL_LINE_MM, LABEL_SIZE_MM, &label);
+        page.text(mark, label_left, pass_baseline + LABEL_LINE, LABEL_SIZE, &label);
         pages.push(page);
     }
     pages
@@ -372,137 +366,6 @@ pub(crate) fn generate(
     let pages = pages(set, layout, &chart, name, &label_tail(order, created));
     let pdf = pdf::document(name, producer, &pages);
     Ok(GeneratedChart { ti2, pdf, chart })
-}
-
-/// A number made from a time, for a random order nobody chose.
-fn seed_from(created: Timestamp) -> u32 {
-    // FNV-1a over the time's text, kept within MAX_SEED.
-    created
-        .to_iso8601()
-        .bytes()
-        .fold(0x811C_9DC5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
-        & MAX_SEED
-}
-
-/// What `dtp70 chart` prints once the files are written.
-fn summary(
-    set: &PatchSet,
-    layout: &PageLayout,
-    order: PatchOrder,
-    chart: &Chart,
-    chart_path: &Path,
-    pdf_path: &Path,
-) -> String {
-    let sheets = chart.sheets();
-    let passes: Vec<String> = sheets.iter().map(|sheet| sheet.pass_count.to_string()).collect();
-    let mut text = format!(
-        "{} patches ({}, printed as {}) on paper of {}:\n  {} mm patches, {} passes x {} steps \
-         on a full sheet, {} sheet{} (passes: {})\n",
-        set.patches().len(),
-        set.color_rep(),
-        set.model().print_space(),
-        layout.paper(),
-        layout.patch_mm(),
-        layout.passes(),
-        layout.steps(),
-        sheets.len(),
-        if sheets.len() == 1 { "" } else { "s" },
-        passes.join(", "),
-    );
-    // Writing to a String cannot fail.
-    let _ = match order {
-        PatchOrder::Random { seed } => {
-            writeln!(text, "  patches in random order (--seed {seed} makes this chart again)")
-        }
-        PatchOrder::AsListed => writeln!(text, "  patches in the order of the .ti1"),
-    };
-    let _ = write!(
-        text,
-        "Wrote {} and {}.\n\
-         Print the PDF at exactly 100% (no \"fit to page\") with colour management off, on paper \
-         of {}.\n\
-         Then read it with: dtp70 read {} RESULT.ti3\n",
-        chart_path.display(),
-        pdf_path.display(),
-        layout.paper(),
-        chart_path.display(),
-    );
-    text
-}
-
-/// `dtp70 chart`: reads the `.ti1`, makes the chart and writes the `.ti2` and
-/// the PDF, both to temporary files first and then renamed. Opens no
-/// instrument and **sends** nothing.
-///
-/// # Errors
-///
-/// [`CliError::Usage`] for a paper, patch size or margin no chart can be
-/// laid out with; [`CliError::Input`] if the `.ti1` cannot be read or used,
-/// the patches need more passes than a chart has, or an output path is the
-/// `.ti1`, the other output, not a file, or exists without `--force`;
-/// [`CliError::NotWritten`] if a file
-/// cannot be written; [`CliError::Internal`] if the chart made fails its own
-/// check.
-pub(crate) fn chart<K: Console>(
-    args: &ChartArgs,
-    console: &mut K,
-    now: fn() -> Timestamp,
-) -> Result<(), CliError> {
-    let layout = PageLayout::new(args.paper, args.patch_size, args.margin)
-        .map_err(|error| CliError::Usage(error.to_string()))?;
-    let chart_path = &args.chart;
-    let pdf_path = &args.pdf.clone().unwrap_or_else(|| chart_path.with_extension("pdf"));
-    for (first, second) in
-        [(&args.patches, chart_path), (&args.patches, pdf_path), (chart_path, pdf_path)]
-    {
-        if same_file(first, second) {
-            return Err(
-                InputError::SameFile { first: first.clone(), second: second.clone() }.into()
-            );
-        }
-    }
-    for output in [chart_path, pdf_path] {
-        if files::is_other_than_file(output) {
-            return Err(InputError::OutputNotAFile { output: output.clone() }.into());
-        }
-        // A chart made again has another order (or another layout): sheets printed
-        // from the one replaced would be read as the wrong patches.
-        if !args.force && files::exists(output) {
-            return Err(InputError::OutputExists { path: output.clone() }.into());
-        }
-    }
-
-    let text = files::read_text(&args.patches).map_err(InputError::File)?;
-    let set = PatchSet::parse(&text)
-        .map_err(|error| InputError::Patches { path: args.patches.clone(), error })?;
-    if !set.has_expected_xyz() {
-        log::warn!(
-            "{} has no XYZ_X, XYZ_Y and XYZ_Z fields: a read of this chart cannot tell when the \
-             wrong sheet is in the feeder",
-            args.patches.display()
-        );
-    }
-
-    let created = now();
-    let order = if args.no_random {
-        PatchOrder::AsListed
-    } else {
-        PatchOrder::Random { seed: args.seed.unwrap_or_else(|| seed_from(created)) }
-    };
-    let name = chart_path.file_stem().map_or_default(|stem| stem.to_string_lossy().into_owned());
-    let made = generate(&set, &layout, order, &name, created).map_err(|error| match error {
-        GenerateError::TooManyPasses(error) => {
-            InputError::ChartTooLarge { path: args.patches.clone(), error }.into()
-        }
-        GenerateError::Unreadable(_) => CliError::Internal(error.to_string()),
-    })?;
-
-    // Both or neither: a .ti2 and a PDF of two different charts must not be left
-    // side by side.
-    files::write_together(&[(pdf_path, &made.pdf), (chart_path, made.ti2.as_bytes())])
-        .map_err(CliError::NotWritten)?;
-    console.say(&summary(&set, &layout, order, &made.chart, chart_path, pdf_path));
-    Ok(())
 }
 
 #[cfg(test)]

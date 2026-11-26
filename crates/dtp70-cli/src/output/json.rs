@@ -63,7 +63,7 @@ use serde::ser::{SerializeMap, Serializer};
 
 use super::{Measurement, OutputError, Provenance};
 use crate::chart::Chart;
-use crate::colorimetry::{SpectrumExt, band_wavelengths_nm};
+use crate::colorimetry::{Nanometres, SpectrumExt};
 
 /// Value of `schema`.
 pub(crate) const SCHEMA: &str = "dtp70-measurement";
@@ -170,7 +170,7 @@ pub(crate) fn render(
             location: &patch.location,
             device: Device { fields: chart.device_fields(), values: &patch.device_values },
             xyz: XyzInfo { x: reading.xyz.x, y: reading.xyz.y, z: reading.xyz.z },
-            spectrum: reading.spectrum.percent(),
+            spectrum: reading.spectrum.percent().into_array(),
         })
         .collect();
     let document = Document {
@@ -193,7 +193,10 @@ pub(crate) fn render(
                 .map(|k| KeywordInfo { name: &k.name, value: &k.value })
                 .collect(),
         },
-        spectral: Spectral { band_count: Band::COUNT, wavelengths_nm: band_wavelengths_nm() },
+        spectral: Spectral {
+            band_count: Band::COUNT,
+            wavelengths_nm: Band::ALL.map(|band| Nanometres::from(band).get()),
+        },
         patches,
     };
     let mut text = serde_json::to_string_pretty(&document)?;

@@ -35,10 +35,12 @@
 //! ```
 
 use std::fmt;
+use std::time::Duration;
 
-use dtp70::{Backer, CalibrationError, Dtp70, Options, Tolerance, UvRatioIndex};
+use dtp70::{Backer, CalibrationError, Celsius, Dtp70, Options, Tolerance, UvRatioIndex};
 use dtp70::{Clock, LoadedConstants, Transport};
 use serde::Serialize;
+use serde::ser::{SerializeStruct, Serializer};
 
 /// Seconds in an hour, to give the lamp's on time in hours.
 const SECONDS_PER_HOUR: f64 = 3600.0;
@@ -88,7 +90,7 @@ impl ConstantStatus {
 }
 
 /// The calibration constants read at the session start.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ConstantsReport {
     /// `SF`.
     pub(crate) scale_factors: ConstantStatus,
@@ -98,12 +100,31 @@ pub(crate) struct ConstantsReport {
     pub(crate) plaque_reflectance: ConstantStatus,
     /// The cross-talk matrix of the protected blob.
     pub(crate) cross_talk: ConstantStatus,
-    /// The lamp temperature at the start, if read, degrees Celsius.
-    pub(crate) lamp_temperature_c: Option<f64>,
-    /// The lamp's on time in seconds (`GG 00`), if read.
-    pub(crate) lamp_usage: Option<u64>,
-    /// The lamp's on time in hours: `lamp_usage` over 3600.
-    pub(crate) lamp_on_hours: Option<f64>,
+    /// The lamp temperature at the start (`MT`), if read.
+    pub(crate) lamp_temperature: Option<Celsius>,
+    /// The lamp's on time (`GG 00`), if read.
+    pub(crate) lamp_usage: Option<Duration>,
+}
+
+/// The lamp's on time in hours.
+fn hours(usage: Duration) -> f64 {
+    usage.as_secs_f64() / SECONDS_PER_HOUR
+}
+
+impl Serialize for ConstantsReport {
+    /// The fields in order; the lamp temperature as `lamp_temperature_c` in degrees
+    /// Celsius, the on time as `lamp_usage` in whole seconds and `lamp_on_hours`.
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut report = serializer.serialize_struct("ConstantsReport", 7)?;
+        report.serialize_field("scale_factors", &self.scale_factors)?;
+        report.serialize_field("channel_wavelengths", &self.channel_wavelengths)?;
+        report.serialize_field("plaque_reflectance", &self.plaque_reflectance)?;
+        report.serialize_field("cross_talk", &self.cross_talk)?;
+        report.serialize_field("lamp_temperature_c", &self.lamp_temperature.map(Celsius::get))?;
+        report.serialize_field("lamp_usage", &self.lamp_usage.map(|usage| usage.as_secs()))?;
+        report.serialize_field("lamp_on_hours", &self.lamp_usage.map(hours))?;
+        report.end()
+    }
 }
 
 impl ConstantsReport {
@@ -113,9 +134,8 @@ impl ConstantsReport {
             channel_wavelengths: ConstantStatus::of(&constants.wavelengths),
             plaque_reflectance: ConstantStatus::of(&constants.plaque),
             cross_talk: ConstantStatus::of(&constants.cross_talk),
-            lamp_temperature_c: constants.lamp_temperature.map(dtp70::Celsius::get),
-            lamp_usage: constants.lamp_usage.map(|usage| usage.as_secs()),
-            lamp_on_hours: constants.lamp_usage.map(|usage| usage.as_secs_f64() / SECONDS_PER_HOUR),
+            lamp_temperature: constants.lamp_temperature,
+            lamp_usage: constants.lamp_usage,
         }
     }
 }
@@ -224,15 +244,20 @@ impl fmt::Display for InfoReport {
         writeln!(f, "  Channel wavelengths (FS):   {}", status(&constants.channel_wavelengths))?;
         writeln!(f, "  Plaque reflectance (LW):    {}", status(&constants.plaque_reflectance))?;
         writeln!(f, "  Cross-talk matrix (GC):     {}", status(&constants.cross_talk))?;
-        match constants.lamp_temperature_c {
-            Some(degrees) => writeln!(f, "  Lamp temperature (MT):      {degrees:.1} C")?,
+        match constants.lamp_temperature {
+            Some(temperature) => {
+                writeln!(f, "  Lamp temperature (MT):      {:.1} C", temperature.get())?;
+            }
             None => writeln!(f, "  Lamp temperature (MT):      {NOT_READ}")?,
         }
-        match (constants.lamp_usage, constants.lamp_on_hours) {
-            (Some(seconds), Some(hours)) => {
-                writeln!(f, "  Lamp on time (GG 00):       {seconds} s ({hours:.1} h)")?;
-            }
-            _ => writeln!(f, "  Lamp on time (GG 00):       {NOT_READ}")?,
+        match constants.lamp_usage {
+            Some(usage) => writeln!(
+                f,
+                "  Lamp on time (GG 00):       {} s ({:.1} h)",
+                usage.as_secs(),
+                hours(usage)
+            )?,
+            None => writeln!(f, "  Lamp on time (GG 00):       {NOT_READ}")?,
         }
         writeln!(f, "Tolerances:")?;
         for tolerance in &settings.tolerances {
@@ -273,9 +298,8 @@ mod tests {
                 },
                 plaque_reflectance: loaded.clone(),
                 cross_talk: loaded,
-                lamp_temperature_c: read.then_some(31.25),
-                lamp_usage: read.then_some(4562),
-                lamp_on_hours: read.then_some(4562.0 / SECONDS_PER_HOUR),
+                lamp_temperature: read.then_some(Celsius::new(31.25)),
+                lamp_usage: read.then_some(Duration::from_secs(4562)),
             },
             settings: SettingsReport {
                 tolerances: vec![

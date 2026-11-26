@@ -6,15 +6,15 @@
 //! because the command wants exactly two things of it: the level comes from
 //! `-v` and `-q` (not from `RUST_LOG`, which would let the environment turn
 //! on a packet trace unasked), and every line ends as the terminal needs it
-//! while a prompt has the terminal in raw mode ([`crate::terminal::line_ending`])
+//! while a prompt has the terminal in raw mode ([`crate::stderr_line::line_ending`])
 //! and starts on a line of its own after a prompt that waits on the same
-//! terminal ([`crate::terminal::log_line_start`]).
+//! terminal ([`crate::stderr_line::line_start`]).
 
 use std::io::Write;
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use crate::terminal::{line_ending, log_line_start};
+use crate::stderr_line::{line_ending, line_start};
 
 /// The level `-v` and `-q` ask for.
 ///
@@ -65,7 +65,7 @@ impl Log for StderrLogger {
             let line = format_record(record.level(), &record.args().to_string());
             let mut err = std::io::stderr().lock();
             // A closed standard error must not stop a read half way.
-            let _ = write!(err, "{}{line}{}", log_line_start(), line_ending());
+            let _ = write!(err, "{}{line}{}", line_start(), line_ending());
         }
     }
 

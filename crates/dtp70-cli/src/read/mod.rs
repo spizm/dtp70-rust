@@ -23,6 +23,8 @@
 mod prompts;
 mod session;
 
+use std::fmt;
+use std::num::{NonZeroU32, TryFromIntError};
 use std::path::{Path, PathBuf};
 
 use dtp70::usb::DeviceSelector;
@@ -33,16 +35,51 @@ use crate::cgats::Document;
 use crate::chart::{Chart, ChartError, TI2_IDENTIFIER};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
-use crate::commands::{close_session, open_session, warn_on_close_error};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::{CliError, InputError, OutputFailure, SavedTo};
 use crate::files::{self, same_file};
 use crate::output::{Measurement, OutputFormat, Provenance, Timestamp, partial};
+use crate::session::{close_session, open_session, warn_on_close_error};
 
 /// The environment variable that gives the calibration standard, as in
 /// `ArgyllCMS`.
 pub(crate) const STANDARD_VARIABLE: &str = "ARGYLL_XCALSTD";
+
+/// A sheet of a chart as the user numbers it (`--sheet`): the
+/// first sheet is 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SheetNumber(NonZeroU32);
+
+impl SheetNumber {
+    /// The number, 1 for the first sheet.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+
+    /// Where the sheet is in the chart's sheets: 0 for the first.
+    #[must_use]
+    pub fn index(self) -> usize {
+        // A number beyond `usize` is beyond the sheets of any chart as well.
+        usize::try_from(self.0.get() - 1).unwrap_or(usize::MAX)
+    }
+}
+
+impl TryFrom<u32> for SheetNumber {
+    type Error = TryFromIntError;
+
+    /// The sheet numbered `number`; 0 is none.
+    fn try_from(number: u32) -> Result<Self, Self::Error> {
+        NonZeroU32::try_from(number).map(Self)
+    }
+}
+
+impl fmt::Display for SheetNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 /// Everything a read needs to know, from the command line and the
 /// environment.
@@ -56,8 +93,8 @@ pub struct ReadPlan {
     pub format: OutputFormat,
     /// The calibration standard of the result.
     pub standard: CalibrationStandard,
-    /// The 1-based sheet to start at, if given.
-    pub first_sheet: Option<usize>,
+    /// The sheet to start at, if given.
+    pub first_sheet: Option<SheetNumber>,
     /// Whether to take the sheets in `OUTPUT.partial`.
     pub(crate) resume: bool,
     /// Whether to delete an existing `OUTPUT.partial` instead of refusing
@@ -91,7 +128,7 @@ impl ReadPlan {
     ) -> Result<Self, CliError> {
         let options = args.driver.options(TriggerMode::OperatorOrButton)?;
         let standard = match (args.calstd, environment_standard) {
-            (Some(standard), _) => standard.into(),
+            (Some(standard), _) => standard,
             (None, Some(name)) => match name.parse::<CalibrationStandard>() {
                 Ok(standard) if standard.as_str() == name => standard,
                 _ => {
@@ -109,8 +146,7 @@ impl ReadPlan {
             output: args.output.clone(),
             format: output_format(args.format, &args.output),
             standard,
-            // A number beyond `usize` is beyond the sheets of any chart as well.
-            first_sheet: args.sheet.map(|sheet| usize::try_from(sheet).unwrap_or(usize::MAX)),
+            first_sheet: args.sheet,
             resume: args.resume,
             discard_partial: args.discard_partial,
             rescue_dir,
@@ -177,12 +213,12 @@ fn sheets_to_read(
     measurement: &Measurement,
 ) -> Result<Vec<bool>, InputError> {
     let count = chart.sheets().len();
-    if let Some(first) = plan.first_sheet
-        && first > count
+    let first_index = plan.first_sheet.map_or(0, SheetNumber::index);
+    if let Some(sheet) = plan.first_sheet
+        && first_index >= count
     {
-        return Err(InputError::NoSuchSheet { sheet: first, count });
+        return Err(InputError::NoSuchSheet { sheet, count });
     }
-    let first_index = plan.first_sheet.map_or(0, |first| first - 1);
     Ok((0..count)
         .map(|sheet| {
             sheet >= first_index

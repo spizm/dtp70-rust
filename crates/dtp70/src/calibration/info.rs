@@ -1,5 +1,7 @@
 //! What the calibrations of a page read found.
 
+use std::time::Duration;
+
 use crate::error::CalibrationError;
 use crate::options::Backer;
 use crate::protocol::command::ReadingCount;
@@ -39,8 +41,8 @@ pub struct CalibrationInfo {
 pub struct HealthCheck {
     /// `SS`: the factory 560 nm white count.
     pub factory_white_560: u16,
-    /// `GG 00`: the lamp usage counter, seconds of lamp-on time.
-    pub lamp_usage: u32,
+    /// `GG 00`: the lamp usage counter, the lamp's on time.
+    pub lamp_usage: Duration,
     /// The raw (not dark subtracted) mean 560 nm white count judged, counts.
     pub white_560_counts: f64,
     /// Passed, passed with a warning, or failed.
