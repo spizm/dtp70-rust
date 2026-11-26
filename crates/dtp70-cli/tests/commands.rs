@@ -21,7 +21,6 @@ fn info_prints_the_identity_the_constants_and_the_settings() {
         "Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)\n",
         "Boot version:      X-Rite DTP70 Boot Version: G718 (2006-07-18)\n",
         "Serial number:     002367\n",
-        "Initialised:       yes\n",
         "  Scale factors (SF):         loaded\n",
         "  Cross-talk matrix (GC):     loaded\n",
         "  BarOffset       10\n",
@@ -90,7 +89,7 @@ fn info_as_json() {
     assert_eq!(json["serial_number"], "002367");
     assert_eq!(json["firmware_date"], "2006-07-18");
     assert_eq!(json["boot_date"], "2006-07-18");
-    assert_eq!(json["initialised"], true);
+    assert!(json.get("initialised").is_none(), "{json}");
     assert_eq!(json["constants"]["scale_factors"], serde_json::json!({ "loaded": true }));
     assert!(json["constants"]["lamp_temperature_c"].is_f64());
     let seconds = json["constants"]["lamp_usage"].as_u64().unwrap();

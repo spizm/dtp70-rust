@@ -13,7 +13,6 @@
 //!   "boot_version": "...",
 //!   "boot_date": null,
 //!   "serial_number": "002367",
-//!   "initialised": true,
 //!   "constants": {
 //!     "scale_factors": { "loaded": true },
 //!     "channel_wavelengths": { "loaded": false, "reason": "..." },
@@ -62,9 +61,7 @@ pub struct InfoReport {
     /// The date the boot version's date code gives, ISO 8601, if the version has one.
     pub boot_date: Option<String>,
     /// The serial number, if the instrument said.
-    pub serial_number: Option<String>,
-    /// Whether the session is initialised: always true for a report.
-    pub initialised: bool,
+    pub(crate) serial_number: Option<String>,
     /// What the session read from the instrument.
     pub constants: ConstantsReport,
     /// The settings the session runs with.
@@ -191,7 +188,6 @@ impl InfoReport {
             boot_version: identity.boot_version.clone(),
             boot_date: identity.boot_date().map(|date| date.to_string()),
             serial_number: identity.serial_number.clone(),
-            initialised: true,
             constants: ConstantsReport::of(dtp70.constants()),
             settings: SettingsReport::of(dtp70.options()),
         }
@@ -225,7 +221,6 @@ impl fmt::Display for InfoReport {
         writeln!(f, "Firmware version:  {}", version(&self.firmware_version, &self.firmware_date))?;
         writeln!(f, "Boot version:      {}", version(&self.boot_version, &self.boot_date))?;
         writeln!(f, "Serial number:     {}", text(&self.serial_number))?;
-        writeln!(f, "Initialised:       {}", yes_no(self.initialised))?;
         writeln!(f, "Calibration constants:")?;
         writeln!(f, "  Scale factors (SF):         {}", status(&constants.scale_factors))?;
         writeln!(f, "  Channel wavelengths (FS):   {}", status(&constants.channel_wavelengths))?;
@@ -272,7 +267,6 @@ mod tests {
             boot_version: text("X-Rite DTP70 Boot Version: B101"),
             boot_date: None,
             serial_number: text("002367"),
-            initialised: read,
             constants: ConstantsReport {
                 scale_factors: loaded.clone(),
                 channel_wavelengths: ConstantStatus {
@@ -308,7 +302,6 @@ mod tests {
              Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)\n\
              Boot version:      X-Rite DTP70 Boot Version: B101\n\
              Serial number:     002367\n\
-             Initialised:       yes\n\
              Calibration constants:\n  \
              Scale factors (SF):         loaded\n  \
              Channel wavelengths (FS):   NOT LOADED: no reply\n  \
@@ -332,7 +325,6 @@ mod tests {
              Firmware version:  (not read)\n\
              Boot version:      (not read)\n\
              Serial number:     (not read)\n\
-             Initialised:       no\n\
              Calibration constants:\n  \
              Scale factors (SF):         loaded\n  \
              Channel wavelengths (FS):   NOT LOADED: no reply\n  \
