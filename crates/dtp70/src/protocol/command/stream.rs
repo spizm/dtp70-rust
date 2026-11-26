@@ -71,26 +71,23 @@ impl StreamCommand {
         }
     }
 
-    /// The timeout of the whole stream, from the moment it is sent. It is summed in `f64`
-    /// seconds and rounded to the nanosecond once.
+    /// The timeout of the whole stream, from the moment it is sent.
     #[must_use]
     pub fn timeout(&self) -> Duration {
-        let seconds = match *self {
-            Self::Stationary(count) => {
-                STATIONARY_SCAN_BASE.as_secs_f64()
-                    + f64::from(count.get()) * STATIONARY_SCAN_PER_READING.as_secs_f64()
-            }
+        match *self {
+            Self::Stationary(count) => STATIONARY_SCAN_BASE
+                .saturating_add(STATIONARY_SCAN_PER_READING.saturating_mul(u32::from(count.get()))),
             Self::Moving(scan) => {
-                ROW_SCAN_BASE.as_secs_f64()
-                    + ROW_SCAN_TIMEOUT_FACTOR * f64::from(scan.dx().unsigned_abs())
-                        / f64::from(scan.timeout_speed())
+                // The factor times the nominal travel time |dx| / speed, to the nanosecond
+                // below. The timeout speed is never 0.
+                let travel = Duration::from_secs(u64::from(scan.dx().unsigned_abs()))
+                    .mul_f64(ROW_SCAN_TIMEOUT_FACTOR)
+                    / u32::from(scan.timeout_speed());
+                ROW_SCAN_BASE.saturating_add(travel)
             }
-            Self::Alignment(scan) => {
-                ALIGNMENT_SCAN_BASE.as_secs_f64()
-                    + ALIGNMENT_SCAN_PER_STEP.as_secs_f64() * f64::from(scan.steps())
-            }
-        };
-        Duration::from_secs_f64(seconds)
+            Self::Alignment(scan) => ALIGNMENT_SCAN_BASE
+                .saturating_add(ALIGNMENT_SCAN_PER_STEP.saturating_mul(u32::from(scan.steps()))),
+        }
     }
 }
 
