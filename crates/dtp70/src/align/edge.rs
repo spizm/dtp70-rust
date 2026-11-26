@@ -8,6 +8,7 @@
 use std::num::NonZeroU8;
 
 use crate::protocol::command::AlignmentRecord;
+use crate::units::{Axis, SubTicks, Ticks};
 
 /// `AF`: the divisor of alignment-scan record positions (8 on the unit). Never 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,11 +30,11 @@ impl AlignmentDivisor {
         self.0.get()
     }
 
-    /// A record position (X or Y, 1/`AF` tick from the scan start) in ticks from the
-    /// scan's start `start_ticks` on that axis. Not truncated.
+    /// A record position (X or Y, 1/`AF` tick from the scan start) as a position on that
+    /// axis, from the scan's start `start` there. Not truncated.
     #[must_use]
-    pub(crate) fn to_ticks(self, start_ticks: i32, record_position: f64) -> f64 {
-        f64::from(start_ticks) + record_position / f64::from(self.get())
+    pub(crate) fn to_ticks<A: Axis>(self, start: Ticks<A>, record_position: f64) -> SubTicks<A> {
+        SubTicks::new(f64::from(start.get()) + record_position / f64::from(self.get()))
     }
 }
 
@@ -160,6 +161,7 @@ pub(crate) fn find_edge(samples: &[AlignmentSample], kind: EdgeKind) -> Option<E
 mod tests {
     use super::*;
     use crate::protocol::command::{ALIGNMENT_RECORD_BYTES, split_records};
+    use crate::units::{XTicks, YTicks};
 
     fn samples(counts: impl IntoIterator<Item = i16>) -> Vec<AlignmentSample> {
         counts
@@ -236,7 +238,7 @@ mod tests {
             AlignmentSample { counts: 0x3ABF, x: -8, y: 8 }
         );
         let divisor = AlignmentDivisor::new(8).unwrap();
-        assert!((divisor.to_ticks(360, 468.0) - 418.5).abs() < 1e-12);
+        assert!((divisor.to_ticks(XTicks::new(360), 468.0).get() - 418.5).abs() < 1e-12);
         assert_eq!(AlignmentDivisor::new(0), None);
     }
 
@@ -266,28 +268,52 @@ mod tests {
         assert_eq!((s2[0].y, s2[188].y), (8, 1512));
         let edge = find_edge(&s2, EdgeKind::Any).unwrap();
         assert_eq!(edge.threshold, 8270);
-        assert!((divisor.to_ticks(360, edge.y) - 418.54).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(YTicks::new(360), edge.y).get() - 418.54).abs() < 0.01,
+            "{edge:?}"
+        );
         let edge = find_edge(&real("as-s3-tb"), EdgeKind::Any).unwrap();
-        assert!((divisor.to_ticks(360, edge.y) - 418.74).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(YTicks::new(360), edge.y).get() - 418.74).abs() < 0.01,
+            "{edge:?}"
+        );
         let edge = find_edge(&real("as-s4-tb"), EdgeKind::Any).unwrap();
-        assert!((divisor.to_ticks(360, edge.y) - 418.75).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(YTicks::new(360), edge.y).get() - 418.75).abs() < 0.01,
+            "{edge:?}"
+        );
         let backward = real("as-s4-bt");
         assert_eq!(backward[0].y, -8);
         let edge = find_edge(&backward, EdgeKind::Any).unwrap();
-        assert!((divisor.to_ticks(549, edge.y) - 456.18).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(YTicks::new(549), edge.y).get() - 456.18).abs() < 0.01,
+            "{edge:?}"
+        );
         // Right to left from X 325 over two 4 mm bars: the first edge met, 275.20; left
         // to right from X 124: 229.70. Rising from the right is the bars' left edge
         // (258.38); falling from the left is the first bar's left edge (229.70).
         let right_to_left = real("as-s5-rl");
         assert_eq!((right_to_left[0].x, right_to_left[200].x), (-8, -1608));
         let edge = find_edge(&right_to_left, EdgeKind::Any).unwrap();
-        assert!((divisor.to_ticks(325, edge.x) - 275.20).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(XTicks::new(325), edge.x).get() - 275.20).abs() < 0.01,
+            "{edge:?}"
+        );
         let edge = find_edge(&right_to_left, EdgeKind::Rising).unwrap();
-        assert!((divisor.to_ticks(325, edge.x) - 258.38).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(XTicks::new(325), edge.x).get() - 258.38).abs() < 0.01,
+            "{edge:?}"
+        );
         let left_to_right = real("as-s5-lr");
         let edge = find_edge(&left_to_right, EdgeKind::Any).unwrap();
-        assert!((divisor.to_ticks(124, edge.x) - 229.70).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(XTicks::new(124), edge.x).get() - 229.70).abs() < 0.01,
+            "{edge:?}"
+        );
         let edge = find_edge(&left_to_right, EdgeKind::Falling).unwrap();
-        assert!((divisor.to_ticks(124, edge.x) - 229.70).abs() < 0.01, "{edge:?}");
+        assert!(
+            (divisor.to_ticks(XTicks::new(124), edge.x).get() - 229.70).abs() < 0.01,
+            "{edge:?}"
+        );
     }
 }

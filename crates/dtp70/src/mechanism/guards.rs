@@ -9,7 +9,7 @@ use crate::protocol::command::{
     AlignmentScan, Command, FormError, Location, Mnemonic, MoveHead, MoveToLocation, Request,
     StreamCommand, TimeoutClass,
 };
-use crate::units::{XTicks, YTicks};
+use crate::units::{Angle, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
@@ -28,9 +28,9 @@ const MOVE_UNCERTAINTY_TICKS: u32 = 1;
 /// repeatable; a driver rule.
 const MAX_REVERSE_FEED_MM: f64 = 20.0;
 
-/// Largest sheet rotation the driver accepts, degrees: the limit of a diagonal row scan,
-/// and the alignment's.
-pub(crate) const MAX_SKEW_DEG: f64 = 1.0;
+/// Largest sheet rotation the driver accepts, either way: the limit of a diagonal row
+/// scan, and the alignment's. 1 degree.
+pub(crate) const MAX_SKEW: Angle = Angle::from_degrees(1.0);
 
 /// Ticks added to a diagonal row scan's Y travel for the truncation of each axis to
 /// ticks.
@@ -292,13 +292,12 @@ impl Mechanism {
     }
 
     /// The largest `|dy|` of a diagonal row scan with X travel `dx`: the Y travel of a row
-    /// rotated by [`MAX_SKEW_DEG`], rounded up, plus [`DIAGONAL_ROUNDING_TICKS`]. A row
+    /// rotated by [`MAX_SKEW`], rounded up, plus [`DIAGONAL_ROUNDING_TICKS`]. A row
     /// the alignment accepts is never refused.
     #[must_use]
     pub(super) fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
-        let skew_rad = MAX_SKEW_DEG.to_radians();
         let travel_ticks =
-            f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * skew_rad.tan()
+            f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * MAX_SKEW.tan()
                 / self.scale.y_mm_per_tick();
         let ticks = whole_ticks(travel_ticks.ceil()) + DIAGONAL_ROUNDING_TICKS;
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))

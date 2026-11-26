@@ -20,9 +20,7 @@ mod tests;
 
 pub(crate) use bookkeeping::Outcome;
 pub use guards::{Busy, Refusal};
-pub(crate) use guards::{
-    MAX_SKEW_DEG, X_MAX, X_MIN, x_outside_travel_after_move, x_travel_after_move,
-};
+pub(crate) use guards::{MAX_SKEW, X_MAX, X_MIN, x_outside_travel_after_move, x_travel_after_move};
 
 use crate::protocol::command::{LampMode, Location, SampleRate};
 use crate::units::{HeadSpeed, ScaleFactors, XTicks, YTicks};

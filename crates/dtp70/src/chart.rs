@@ -24,13 +24,16 @@ use crate::error::ChartError;
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
 use crate::protocol::command::PLAQUE_NOMINAL_X;
-use crate::units::{Millimetres, ScaleFactors, YTicks};
+use crate::units::{Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
 
 /// Most rows (steps) of a chart.
 pub const MAX_ROWS: usize = 300;
 
 /// Most columns (passes) of a chart.
 pub const MAX_COLS: usize = 300;
+
+// The grid size check's message gives one limit for both.
+const _: () = assert!(MAX_ROWS == MAX_COLS);
 
 /// Smallest patch pitch on either axis, mm: the vendor's minimum patch width and height.
 /// The vendor also asks for 10 mm patches to scan without per-row alignment marks; this
@@ -138,22 +141,79 @@ impl ChartGrid {
 /// cannot be read (check 11), and the row head speed is set from it.
 #[must_use]
 pub(crate) fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
-    Millimetres::new(
-        patch_width.get()
-            - APERTURE_MM
-            - tolerances.head_slowdown().get()
-            - tolerances.patch_exclusion().get(),
-    )
+    patch_width
+        - Millimetres::new(APERTURE_MM)
+        - tolerances.head_slowdown()
+        - tolerances.patch_exclusion()
+}
+
+/// The error for a patch width that leaves no window for the readings.
+pub(crate) const fn no_patch_window(patch_width: Millimetres, window: Millimetres) -> ChartError {
+    ChartError::NoPatchWindow { patch_width, window, aperture: Millimetres::new(APERTURE_MM) }
 }
 
 /// The nominal x of the sheet's centre line in instrument mm: the white plaque's head X
 /// plus [`PLAQUE_TO_CENTRE_MM`].
 #[must_use]
-pub(crate) fn nominal_centre_line_x(
-    plaque_x: crate::units::XTicks,
-    scale: &ScaleFactors,
-) -> Millimetres {
+pub(crate) fn nominal_centre_line_x(plaque_x: XTicks, scale: &ScaleFactors) -> Millimetres {
     Millimetres::new(f64::from(plaque_x.get()) * scale.x_mm_per_tick() + PLAQUE_TO_CENTRE_MM)
+}
+
+/// The cells of a chart's grid and which of them are real patches: `rows` x `cols`
+/// cells, of which the first `patch_count` in pass-major order (column by column, each
+/// column top to bottom) are real patches; the rest pad a part-filled last column and are
+/// left as paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PatchGrid {
+    rows: usize,
+    cols: usize,
+    patch_count: usize,
+}
+
+impl PatchGrid {
+    /// Rows (steps).
+    #[must_use]
+    pub const fn rows(self) -> usize {
+        self.rows
+    }
+
+    /// Columns (passes).
+    #[must_use]
+    pub const fn cols(self) -> usize {
+        self.cols
+    }
+
+    /// Real patches.
+    #[must_use]
+    pub const fn patch_count(self) -> usize {
+        self.patch_count
+    }
+
+    /// The pass-major index of the real patch in `row` and `col` (`col * rows + row`),
+    /// or `None` for a padding cell or a cell outside the grid.
+    #[must_use]
+    pub fn index(self, row: usize, col: usize) -> Option<usize> {
+        if row >= self.rows || col >= self.cols {
+            return None;
+        }
+        col.checked_mul(self.rows)
+            .and_then(|start| start.checked_add(row))
+            .filter(|&index| index < self.patch_count)
+    }
+
+    /// Whether the cell in `row` and `col` is padding (or outside the grid).
+    #[must_use]
+    pub fn is_padding(self, row: usize, col: usize) -> bool {
+        self.index(row, col).is_none()
+    }
+
+    /// The cells of the real patches as (row, col), in pass-major order: the cell of
+    /// patch `i` is the `i`th.
+    pub fn patch_cells(self) -> impl Iterator<Item = (usize, usize)> {
+        (0..self.cols)
+            .flat_map(move |col| (0..self.rows).map(move |row| (row, col)))
+            .take(self.patch_count)
+    }
 }
 
 /// A chart geometry that passed the checks.
@@ -162,13 +222,11 @@ pub(crate) fn nominal_centre_line_x(
 /// bar is as wide as a patch: `pitch_x` is the bar width too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chart {
-    cols: usize,
-    rows: usize,
-    patch_count: usize,
-    pitch_x_mm: f64,
-    pitch_y_mm: f64,
-    left_x_mm: f64,
-    top_y_mm: f64,
+    grid: PatchGrid,
+    pitch_x: Millimetres,
+    pitch_y: Millimetres,
+    left_x: Millimetres,
+    top_y: Millimetres,
 }
 
 impl Chart {
@@ -210,13 +268,11 @@ impl Chart {
             return Err(ChartError::NoGeometry);
         }
         let chart = Self {
-            cols: grid.passes,
-            rows: grid.steps,
-            patch_count: grid.patch_count,
-            pitch_x_mm: grid.pass_increment.x.get(),
-            pitch_y_mm: grid.step_increment.y.get(),
-            left_x_mm: grid.origin.x.get() - grid.pass_increment.x.get() / 2.0,
-            top_y_mm: grid.origin.y.get() - grid.step_increment.y.get() / 2.0,
+            grid: PatchGrid { rows: grid.steps, cols: grid.passes, patch_count: grid.patch_count },
+            pitch_x: grid.pass_increment.x,
+            pitch_y: grid.step_increment.y,
+            left_x: grid.origin.x - grid.pass_increment.x / 2.0,
+            top_y: grid.origin.y - grid.step_increment.y / 2.0,
         };
 
         // 1. Every length finite.
@@ -246,7 +302,11 @@ impl Chart {
 
         // 3. Columns and rows.
         if !(1..=MAX_COLS).contains(&grid.passes) || !(1..=MAX_ROWS).contains(&grid.steps) {
-            return Err(ChartError::GridSize { passes: grid.passes, steps: grid.steps });
+            return Err(ChartError::GridSize {
+                passes: grid.passes,
+                steps: grid.steps,
+                max: MAX_COLS,
+            });
         }
 
         // 4. Real patches (passes x steps is at most 90000 after check 3).
@@ -256,33 +316,38 @@ impl Chart {
         }
 
         // 5. and 6. Patch pitch across and along the feed.
-        let pitch_in_range = |pitch: f64| (MIN_PITCH_MM..=MAX_PITCH_MM).contains(&pitch);
-        if !pitch_in_range(grid.pass_increment.x.get()) {
-            return Err(ChartError::PassPitch { pitch: grid.pass_increment.x });
+        let (min, max) = (Millimetres::new(MIN_PITCH_MM), Millimetres::new(MAX_PITCH_MM));
+        let pitch_in_range = |pitch: Millimetres| (min..=max).contains(&pitch);
+        if !pitch_in_range(grid.pass_increment.x) {
+            return Err(ChartError::PassPitch { pitch: grid.pass_increment.x, min, max });
         }
-        if !pitch_in_range(grid.step_increment.y.get()) {
-            return Err(ChartError::StepPitch { pitch: grid.step_increment.y });
+        if !pitch_in_range(grid.step_increment.y) {
+            return Err(ChartError::StepPitch { pitch: grid.step_increment.y, min, max });
         }
 
         // 7. Leader.
-        if chart.top_y_mm < MIN_LEADER_MM {
-            return Err(ChartError::LeaderTooShort { top: chart.top_y() });
+        let min_leader = Millimetres::new(MIN_LEADER_MM);
+        if chart.top_y < min_leader {
+            return Err(ChartError::LeaderTooShort { top: chart.top_y, min: min_leader });
         }
 
         // 8. Grid bottom plus trailer within the longest sheet (the sum the Y ceiling is
         // taken from).
-        if chart.bottom_with_trailer_mm() > MAX_SHEET_LENGTH_MM {
-            return Err(ChartError::LongerThanSheet { end: chart.bottom_with_trailer() });
+        let max_length = Millimetres::new(MAX_SHEET_LENGTH_MM);
+        if chart.bottom_with_trailer() > max_length {
+            return Err(ChartError::LongerThanSheet {
+                end: chart.bottom_with_trailer(),
+                trailer: Millimetres::new(MIN_TRAILER_MM),
+                max: max_length,
+            });
         }
 
         // 9. Both bars' outer edges within half the widest sheet.
-        let left_outer_mm = chart.left_bar_outer_x_from(0.0);
-        let right_outer_mm = chart.right_bar_outer_x_from(0.0);
-        if left_outer_mm < -MAX_HALF_WIDTH_MM || right_outer_mm > MAX_HALF_WIDTH_MM {
-            return Err(ChartError::WiderThanSheet {
-                left: Millimetres::new(left_outer_mm),
-                right: Millimetres::new(right_outer_mm),
-            });
+        let left = chart.left_bar_outer_x_from(Millimetres::new(0.0));
+        let right = chart.right_bar_outer_x_from(Millimetres::new(0.0));
+        let max_half_width = Millimetres::new(MAX_HALF_WIDTH_MM);
+        if left < -max_half_width || right > max_half_width {
+            return Err(ChartError::WiderThanSheet { left, right, max: max_half_width });
         }
 
         // 10. and 11.
@@ -305,135 +370,122 @@ impl Chart {
         // 10. The bars' outer edges, at the nominal position (centre line at the plaque's
         // X plus 122 mm, the plaque at its nominal X), within the head's X range.
         if let Some(scale) = scale {
-            let centre_line_mm = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale).get();
-            let x_mm_per_tick = scale.x_mm_per_tick();
-            let left_ticks = self.left_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
-            let right_ticks = self.right_bar_outer_x_from(centre_line_mm) / x_mm_per_tick;
-            if left_ticks < f64::from(X_MIN.get()) || right_ticks > f64::from(X_MAX.get()) {
-                return Err(ChartError::OutsideHeadTravel { left_ticks, right_ticks });
+            let centre_line = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale);
+            let left: XSubTicks = scale.to_sub_ticks(self.left_bar_outer_x_from(centre_line));
+            let right: XSubTicks = scale.to_sub_ticks(self.right_bar_outer_x_from(centre_line));
+            if left < XSubTicks::from(X_MIN) || right > XSubTicks::from(X_MAX) {
+                return Err(ChartError::OutsideHeadTravel {
+                    left,
+                    right,
+                    min_x: X_MIN,
+                    max_x: X_MAX,
+                });
             }
         }
 
         // 11. The patch leaves a window for the readings.
-        let window = patch_window(self.pitch_x(), tolerances);
+        let window = patch_window(self.pitch_x, tolerances);
         if window.get() <= 0.0 {
-            return Err(ChartError::NoPatchWindow { patch_width: self.pitch_x(), window });
+            return Err(no_patch_window(self.pitch_x, window));
         }
         Ok(())
+    }
+
+    /// The cells of the grid and which of them are real patches.
+    #[must_use]
+    pub const fn grid(&self) -> PatchGrid {
+        self.grid
     }
 
     /// Columns (passes).
     #[must_use]
     pub const fn cols(&self) -> usize {
-        self.cols
+        self.grid.cols
     }
 
     /// Rows (steps).
     #[must_use]
     pub const fn rows(&self) -> usize {
-        self.rows
+        self.grid.rows
     }
 
     /// Real patches: the cells of a part-filled last column beyond it are padding.
     #[must_use]
     pub const fn patch_count(&self) -> usize {
-        self.patch_count
+        self.grid.patch_count
     }
 
     /// Pitch across the feed: the patch width and the bar width.
     #[must_use]
     pub const fn pitch_x(&self) -> Millimetres {
-        Millimetres::new(self.pitch_x_mm)
+        self.pitch_x
     }
 
     /// Pitch along the feed: the patch height.
     #[must_use]
     pub const fn pitch_y(&self) -> Millimetres {
-        Millimetres::new(self.pitch_y_mm)
+        self.pitch_y
     }
 
     /// The grid's left edge, x.
     #[must_use]
     pub const fn left_x(&self) -> Millimetres {
-        Millimetres::new(self.left_x_mm)
+        self.left_x
     }
 
     /// The grid's top edge, y: where both marks start.
     #[must_use]
     pub const fn top_y(&self) -> Millimetres {
-        Millimetres::new(self.top_y_mm)
-    }
-
-    /// The pass-major index of the real patch in `row` and `col` (`col * rows + row`),
-    /// or `None` for a padding cell or a cell outside the grid.
-    #[must_use]
-    pub fn patch_index(&self, row: usize, col: usize) -> Option<usize> {
-        if row >= self.rows || col >= self.cols {
-            return None;
-        }
-        col.checked_mul(self.rows)
-            .and_then(|start| start.checked_add(row))
-            .filter(|&index| index < self.patch_count)
-    }
-
-    /// Whether the cell in `row` and `col` is padding (or outside the grid): a cell of a
-    /// part-filled last column with no patch, left as paper.
-    #[must_use]
-    pub fn is_padding(&self, row: usize, col: usize) -> bool {
-        self.patch_index(row, col).is_none()
+        self.top_y
     }
 
     // The bar layout across the feed. Each bar is one pitch wide and touches the grid.
-    // `origin_x_mm` is the x of the sheet's centre line in the frame of the result: 0
-    // for chart mm, the nominal head X in mm for check 10. The sums are kept in this
-    // order so that the checks and the page read compute the same values.
+    // `origin_x` is the x of the sheet's centre line in the frame of the result: 0 for
+    // chart mm, the nominal head X in mm for check 10. The sums are kept in this order so
+    // that the checks and the page read compute the same values.
 
-    fn left_bar_outer_x_from(&self, origin_x_mm: f64) -> f64 {
-        origin_x_mm + self.left_x_mm - self.pitch_x_mm
+    fn left_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
+        origin_x + self.left_x - self.pitch_x
     }
 
-    fn right_bar_inner_x_from(&self, origin_x_mm: f64) -> f64 {
-        origin_x_mm + self.left_x_mm + self.cols as f64 * self.pitch_x_mm
+    fn right_bar_inner_x_from(&self, origin_x: Millimetres) -> Millimetres {
+        origin_x + self.left_x + self.pitch_x * self.grid.cols as f64
     }
 
-    fn right_bar_outer_x_from(&self, origin_x_mm: f64) -> f64 {
-        self.right_bar_inner_x_from(origin_x_mm) + self.pitch_x_mm
+    fn right_bar_outer_x_from(&self, origin_x: Millimetres) -> Millimetres {
+        self.right_bar_inner_x_from(origin_x) + self.pitch_x
     }
 
     /// The left bar's outer (left) edge: the left mark's left edge.
     #[must_use]
     pub fn left_bar_outer_x(&self) -> Millimetres {
-        Millimetres::new(self.left_bar_outer_x_from(0.0))
+        self.left_bar_outer_x_from(Millimetres::new(0.0))
     }
 
     /// The right bar's inner (left) edge, where the grid ends: the right mark's left
     /// edge.
     #[must_use]
     pub fn right_bar_inner_x(&self) -> Millimetres {
-        Millimetres::new(self.right_bar_inner_x_from(0.0))
+        self.right_bar_inner_x_from(Millimetres::new(0.0))
     }
 
     /// The left bar's centre, where row 0 starts.
     #[must_use]
     pub fn left_bar_centre_x(&self) -> Millimetres {
-        Millimetres::new(self.left_x_mm - self.pitch_x_mm / 2.0)
+        self.left_x - self.pitch_x / 2.0
     }
 
     /// From the left bar's centre to the right bar's: a row's length.
     #[must_use]
     pub fn bar_centre_spacing(&self) -> Millimetres {
-        Millimetres::new(self.cols as f64 * self.pitch_x_mm + self.pitch_x_mm)
-    }
-
-    fn bottom_with_trailer_mm(&self) -> f64 {
-        self.top_y_mm + self.rows as f64 * self.pitch_y_mm + MIN_TRAILER_MM
+        self.pitch_x * self.grid.cols as f64 + self.pitch_x
     }
 
     /// How far from the leading edge the chart's paper must reach: the grid bottom plus
     /// the [`MIN_TRAILER_MM`] trailer. At most [`MAX_SHEET_LENGTH_MM`] (check 8).
     #[must_use]
     pub fn bottom_with_trailer(&self) -> Millimetres {
-        Millimetres::new(self.bottom_with_trailer_mm())
+        self.top_y + self.pitch_y * self.grid.rows as f64 + Millimetres::new(MIN_TRAILER_MM)
     }
 
     /// The Y ceiling of a read of this chart: [`Self::bottom_with_trailer`] in whole Y
@@ -442,7 +494,7 @@ impl Chart {
     /// ticks with the unit's scale, and at most 7216 with the smallest accepted.
     #[must_use]
     pub fn y_ceiling(&self, scale: &ScaleFactors) -> YTicks {
-        let ticks = (self.bottom_with_trailer_mm() / scale.y_mm_per_tick()).floor();
+        let ticks = (self.bottom_with_trailer().get() / scale.y_mm_per_tick()).floor();
         // Check 8 keeps the sum at most 381 mm, and the smallest accepted Y scale is raw
         // 1730 (1730 / 32768 mm per tick, the first whole raw value at or above half the
         // nominal 0.10556), so the count is at most 381 * 32768 / 1730 = 7216.6, floored
@@ -501,7 +553,7 @@ mod tests {
         assert_eq!(chart.top_y(), Millimetres::new(160.0));
         assert_eq!(chart.left_bar_outer_x(), Millimetres::new(-80.0));
         assert_eq!(chart.right_bar_inner_x(), Millimetres::new(70.0));
-        assert_eq!(chart.right_bar_outer_x_from(0.0), 80.0);
+        assert_eq!(chart.right_bar_outer_x_from(Millimetres::new(0.0)), Millimetres::new(80.0));
         assert_eq!(chart.left_bar_centre_x(), Millimetres::new(-75.0));
         assert_eq!(chart.bar_centre_spacing(), Millimetres::new(150.0));
         assert_eq!(chart.bottom_with_trailer(), Millimetres::new(226.5));
@@ -551,7 +603,7 @@ mod tests {
             check(&grid(17, 22, 374, -82.95, 47.7, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)).unwrap();
         assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
         assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
-        assert!((chart.right_bar_outer_x_from(0.0) - 92.05).abs() < 1e-9);
+        assert!((chart.right_bar_outer_x_from(Millimetres::new(0.0)).get() - 92.05).abs() < 1e-9);
     }
 
     #[test]
@@ -714,7 +766,7 @@ mod tests {
         // 301 passes, and a 5 mm pass pitch named in the reason.
         let mut wide = letter_grid();
         wide.passes = MAX_COLS + 1;
-        assert_eq!(check(&wide), Err(ChartError::GridSize { passes: 301, steps: 6 }));
+        assert_eq!(check(&wide), Err(ChartError::GridSize { passes: 301, steps: 6, max: 300 }));
         let mut narrow = letter_grid();
         narrow.pass_increment.x = Millimetres::new(5.0);
         assert!(reason(&check(&narrow).unwrap_err()).contains("pass pitch"));
@@ -731,10 +783,10 @@ mod tests {
         );
         let error =
             check(&grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0)).unwrap_err();
-        let ChartError::OutsideHeadTravel { left_ticks, right_ticks } = error else {
+        let ChartError::OutsideHeadTravel { left, right, .. } = error else {
             panic!("{error:?}");
         };
-        assert!(left_ticks > -10.0 && right_ticks > 940.0);
+        assert!(left.get() > -10.0 && right.get() > 940.0);
         assert!(error.to_string().ends_with("they reach 320 .. 959 ticks"), "{error}");
     }
 
@@ -790,7 +842,7 @@ mod tests {
         let outside = grid(14, 6, 84, -39.7, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
         assert!(matches!(
             check(&outside),
-            Err(ChartError::OutsideHeadTravel { right_ticks, .. }) if right_ticks > 940.0
+            Err(ChartError::OutsideHeadTravel { right, .. }) if right.get() > 940.0
         ));
     }
 
@@ -858,13 +910,20 @@ mod tests {
         // A part-filled last column: 79 patches of 14 x 6, the last column holds row 0 only.
         let mut part = letter_grid();
         part.patch_count = 79;
-        let chart = check(&part).unwrap();
-        assert_eq!(chart.patch_index(0, 13), Some(78));
-        assert!(!chart.is_padding(0, 13));
-        assert!(chart.is_padding(1, 13));
-        assert_eq!(chart.patch_index(5, 12), Some(77));
-        assert_eq!(chart.patch_index(6, 0), None);
-        assert_eq!(chart.patch_index(0, 14), None);
-        assert_eq!(chart.patch_index(2, 1), Some(8));
+        let grid = check(&part).unwrap().grid();
+        assert_eq!(grid.index(0, 13), Some(78));
+        assert!(!grid.is_padding(0, 13));
+        assert!(grid.is_padding(1, 13));
+        assert_eq!(grid.index(5, 12), Some(77));
+        assert_eq!(grid.index(6, 0), None);
+        assert_eq!(grid.index(0, 14), None);
+        assert_eq!(grid.index(2, 1), Some(8));
+        // The cells of the real patches, in pass-major order, are the inverse.
+        let cells: Vec<(usize, usize)> = grid.patch_cells().collect();
+        assert_eq!(cells.len(), 79);
+        for (index, &(row, col)) in cells.iter().enumerate() {
+            assert_eq!(grid.index(row, col), Some(index));
+        }
+        assert_eq!(cells[78], (0, 13));
     }
 }

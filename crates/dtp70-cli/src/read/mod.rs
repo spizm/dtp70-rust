@@ -151,12 +151,12 @@ fn describe(chart: &Chart) {
         let grid = &sheet.grid;
         log::info!(
             "XY layout origin {:.6} {:.6}, pass increment {:.6} {:.6}, step increment {:.6} {:.6} mm",
-            grid.origin_x_mm,
-            grid.origin_y_mm,
-            grid.pass_increment_x_mm,
-            grid.pass_increment_y_mm,
-            grid.step_increment_x_mm,
-            grid.step_increment_y_mm
+            grid.origin.x.get(),
+            grid.origin.y.get(),
+            grid.pass_increment.x.get(),
+            grid.pass_increment.y.get(),
+            grid.step_increment.x.get(),
+            grid.step_increment.y.get()
         );
     }
     if !chart.is_sorted_by_location() {
@@ -321,8 +321,10 @@ fn check_grids(
             if !wanted {
                 return Ok(None);
             }
-            check(&dtp70::ChartGrid::from(&sheet.grid)).map(Some).map_err(|error| {
-                InputError::Sheet { path: plan.chart.clone(), sheet: index + 1, error }
+            check(&sheet.grid).map(Some).map_err(|error| InputError::Sheet {
+                path: plan.chart.clone(),
+                sheet: index + 1,
+                error,
             })
         })
         .collect()

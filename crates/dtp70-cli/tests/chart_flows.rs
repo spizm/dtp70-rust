@@ -43,11 +43,11 @@ fn the_test_patch_set_is_laid_out_on_letter() {
     assert_eq!(made.steps(), theirs.steps());
     assert_eq!(made.sheets().len(), 2);
     for (ours, theirs) in made.sheets().iter().zip(theirs.sheets()) {
-        assert_eq!((ours.grid.steps, ours.grid.pass_increment_x_mm), (22, 10.0));
-        assert_eq!(ours.grid.origin_y_mm, theirs.grid.origin_y_mm);
-        assert_eq!(ours.grid.step_increment_y_mm, theirs.grid.step_increment_y_mm);
+        assert_eq!((ours.grid.steps, ours.grid.pass_increment.x.get()), (22, 10.0));
+        assert_eq!(ours.grid.origin.y, theirs.grid.origin.y);
+        assert_eq!(ours.grid.step_increment.y, theirs.grid.step_increment.y);
     }
-    assert_eq!(made.sheets()[0].grid.origin_x_mm, -82.95);
+    assert_eq!(made.sheets()[0].grid.origin.x.get(), -82.95);
     assert_eq!((made.sheets()[0].pass_count, made.sheets()[1].pass_count), (17, 2));
     // The patches are the .ti1's, in its order, with its values.
     assert_eq!(made.color_rep(), theirs.color_rep());
@@ -96,8 +96,8 @@ fn a_cmyk_patch_set_with_spacer_tables_is_laid_out() {
     // 7 passes of 11 on a sheet: 176 patches are 16 passes.
     let passes: Vec<usize> = made.sheets().iter().map(|sheet| sheet.pass_count).collect();
     assert_eq!(passes, [7, 7, 2]);
-    assert_eq!(made.sheets()[0].grid.origin_x_mm, -60.0);
-    assert_eq!(made.sheets()[0].grid.origin_y_mm, 52.7);
+    assert_eq!(made.sheets()[0].grid.origin.x.get(), -60.0);
+    assert_eq!(made.sheets()[0].grid.origin.y.get(), 52.7);
     assert_eq!(made.patches()[0].location, "A1");
     assert_eq!(made.reading_order(), (0..176).collect::<Vec<_>>());
     assert!(run.said().contains("printed as DeviceCMYK"));

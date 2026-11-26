@@ -18,7 +18,7 @@ use std::ops::Range;
 
 use crate::chart::APERTURE_MM;
 use crate::spectral::Spectrum;
-use crate::units::Band;
+use crate::units::{Band, Millimetres};
 
 /// Two samples differ if the ratio of any band, sample over neighbour, is below this.
 const SAMPLE_RATIO_MIN: f64 = 0.9;
@@ -30,25 +30,25 @@ pub(crate) const SAMPLE_RATIO_MAX: f64 = 1.1;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowWindows {
     /// The grid's left edge, chart x.
-    pub(crate) grid_left_mm: f64,
+    pub(crate) grid_left: Millimetres,
     /// The column pitch, which is also the patch width (the grid has no gaps).
-    pub(crate) pitch_mm: f64,
+    pub(crate) pitch: Millimetres,
     /// Columns in the row.
     pub(crate) columns: usize,
     /// The head travel from one reading to the next: mm per X tick x head speed /
     /// sample rate.
-    pub(crate) reading_step_mm: f64,
+    pub(crate) reading_step: Millimetres,
     /// The `PatchExclusion` tolerance.
-    pub(crate) patch_exclusion_mm: f64,
+    pub(crate) patch_exclusion: Millimetres,
     /// The shift of the windows on a left to right row.
-    pub(crate) forward_offset_mm: f64,
+    pub(crate) forward_offset: Millimetres,
 }
 
 /// One sample of a row: where it was read and what it read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowSample {
     /// Chart x of the head when the sample was read.
-    pub(crate) x_mm: f64,
+    pub(crate) x: Millimetres,
     /// The sample's reflectance.
     pub(crate) reflectance: Spectrum,
 }
@@ -71,15 +71,15 @@ pub(crate) struct Run {
     /// The samples, as indices into the row, in time order; never empty.
     pub(crate) samples: Range<usize>,
     /// The window's centre, chart x.
-    pub(crate) centre_mm: f64,
+    pub(crate) centre: Millimetres,
     /// Half the window's width.
-    pub(crate) half_width_mm: f64,
+    pub(crate) half_width: Millimetres,
 }
 
 impl Run {
-    /// The triangular weight of a sample at chart x `x_mm`.
-    pub(crate) fn weight(&self, x_mm: f64) -> f64 {
-        self.half_width_mm - (x_mm - self.centre_mm).abs()
+    /// The triangular weight of a sample at chart x `x`: mm from the window's edge.
+    pub(crate) fn weight(&self, x: Millimetres) -> f64 {
+        (self.half_width - (x - self.centre).abs()).get()
     }
 }
 
@@ -99,36 +99,36 @@ pub(crate) fn samples_differ(sample: &Spectrum, neighbour: &Spectrum) -> bool {
 /// part of the row it has not used. A column whose window holds no sample has no run and
 /// keeps its place, so it does not shift the later columns.
 #[must_use]
-pub(crate) fn find_runs(windows: &RowWindows, sample_x_mm: &[f64]) -> Vec<Option<Run>> {
-    let half_aperture_mm = 0.5 * APERTURE_MM;
-    let mut search = 0..sample_x_mm.len();
-    let forward_row = match (sample_x_mm.first(), sample_x_mm.last()) {
-        (Some(first), Some(last)) if sample_x_mm.len() > 1 => last > first,
+pub(crate) fn find_runs(windows: &RowWindows, sample_x: &[Millimetres]) -> Vec<Option<Run>> {
+    let half_aperture = Millimetres::new(0.5 * APERTURE_MM);
+    let mut search = 0..sample_x.len();
+    let forward_row = match (sample_x.first(), sample_x.last()) {
+        (Some(first), Some(last)) if sample_x.len() > 1 => last > first,
         _ => false,
     };
-    let mut window_lo_mm = windows.grid_left_mm
-        + half_aperture_mm
-        + windows.reading_step_mm / 2.0
-        + windows.patch_exclusion_mm / 2.0;
-    let mut window_hi_mm = windows.grid_left_mm + windows.pitch_mm
-        - half_aperture_mm
-        - windows.reading_step_mm / 2.0
-        - windows.patch_exclusion_mm / 2.0;
+    let mut window_lo = windows.grid_left
+        + half_aperture
+        + windows.reading_step / 2.0
+        + windows.patch_exclusion / 2.0;
+    let mut window_hi = windows.grid_left + windows.pitch
+        - half_aperture
+        - windows.reading_step / 2.0
+        - windows.patch_exclusion / 2.0;
     if forward_row {
-        window_lo_mm += windows.forward_offset_mm;
-        window_hi_mm += windows.forward_offset_mm;
+        window_lo += windows.forward_offset;
+        window_hi += windows.forward_offset;
     }
 
     let mut runs = Vec::with_capacity(windows.columns);
     for _ in 0..windows.columns {
-        let (lo_mm, hi_mm) = (window_lo_mm, window_hi_mm);
-        let inside = |index: usize| sample_x_mm.get(index).is_some_and(|&x| lo_mm < x && x < hi_mm);
+        let (lo, hi) = (window_lo, window_hi);
+        let inside = |index: usize| sample_x.get(index).is_some_and(|&x| lo < x && x < hi);
         let run = search.clone().find(|&index| inside(index)).map(|begin| {
             let end = (begin + 1..search.end).find(|&index| !inside(index)).unwrap_or(search.end);
             Run {
                 samples: begin..end,
-                centre_mm: f64::midpoint(lo_mm, hi_mm),
-                half_width_mm: 0.5 * (hi_mm - lo_mm),
+                centre: Millimetres::new(f64::midpoint(lo.get(), hi.get())),
+                half_width: (hi - lo) * 0.5,
             }
         });
         if let Some(run) = &run {
@@ -139,8 +139,8 @@ pub(crate) fn find_runs(windows: &RowWindows, sample_x_mm: &[f64]) -> Vec<Option
             }
         }
         runs.push(run);
-        window_lo_mm += windows.pitch_mm;
-        window_hi_mm += windows.pitch_mm;
+        window_lo += windows.pitch;
+        window_hi += windows.pitch;
     }
     runs
 }
@@ -182,7 +182,7 @@ fn accumulate(samples: &[RowSample], run: &Run) -> CutPatch {
     let mut weighted_sum = [0.0; Band::COUNT];
     let mut weight_sum = 0.0;
     for sample in samples.get(begin..end).unwrap_or_default() {
-        let weight = run.weight(sample.x_mm);
+        let weight = run.weight(sample.x);
         for (sum, value) in weighted_sum.iter_mut().zip(sample.reflectance.as_array()) {
             *sum += value * weight;
         }
@@ -201,8 +201,8 @@ fn accumulate(samples: &[RowSample], run: &Run) -> CutPatch {
 /// place); whether that matters is the caller's decision (padding cells do not count).
 #[must_use]
 pub(crate) fn cut_row(windows: &RowWindows, samples: &[RowSample]) -> Vec<Option<CutPatch>> {
-    let sample_x_mm: Vec<f64> = samples.iter().map(|sample| sample.x_mm).collect();
-    find_runs(windows, &sample_x_mm)
+    let sample_x: Vec<Millimetres> = samples.iter().map(|sample| sample.x).collect();
+    find_runs(windows, &sample_x)
         .iter()
         .map(|run| run.as_ref().map(|run| accumulate(samples, run)))
         .collect()

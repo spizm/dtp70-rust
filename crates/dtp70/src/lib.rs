@@ -46,7 +46,7 @@
 //! for patch in reading.patches() {
 //!     println!("{} {}: {:?}", patch.row, patch.col, patch.spectrum.as_array());
 //! }
-//! println!("rotation {:?}", reading.info().chart_found.map(|found| found.rotation_deg));
+//! println!("rotation {:?}", reading.info().chart_found.map(|found| found.rotation.degrees()));
 //! dtp70.close()?;
 //! # Ok(())
 //! # }
@@ -107,6 +107,9 @@ pub use scan::{
 pub use session::Identity;
 pub use spectral::Spectrum;
 pub use transport::{Clock, IoError, SystemClock, Transport, TransportError};
-pub use units::{Band, Celsius, HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+pub use units::{
+    Angle, Band, Celsius, HeadSpeed, Millimetres, ScaleFactors, XSubTicks, XTicks, YSubTicks,
+    YTicks,
+};
 #[cfg(feature = "usb")]
 pub use usb::{DeviceInfo, DeviceSelector, UsbError, UsbTransport, list_devices};

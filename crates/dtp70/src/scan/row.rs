@@ -4,7 +4,7 @@
 use log::debug;
 
 use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
-use crate::chart::{ChartPoint, patch_window};
+use crate::chart::{ChartPoint, no_patch_window, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::mechanism::{x_outside_travel_after_move, x_travel_after_move};
 use crate::options::Tolerances;
@@ -60,7 +60,7 @@ pub(crate) fn row_head_speed(
             patch_width.get(),
             window.get()
         );
-        return Err(ChartError::NoPatchWindow { patch_width, window });
+        return Err(no_patch_window(patch_width, window));
     }
     let speed = window.get() / (expected_reads + 1.0 + READ_MARGIN_STEPS) * f64::from(sample_rate)
         / scale.x_mm_per_tick();
@@ -101,36 +101,49 @@ pub(crate) fn settable_head_speed(ticks_per_second: i64) -> Result<HeadSpeed, Fo
 
 /// A left to right row as the run-up fit sees it, in chart mm.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[expect(clippy::struct_field_names, reason = "the unit suffix the conventions ask for")]
 pub(crate) struct RowLine {
     /// Where the row starts (a bar centre), before the run-up.
-    pub(crate) start_x_mm: f64,
+    pub(crate) start_x: Millimetres,
     /// The row's centre line.
-    pub(crate) centre_y_mm: f64,
+    pub(crate) centre_y: Millimetres,
     /// Bar centre to bar centre, without the run-up.
-    pub(crate) length_mm: f64,
+    pub(crate) length: Millimetres,
 }
 
 /// A run-up that fits the X travel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RunUp {
     /// Before the row's start, chart mm.
-    pub(crate) runin_mm: f64,
+    pub(crate) runin: Millimetres,
     /// After the row's end, chart mm.
-    pub(crate) runout_mm: f64,
+    pub(crate) runout: Millimetres,
     /// Whether the X travel limit shortened it.
     pub(crate) shortened: bool,
 }
 
-/// A row whose run-up cannot be fitted into the X travel.
+/// What the run-up fit found for a row.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct NoFit {
-    /// Whether a shortening was tried (it is counted all the same).
-    pub(crate) shortened: bool,
-    /// The head X where the row, with what was left of its run-up, would start.
-    pub(crate) start_x: XTicks,
-    /// ... and end.
-    pub(crate) end_x: XTicks,
+pub(crate) enum RunUpFit {
+    /// The row fits the X travel with this run-up.
+    Fits(RunUp),
+    /// The row cannot be fitted into the X travel.
+    Outside {
+        /// Whether a shortening was tried (it is counted all the same).
+        shortened: bool,
+        /// The head X where the row, with what was left of its run-up, would start.
+        start_x: XTicks,
+        /// ... and end.
+        end_x: XTicks,
+    },
+}
+
+impl RunUpFit {
+    /// Whether the X travel limit shortened the run-up, whether or not the row fits.
+    pub(crate) const fn shortened(&self) -> bool {
+        match *self {
+            Self::Fits(RunUp { shortened, .. }) | Self::Outside { shortened, .. } => shortened,
+        }
+    }
 }
 
 /// Fits a left to right row and its [`RUNUP_TICKS`] run-up at each end into the X travel
@@ -138,8 +151,8 @@ pub(crate) struct NoFit {
 /// run-up at the end that would cross a limit is shortened, one correction per round for
 /// at most [`RUNUP_FIT_ROUNDS`] rounds, then the fit is tested once more.
 ///
-/// Returns [`NoFit`] if a run-up became negative or the row still does not fit after the
-/// last correction.
+/// Returns [`RunUpFit::Outside`] if a run-up became negative or the row still does not
+/// fit after the last correction.
 ///
 /// # Errors
 ///
@@ -147,21 +160,19 @@ pub(crate) struct NoFit {
 pub(crate) fn fit_row_runup(
     mapping: &ChartMapping,
     row: RowLine,
-) -> Result<Result<RunUp, NoFit>, NotFiniteTicks> {
+) -> Result<RunUpFit, NotFiniteTicks> {
     let x_mm_per_tick = mapping.scale().x_mm_per_tick();
-    let runup_mm = f64::from(RUNUP_TICKS) * x_mm_per_tick;
-    let (mut runin_mm, mut runout_mm) = (runup_mm, runup_mm);
+    let runup = Millimetres::new(f64::from(RUNUP_TICKS) * x_mm_per_tick);
+    let (mut runin, mut runout) = (runup, runup);
     let travel = x_travel_after_move();
     let (x_min_after_move, x_max_after_move) = (travel.start().get(), travel.end().get());
     let mut shortened = false;
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
-        let start = mapping
-            .chart_to_instrument(ChartPoint::new(row.start_x_mm - runin_mm, row.centre_y_mm))?;
-        let (row_dx, _) = mapping.chart_offset_to_instrument(
-            Millimetres::new(row.length_mm + runin_mm + runout_mm),
-            Millimetres::new(0.0),
-        )?;
+        let start =
+            mapping.chart_to_instrument(ChartPoint { x: row.start_x - runin, y: row.centre_y })?;
+        let (row_dx, _) = mapping
+            .chart_offset_to_instrument(row.length + runin + runout, Millimetres::new(0.0))?;
         let start_x = start.x.get();
         let end_x = start_x.saturating_add(row_dx.get());
         if !x_outside_travel_after_move(XTicks::new(start_x))
@@ -173,17 +184,21 @@ pub(crate) fn fit_row_runup(
             break (false, start_x, end_x);
         }
         if start_x < x_min_after_move {
-            runin_mm -= f64::from(x_min_after_move.saturating_sub(start_x)) * x_mm_per_tick;
+            runin -= Millimetres::new(
+                f64::from(x_min_after_move.saturating_sub(start_x)) * x_mm_per_tick,
+            );
         } else {
-            runout_mm -= f64::from(end_x.saturating_sub(x_max_after_move)) * x_mm_per_tick;
+            runout -=
+                Millimetres::new(f64::from(end_x.saturating_sub(x_max_after_move)) * x_mm_per_tick);
         }
         shortened = true;
         round += 1;
     };
-    Ok(if fits && runin_mm >= 0.0 && runout_mm >= 0.0 {
-        Ok(RunUp { runin_mm, runout_mm, shortened })
+    let zero = Millimetres::new(0.0);
+    Ok(if fits && runin >= zero && runout >= zero {
+        RunUpFit::Fits(RunUp { runin, runout, shortened })
     } else {
-        Err(NoFit { shortened, start_x: XTicks::new(start_x), end_x: XTicks::new(end_x) })
+        RunUpFit::Outside { shortened, start_x: XTicks::new(start_x), end_x: XTicks::new(end_x) }
     })
 }
 

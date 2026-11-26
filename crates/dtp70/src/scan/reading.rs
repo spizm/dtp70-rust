@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use crate::calibration::CalibrationInfo;
-use crate::chart::{Chart, ChartPoint};
+use crate::chart::{Chart, ChartPoint, PatchGrid};
 use crate::spectral::Spectrum;
-use crate::units::{HeadSpeed, Millimetres, XTicks};
+use crate::units::{Angle, HeadSpeed, Millimetres, XTicks};
 
 /// How many readings a patch was averaged from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,28 +37,34 @@ pub struct Patch {
 /// patches, the rest pad a part-filled last column and have no spectrum.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetReading {
-    rows: usize,
-    cols: usize,
+    grid: PatchGrid,
     patches: Vec<Patch>,
     info: ReadInfo,
 }
 
 impl SheetReading {
-    /// A reading of `chart` from its real patches, in pass-major order.
+    /// A reading of `chart` from its real patches, in pass-major order: one for each of
+    /// the chart's real patches.
     pub(crate) fn new(chart: &Chart, patches: Vec<Patch>, info: ReadInfo) -> Self {
-        Self { rows: chart.rows(), cols: chart.cols(), patches, info }
+        Self { grid: chart.grid(), patches, info }
+    }
+
+    /// The cells of the grid and which of them are real patches.
+    #[must_use]
+    pub const fn grid(&self) -> PatchGrid {
+        self.grid
     }
 
     /// Rows (steps) of the grid.
     #[must_use]
     pub const fn rows(&self) -> usize {
-        self.rows
+        self.grid.rows()
     }
 
     /// Columns (passes) of the grid.
     #[must_use]
     pub const fn cols(&self) -> usize {
-        self.cols
+        self.grid.cols()
     }
 
     /// The number of real patches.
@@ -67,21 +73,10 @@ impl SheetReading {
         self.patches.len()
     }
 
-    /// The pass-major index of the real patch in `row` and `col`, or `None` for a padding
-    /// cell or a cell outside the grid.
-    fn index(&self, row: usize, col: usize) -> Option<usize> {
-        if row >= self.rows || col >= self.cols {
-            return None;
-        }
-        col.checked_mul(self.rows)
-            .and_then(|start| start.checked_add(row))
-            .filter(|&index| index < self.patches.len())
-    }
-
     /// The patch in `row` and `col`; `None` for a padding cell or outside the grid.
     #[must_use]
     pub fn get(&self, row: usize, col: usize) -> Option<&Patch> {
-        self.index(row, col).and_then(|index| self.patches.get(index))
+        self.grid.index(row, col).and_then(|index| self.patches.get(index))
     }
 
     /// The reflectance of the patch in `row` and `col`; `None` for a padding cell or
@@ -94,7 +89,7 @@ impl SheetReading {
     /// Whether the cell in `row` and `col` is padding (or outside the grid).
     #[must_use]
     pub fn is_padding(&self, row: usize, col: usize) -> bool {
-        self.index(row, col).is_none()
+        self.grid.is_padding(row, col)
     }
 
     /// The real patches in pass-major order (the order of a chart's patch list).
@@ -121,8 +116,8 @@ pub struct ChartFound {
     /// The chart point at instrument (0, 0): `chart = R(rotation) . instrument + offset`,
     /// with instrument positions in mm (ticks times the scale factors).
     pub offset: ChartPoint,
-    /// The sheet's rotation, degrees.
-    pub rotation_deg: f64,
+    /// The sheet's rotation.
+    pub rotation: Angle,
     /// How much further right a left to right scan sees an edge than a right to left one
     /// (about 0.8 mm on the unit); the patch windows of left to right rows are shifted by
     /// it.

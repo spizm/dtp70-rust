@@ -14,7 +14,7 @@ use crate::align::{ChartMapping, InstrumentPoint};
 use crate::chart::ChartPoint;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
 use crate::test_support::unit_scale;
-use crate::units::Band;
+use crate::units::{Angle, Band, Millimetres};
 
 /// A golden row geometry: the windows (with the forward offset of a left to right
 /// row), the generated row's phase, its first sample's distance past the left bar's
@@ -63,12 +63,12 @@ pub(super) static GEOMETRIES: LazyLock<Vec<Geometry>> = LazyLock::new(|| {
             };
             Geometry {
                 windows: RowWindows {
-                    grid_left_mm,
-                    pitch_mm,
+                    grid_left: Millimetres::new(grid_left_mm),
+                    pitch: Millimetres::new(pitch_mm),
                     columns: columns as usize,
-                    reading_step_mm,
-                    patch_exclusion_mm: exclusion,
-                    forward_offset_mm: offset,
+                    reading_step: Millimetres::new(reading_step_mm),
+                    patch_exclusion: Millimetres::new(exclusion),
+                    forward_offset: Millimetres::new(offset),
                 },
                 phase_mm,
                 forward: golden_windows(true),
@@ -92,14 +92,14 @@ pub(super) fn golden_window(index: usize, column: usize, forward: bool) -> (f64,
 /// The sample positions of a generated row, left to right, as the golden windows were
 /// generated: the first `phase_mm` past the left bar's centre, then one every reading step
 /// while left of the right bar's centre.
-pub(super) fn generated_positions(windows: &RowWindows, phase_mm: f64) -> Vec<f64> {
-    let start_mm = windows.grid_left_mm - windows.pitch_mm / 2.0 + phase_mm;
-    let end_mm = windows.grid_left_mm + (windows.columns as f64 + 0.5) * windows.pitch_mm;
+pub(super) fn generated_positions(windows: &RowWindows, phase_mm: f64) -> Vec<Millimetres> {
+    let start = windows.grid_left - windows.pitch / 2.0 + Millimetres::new(phase_mm);
+    let end = windows.grid_left + windows.pitch * (windows.columns as f64 + 0.5);
     let mut positions = Vec::new();
-    let mut x_mm = start_mm;
-    while x_mm < end_mm {
-        positions.push(x_mm);
-        x_mm += windows.reading_step_mm;
+    let mut x = start;
+    while x < end {
+        positions.push(x);
+        x += windows.reading_step;
     }
     positions
 }
@@ -116,7 +116,8 @@ fn unordered(i: i64) -> f64 {
 
 /// Whether the cut puts a sample at `x` in `column`'s run.
 fn inside(windows: &RowWindows, column: usize, forward: bool, x: f64) -> bool {
-    let xs: &[f64] = if forward { &[x, 1e9] } else { &[x] };
+    let (x, far) = (Millimetres::new(x), Millimetres::new(1e9));
+    let xs: &[Millimetres] = if forward { &[x, far] } else { &[x] };
     find_runs(windows, xs)[column].as_ref().is_some_and(|run| run.samples == (0..1))
 }
 
@@ -145,13 +146,14 @@ fn the_windows_are_golden() {
         let Geometry { windows, phase_mm, .. } = geometry;
         for forward in [true, false] {
             let prefix = format!("windows.{index}.{}", direction(forward));
-            let shift = if forward { windows.forward_offset_mm } else { 0.0 };
+            let shift = if forward { windows.forward_offset.get() } else { 0.0 };
+            let pitch = windows.pitch.get();
             let (mut lo, mut hi) = (Vec::new(), Vec::new());
             for column in 0..windows.columns {
-                let left = windows.grid_left_mm + column as f64 * windows.pitch_mm + shift;
-                let centre = left + windows.pitch_mm / 2.0;
+                let left = windows.grid_left.get() + column as f64 * pitch + shift;
+                let centre = left + pitch / 2.0;
                 lo.push(boundary(windows, column, forward, left, centre));
-                hi.push(boundary(windows, column, forward, left + windows.pitch_mm, centre));
+                hi.push(boundary(windows, column, forward, left + pitch, centre));
             }
             let golden = geometry.golden_windows(forward);
             assert_bits(&format!("{prefix}.lo"), &lo, &golden.lo);
@@ -219,27 +221,28 @@ fn the_letter_rows_cut_to_the_golden_values() {
     let spectral = GOLDEN.spectral_constants();
     let state = read.calibration();
     let scale = unit_scale();
-    let mapping = ChartMapping::new(ChartPoint::new(-20.95, 0.0), 0.0, scale);
+    let mapping = ChartMapping::new(ChartPoint::new(-20.95, 0.0), Angle::ZERO, scale);
     let windows = RowWindows {
-        grid_left_mm: 215.9 / 2.0 - 70.0,
-        pitch_mm: 10.0,
+        grid_left: Millimetres::new(215.9 / 2.0 - 70.0),
+        pitch: Millimetres::new(10.0),
         columns: 14,
-        reading_step_mm: scale.x_mm_per_tick() * f64::from(200_u16) / f64::from(100_u8),
-        patch_exclusion_mm: 0.0,
-        forward_offset_mm: 0.0,
+        reading_step: Millimetres::new(
+            scale.x_mm_per_tick() * f64::from(200_u16) / f64::from(100_u8),
+        ),
+        patch_exclusion: Millimetres::new(0.0),
+        forward_offset: Millimetres::new(0.0),
     };
     let (mut largest, mut total) = (0.0_f64, 0.0);
     for (row, stream) in read.rows.iter().enumerate() {
         let samples: Vec<RowSample> = stream
             .iter()
             .map(|sample| RowSample {
-                x_mm: mapping
+                x: mapping
                     .instrument_to_chart(InstrumentPoint {
-                        x_ticks: f64::from(sample.reading.head_x.get()),
-                        y_ticks: f64::from(sample.reading.head_y.get()),
+                        x: sample.reading.head_x.into(),
+                        y: sample.reading.head_y.into(),
                     })
-                    .x
-                    .get(),
+                    .x,
                 reflectance: state.reflectance(&spectral, sample),
             })
             .collect();
@@ -261,9 +264,10 @@ fn the_letter_rows_cut_to_the_golden_values() {
         assert_eq!(trimmed, GOLDEN.integers(&format!("letter.row{row}.trimmed")), "row {row}");
 
         if row == 0 {
-            let x_mm: Vec<f64> = samples.iter().map(|sample| sample.x_mm).collect();
+            let x: Vec<Millimetres> = samples.iter().map(|sample| sample.x).collect();
+            let x_mm: Vec<f64> = x.iter().map(|x| x.get()).collect();
             assert_bits("letter.row0.x", &x_mm, &GOLDEN.values("letter.row0.x"));
-            let runs = find_runs(&windows, &x_mm);
+            let runs = find_runs(&windows, &x);
             let begin: Vec<i64> =
                 runs.iter().map(|run| run.as_ref().unwrap().samples.start as i64).collect();
             let end: Vec<i64> =
@@ -273,7 +277,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
             for (column, run) in runs.iter().enumerate() {
                 let run = run.as_ref().unwrap();
                 let weights: Vec<f64> =
-                    x_mm[run.samples.clone()].iter().map(|&x| run.weight(x)).collect();
+                    x[run.samples.clone()].iter().map(|&x| run.weight(x)).collect();
                 let name = format!("letter.row0.weights.{column}");
                 assert_bits(&name, &weights, &GOLDEN.values(&name));
             }
