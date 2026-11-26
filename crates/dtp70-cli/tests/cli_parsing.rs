@@ -283,3 +283,49 @@ fn eject_says_what_it_sends() {
     assert!(help.contains("nothing else"), "{help}");
     assert!(help.contains("`EP` (eject paper: this is the command that moves the paper"), "{help}");
 }
+
+#[test]
+fn chart_takes_a_patch_set_a_chart_and_a_layout() {
+    use dtp70_cli::generate::layout::Paper;
+
+    let parse = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+        Command::Chart(args) => args,
+        other => panic!("{other:?}"),
+    };
+    let args = parse(&["dtp70", "chart", "set.ti1", "chart.ti2"]);
+    assert_eq!((args.patches.to_str(), args.chart.to_str()), (Some("set.ti1"), Some("chart.ti2")));
+    assert_eq!((args.paper, args.patch_size, args.margin), (Paper::LETTER, 10.0, 6.0));
+    assert!(!args.no_random && !args.force && args.seed.is_none() && args.pdf.is_none());
+
+    let args = parse(&[
+        "dtp70",
+        "chart",
+        "-p",
+        "100x200",
+        "--patch-size",
+        "7.5",
+        "--margin",
+        "4",
+        "--seed",
+        "9",
+        "--pdf",
+        "print.pdf",
+        "set.ti1",
+        "chart.ti2",
+    ]);
+    assert_eq!(args.paper, Paper { width_mm: 100.0, length_mm: 200.0 });
+    assert_eq!((args.patch_size, args.margin, args.seed), (7.5, 4.0, Some(9)));
+    assert_eq!(args.pdf.as_deref().and_then(|path| path.to_str()), Some("print.pdf"));
+
+    for (args, text) in [
+        (vec!["chart", "set.ti1"], "CHART.ti2"),
+        (vec!["chart", "-p", "a3", "a", "b"], "is not a4, a5, letter, legal or a size in mm"),
+        (vec!["chart", "--no-random", "--seed", "1", "a", "b"], "cannot be used with"),
+        (vec!["chart", "--patch-size", "big", "a", "b"], "invalid value"),
+        (vec!["chart", "--seed", "2147483648", "a", "b"], "2147483647"),
+    ] {
+        let full = std::iter::once("dtp70").chain(args.iter().copied());
+        let error = Cli::try_parse_from(full).unwrap_err().to_string();
+        assert!(error.contains(text), "{args:?}: {error}");
+    }
+}

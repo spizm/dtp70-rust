@@ -157,6 +157,45 @@ pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileError> {
     sync_directory_of(path).map_err(|source| FileError::new(path, source))
 }
 
+/// Writes several files that belong together, each as [`write_atomically`]
+/// does, but none is renamed into place before all are written and flushed:
+/// if one cannot be written, the temporary files are removed and no file is
+/// changed. (A rename that fails after an earlier one succeeded leaves the
+/// earlier file replaced; the error names the file that was not.)
+///
+/// # Errors
+///
+/// [`FileError`] naming the file that could not be written or renamed.
+pub fn write_together(files: &[(&Path, &[u8])]) -> Result<(), FileError> {
+    let mut temporaries: Vec<PathBuf> = Vec::with_capacity(files.len());
+    let remove = |temporaries: &[PathBuf]| {
+        for temporary in temporaries {
+            let _ = fs::remove_file(temporary);
+        }
+    };
+    for (path, contents) in files {
+        let created = create_temporary(path).and_then(|(temporary, mut file)| {
+            temporaries.push(temporary.clone());
+            file.write_all(contents)
+                .and_then(|()| file.sync_all())
+                .map_err(|source| FileError::new(&temporary, source))
+        });
+        if let Err(error) = created {
+            remove(&temporaries);
+            return Err(error);
+        }
+    }
+    for (index, ((path, _), temporary)) in files.iter().zip(&temporaries).enumerate() {
+        if let Err(source) = fs::rename(temporary, path) {
+            remove(temporaries.get(index..).unwrap_or_default());
+            return Err(FileError::new(path, source));
+        }
+    }
+    files
+        .iter()
+        .try_for_each(|(path, _)| sync_directory_of(path).map_err(|e| FileError::new(path, e)))
+}
+
 /// Writes a new file in `directory` named `STEM.EXTENSION`, or
 /// `STEM-2.EXTENSION` and so on, the first name not taken, and flushes it to
 /// the disk. Nothing that exists is touched. Returns the path written.
@@ -202,6 +241,33 @@ pub fn write_new(
     let (path, error) = last
         .unwrap_or_else(|| (directory.join(stem), io::Error::from(io::ErrorKind::AlreadyExists)));
     Err(FileError::new(&path, error))
+}
+
+/// A path with its directory resolved, for comparing two files that may not
+/// exist yet: the canonical directory and the file name in lower case.
+fn resolved(path: &Path) -> Option<(PathBuf, String)> {
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    Some((fs::canonicalize(directory).ok()?, name))
+}
+
+/// Whether two paths name the same file: the same path, or the same file once
+/// both exist. If neither exists yet, whether they would be one file in one
+/// directory; names that differ only in the case of their letters count as
+/// one, since on many file systems they are.
+#[must_use]
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        (Err(_), Err(_)) => resolved(a).zip(resolved(b)).is_some_and(|(a, b)| a == b),
+        _ => false,
+    }
 }
 
 /// Whether `path` names something that exists and is not a regular file (a

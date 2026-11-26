@@ -13,6 +13,8 @@ use dtp70::{Options, Tolerance, TriggerMode};
 
 use crate::colorimetry::CalibrationStandard;
 use crate::error::CliError;
+use crate::generate::MAX_SEED;
+use crate::generate::layout::{DEFAULT_MARGIN_MM, DEFAULT_PATCH_MM, Paper};
 use crate::output::OutputFormat;
 
 /// What `--version` prints after the name.
@@ -28,6 +30,7 @@ const AFTER_LONG_HELP: &str = "\
 Examples:
   dtp70 list                              see whether the instrument is attached
   dtp70 info                              identity, calibration constants, settings
+  dtp70 chart set.ti1 chart.ti2           lay a targen patch set out: chart.ti2, chart.pdf
   dtp70 read chart.ti2 chart.ti3          read a chart, one prompt per sheet
   dtp70 read chart.ti2 chart.json         the same, as JSON
   dtp70 read -v chart.ti2 chart.ti3       also show what the instrument is doing
@@ -37,14 +40,16 @@ Examples:
   dtp70 head park                         head back home after the cleaning
 
 Exit status:
-  0  done: the result is written, or the instrument was listed, described
-     or ejected, or the head moved
+  0  done: the result or the chart is written, or the instrument was
+     listed, described or ejected, or the head moved
   1  an internal error of the program (please report it)
-  2  bad command line, or an option value the driver refuses
-  3  the chart, the partial file or the output path cannot be used (an
-     OUTPUT.partial left without --resume included); nothing was read.
-     Found before the instrument is opened, except a sheet too wide for
-     the head's travel, which is found once the session has started
+  2  bad command line, or an option value the driver or a chart's layout
+     refuses
+  3  the chart, the patch set, the partial file or an output path cannot
+     be used (an OUTPUT.partial left without --resume included); nothing
+     was read or made. Found before the instrument is opened, except a
+     sheet too wide for the head's travel, which is found once the
+     session has started
   4  no instrument could be opened or initialised (none attached, no
      permission, not a DTP70), or `list` found none
   5  an instrument or measurement error ended the read, and you gave up
@@ -57,7 +62,8 @@ Exit status:
   8  the chart is not complete (a sheet was skipped, or --sheet left
      sheets out); the sheets read are in OUTPUT.partial
   9  sheets were read but the result or the partial file could not be
-     written; the message says where the readings were kept, if anywhere
+     written (the message says where the readings were kept, if
+     anywhere); or `chart` could not write its files
 
 Environment:
   ARGYLL_XCALSTD  XRDI, XRGA or GMDI: the calibration standard of a read,
@@ -73,14 +79,16 @@ Used on macOS; Linux and Windows have not been tried.";
     bin_name = "dtp70",
     version,
     long_version = LONG_VERSION,
-    about = "Read printed charts on an X-Rite DTP70 chart-reading spectrophotometer",
-    long_about = "Read printed charts on an X-Rite DTP70 chart-reading spectrophotometer.\n\n\
-        `dtp70 read` reads a chart made with `printtarg -i 70`, sheet by sheet, and writes \
-        the spectrum and D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` \
-        writes (which `colprof` reads), or as JSON or CSV. It needs no ArgyllCMS. `info`, \
-        `list` and `eject` look at, and clear, the instrument; `head` moves the head for \
-        cleaning.\n\n\
-        Only `--help`, `--version` and `list` leave the instrument alone: `read`, \
+    about = "Make and read printed charts for an X-Rite DTP70 chart-reading spectrophotometer",
+    long_about = "Make and read printed charts for an X-Rite DTP70 chart-reading \
+        spectrophotometer.\n\n\
+        `dtp70 chart` lays a patch set (the .ti1 ArgyllCMS's `targen` writes) out as a chart \
+        the instrument can read: a .ti2 and a PDF to print. `dtp70 read` reads such a chart \
+        (or one made with a `printtarg -i 70`), sheet by sheet, and writes the spectrum and \
+        D50 XYZ of every patch as the .ti3 file ArgyllCMS's `chartread` writes (which \
+        `colprof` reads), or as JSON or CSV. `info`, `list` and `eject` look at, and clear, \
+        the instrument; `head` moves the head for cleaning.\n\n\
+        Only `--help`, `--version`, `chart` and `list` leave the instrument alone: `read`, \
         `info`, `eject` and `head` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
     after_long_help = AFTER_LONG_HELP,
@@ -158,6 +166,30 @@ pub enum Command {
     /// has in OUTPUT.partial; `--resume` reads the others. The chart and the
     /// output path are checked before the instrument is opened.
     Read(Box<ReadArgs>),
+    /// Make a chart from a patch set: the .ti2 and a PDF to print
+    ///
+    /// Lays the patches of a .ti1 (ArgyllCMS's `targen` writes it) out for
+    /// the DTP70 and writes CHART.ti2, which `dtp70 read` reads the printed
+    /// sheets with, and a PDF with a page per sheet. It touches no
+    /// instrument.
+    ///
+    /// A sheet holds a grid of square patches without gaps, an alignment
+    /// bar beside it on each side (black beside every other row), 40 mm or
+    /// more of blank paper above it and the pass letters and a page label
+    /// below. As many passes and rows as the paper takes are used; a last
+    /// sheet has only the passes it needs. The patches are placed in a
+    /// random order unless --no-random is given.
+    ///
+    /// Print the PDF at exactly 100 % (no "fit to page") and with colour
+    /// management off: the patches are in the device's own colour space
+    /// (DeviceGray, DeviceRGB or DeviceCMYK) with no profile. Charts are
+    /// made for W, K, RGB, iRGB, CMY and CMYK patch sets. Feed each sheet
+    /// printed side up, top edge first.
+    #[expect(
+        clippy::doc_markdown,
+        reason = "this doc comment is the help text, which names programs and colour spaces as they are written"
+    )]
+    Chart(ChartArgs),
     /// Print the instrument's identity, constants and settings
     ///
     /// Opens the instrument, starts a session as a read does (the identity
@@ -191,6 +223,19 @@ pub enum Command {
     /// `dtp70 head clean` moves the head to the optics cleaning position and
     /// leaves it there; `dtp70 head park` moves it back home.
     Head(HeadArgs),
+}
+
+impl Command {
+    /// Whether the command opens the instrument. One that does must release
+    /// it when the program is interrupted; one that does not may be stopped
+    /// at once.
+    #[must_use]
+    pub const fn opens_instrument(&self) -> bool {
+        match self {
+            Self::Read(_) | Self::Info(_) | Self::Eject(_) | Self::Head(_) => true,
+            Self::Chart(_) | Self::List(_) => false,
+        }
+    }
 }
 
 /// `dtp70 head`.
@@ -442,7 +487,7 @@ impl From<StandardArg> for CalibrationStandard {
 )]
 #[derive(Debug, Clone, Args)]
 pub struct ReadArgs {
-    /// The chart: the .ti2 `printtarg -i 70` made
+    /// The chart: the .ti2 `dtp70 chart` or `printtarg -i 70` made
     #[arg(value_name = "CHART.ti2")]
     pub chart: PathBuf,
 
@@ -505,6 +550,79 @@ pub struct ReadArgs {
     /// Which instrument.
     #[command(flatten)]
     pub device: DeviceArgs,
+}
+
+/// `dtp70 chart`.
+#[expect(
+    clippy::doc_markdown,
+    reason = "these doc comments are the help text, which names files and programs as they are written"
+)]
+#[derive(Debug, Clone, Args)]
+pub struct ChartArgs {
+    /// The patch set: the .ti1 `targen` made
+    #[arg(value_name = "PATCHES.ti1")]
+    pub patches: PathBuf,
+
+    /// Where to write the chart
+    ///
+    /// Refused if it exists, unless --force is given: a chart made again has
+    /// its patches in another order, and sheets printed from the old one
+    /// could not be read with it. Written to a temporary file next to it
+    /// first and then renamed, so it is never half a file.
+    #[arg(value_name = "CHART.ti2")]
+    pub chart: PathBuf,
+
+    /// Where to write the PDF to print
+    ///
+    /// By default CHART with the extension .pdf. Refused if it exists,
+    /// unless --force is given.
+    #[arg(long, value_name = "FILE")]
+    pub pdf: Option<PathBuf>,
+
+    /// Replace CHART.ti2 and the PDF if they exist
+    #[arg(short, long)]
+    pub force: bool,
+
+    /// The paper: letter, legal, a4, a5, or WIDTHxLENGTH in mm
+    ///
+    /// The sheet as it is fed, short edge first. The instrument takes
+    /// sheets 88.9 to 225 mm wide and 139.7 to 381 mm long. Sheets longer
+    /// than A4 have not been read on the instrument with this driver.
+    #[arg(short, long, value_name = "SIZE", default_value = "letter", help_heading = "Layout")]
+    pub paper: Paper,
+
+    /// The side of a patch, mm (6 to 20)
+    ///
+    /// Smaller patches put more on a sheet and leave less room for a sheet
+    /// that lies askew: a reading spot is 3.4 mm wide.
+    #[arg(long, value_name = "MM", default_value_t = DEFAULT_PATCH_MM, help_heading = "Layout")]
+    pub patch_size: f64,
+
+    /// What the printer leaves unprinted at the paper's edges, mm
+    ///
+    /// The paper beside the alignment bars is kept clear for this or
+    /// 10 mm, whichever is more, and the labels end this far above the
+    /// trailing edge.
+    #[arg(long, value_name = "MM", default_value_t = DEFAULT_MARGIN_MM, help_heading = "Layout")]
+    pub margin: f64,
+
+    /// Place the patches in the order of the .ti1, not in a random order
+    #[arg(long, help_heading = "Patch order")]
+    pub no_random: bool,
+
+    /// The number the random order is made from
+    ///
+    /// 0 to 2147483647. The same number, patch set and layout give the
+    /// same chart. By default a number made from the time; the chart's
+    /// RANDOM_START keyword records it.
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u32).range(..=i64::from(MAX_SEED)),
+        conflicts_with = "no_random",
+        help_heading = "Patch order"
+    )]
+    pub seed: Option<u32>,
 }
 
 /// `dtp70 info`.

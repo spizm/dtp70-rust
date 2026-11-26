@@ -30,18 +30,15 @@ use dtp70::{Options, TriggerMode};
 
 use self::session::{LoopEnd, Reading};
 use crate::cgats::Document;
-use crate::chart::{Chart, ChartError};
+use crate::chart::{Chart, ChartError, TI2_IDENTIFIER};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
 use crate::commands::{close_session, open_session, warn_on_close_error};
 use crate::connect::Connect;
 use crate::console::Console;
 use crate::error::{CliError, InputError, OutputFailure, SavedTo};
-use crate::files;
+use crate::files::{self, same_file};
 use crate::output::{Measurement, OutputFormat, Provenance, Timestamp, partial};
-
-/// The identifier of a `.ti2`.
-const TI2_IDENTIFIER: &str = "CTI2";
 
 /// The environment variable that gives the calibration standard, as in
 /// `ArgyllCMS`.
@@ -122,15 +119,6 @@ impl ReadPlan {
     pub fn partial_path(&self) -> PathBuf {
         files::partial_path(&self.output)
     }
-}
-
-/// Whether two paths name the same file: the same path, or the same file once
-/// both exist.
-fn same_file(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Reads and checks the chart.

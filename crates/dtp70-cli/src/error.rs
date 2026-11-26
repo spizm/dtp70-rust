@@ -15,6 +15,8 @@ use thiserror::Error;
 
 use crate::chart::ChartError;
 use crate::files::FileError;
+use crate::generate::TooManyPasses;
+use crate::generate::patches::PatchSetError;
 use crate::output::OutputError;
 use crate::output::partial::PartialError;
 
@@ -94,12 +96,14 @@ impl ExitStatus {
     pub const fn meaning(self) -> &'static str {
         match self {
             Self::Success => {
-                "done: the result is written, or the instrument was listed, described or ejected, or the head moved"
+                "done: the result or the chart is written, or the instrument was listed, described or ejected, or the head moved"
             }
             Self::Failure => "an internal error of the program (please report it)",
-            Self::Usage => "bad command line, or an option value the driver refuses",
+            Self::Usage => {
+                "bad command line, or an option value the driver or a chart's layout refuses"
+            }
             Self::Input => {
-                "the chart, the partial file or the output path cannot be used (an OUTPUT.partial left without --resume included); nothing was read. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started"
+                "the chart, the patch set, the partial file or an output path cannot be used (an OUTPUT.partial left without --resume included); nothing was read or made. Found before the instrument is opened, except a sheet too wide for the head's travel, which is found once the session has started"
             }
             Self::NoInstrument => {
                 "no instrument could be opened or initialised (none attached, no permission, not a DTP70), or `list` found none"
@@ -117,7 +121,7 @@ impl ExitStatus {
                 "the chart is not complete (a sheet was skipped, or --sheet left sheets out); the sheets read are in OUTPUT.partial"
             }
             Self::OutputNotWritten => {
-                "sheets were read but the result or the partial file could not be written; the message says where the readings were kept, if anywhere"
+                "sheets were read but the result or the partial file could not be written (the message says where the readings were kept, if anywhere); or `chart` could not write its files"
             }
         }
     }
@@ -146,6 +150,35 @@ pub enum InputError {
         path: PathBuf,
         /// What is wrong with it.
         error: ChartError,
+    },
+    /// The patch set of `dtp70 chart` is not usable; the message names the
+    /// keyword, field or patch.
+    #[error("{path}: {error}", path = .path.display())]
+    Patches {
+        /// The `.ti1`.
+        path: PathBuf,
+        /// What is wrong with it.
+        error: PatchSetError,
+    },
+    /// The patches of a `.ti1` do not fit a chart.
+    #[error("{path}: {error}", path = .path.display())]
+    ChartTooLarge {
+        /// The `.ti1`.
+        path: PathBuf,
+        /// Why.
+        error: TooManyPasses,
+    },
+    /// Two of the files of `dtp70 chart` are one file.
+    #[error(
+        "{first} and {second} are the same file: the patch set, the chart and the PDF must be three files",
+        first = .first.display(),
+        second = .second.display()
+    )]
+    SameFile {
+        /// One path.
+        first: PathBuf,
+        /// The other.
+        second: PathBuf,
     },
     /// The file is CGATS but not a `.ti2`.
     #[error("{path} is not a .ti2 file (it starts with {found}, not CTI2)", path = .path.display())]
@@ -197,6 +230,15 @@ pub enum InputError {
     /// The output would overwrite the chart.
     #[error("the output file must not be the chart file")]
     OutputIsChart,
+    /// A file `dtp70 chart` would write exists, and `--force` was not given.
+    #[error(
+        "{path} exists: sheets printed from the chart it belongs to could no longer be read once it is replaced. Give another name, or --force to replace it",
+        path = .path.display()
+    )]
+    OutputExists {
+        /// The file.
+        path: PathBuf,
+    },
     /// The output path names a directory or another file that is not a
     /// regular file.
     #[error("{output} is a directory or another kind of file that a result cannot replace", output = .output.display())]
@@ -297,6 +339,10 @@ pub enum CliError {
         /// Where the readings were kept instead, if anywhere.
         saved: Option<SavedTo>,
     },
+    /// A file of `dtp70 chart` could not be written. Nothing was measured, so
+    /// nothing is lost.
+    #[error("{0}")]
+    NotWritten(FileError),
     /// The program was interrupted (an interrupt or termination signal, or
     /// Ctrl-C) outside a read's dialogue. If the instrument was opened, its
     /// session was closed first.
@@ -337,7 +383,7 @@ impl CliError {
             Self::GaveUp { cause } => cause.as_ref().map_or(ExitStatus::UserAbort, status_of),
             Self::Interrupted { .. } => ExitStatus::UserAbort,
             Self::Incomplete => ExitStatus::Incomplete,
-            Self::Output { .. } => ExitStatus::OutputNotWritten,
+            Self::Output { .. } | Self::NotWritten(_) => ExitStatus::OutputNotWritten,
             Self::Internal(_) => ExitStatus::Failure,
         }
     }

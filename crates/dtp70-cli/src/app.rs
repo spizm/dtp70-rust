@@ -14,6 +14,7 @@ use crate::commands;
 use crate::connect::{Connect, UsbConnect};
 use crate::console::Console;
 use crate::error::{CliError, ExitStatus};
+use crate::generate;
 use crate::logger;
 use crate::output::Timestamp;
 use crate::read::{self, ReadPlan, STANDARD_VARIABLE};
@@ -63,6 +64,7 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
             plan.rescue_dir.clone_from(&app.rescue_dir);
             read::read(&plan, &mut app.connect, &mut app.console, app.now)
         }
+        Command::Chart(args) => generate::chart(args, &mut app.console, app.now),
         Command::Info(args) => commands::info(args, &mut app.connect, &mut app.console),
         Command::List(args) => commands::list(args, &mut app.connect, &mut app.console),
         Command::Eject(args) => commands::eject(args, &mut app.connect, &mut app.console),
@@ -78,9 +80,9 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
 pub fn execute(cli: &Cli) -> ExitStatus {
     logger::init(cli.verbose, cli.quiet);
     install_panic_hook();
-    // A command that opens the instrument must release it on Ctrl-C; `list`
-    // opens nothing and may be stopped at once.
-    if !matches!(cli.command, Command::List(_))
+    // A command that opens the instrument must release it on Ctrl-C; the
+    // others may be stopped at once.
+    if cli.command.opens_instrument()
         && let Err(error) = signals::install()
     {
         log::warn!(

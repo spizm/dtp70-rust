@@ -8,10 +8,11 @@
 //! | Module | Contents |
 //! |---|---|
 //! | [`cgats`] | Reader and writer for the CGATS text of Argyll `.ti2` and `.ti3` files |
-//! | [`chart`] | A `printtarg -i 70` chart from a `.ti2`: patches, geometry, sheets |
+//! | [`chart`] | A chart from a `.ti2`: patches, geometry, sheets |
 //! | [`colorimetry`] | 16-band spectra, XYZ, the XRDI/XRGA/GMDI calibration standards |
 //! | [`output`] | The measurement result as `.ti3`, JSON or CSV; the partial file for resume |
 //! | [`files`] | Reading and atomically writing the files |
+//! | [`generate`] | `dtp70 chart`: a `.ti1` laid out as a chart, its `.ti2` and the PDF to print |
 //!
 //! The other half is the commands, written against two small traits so that
 //! every flow runs in a test against the simulated instrument and a scripted
@@ -27,6 +28,7 @@
 //! | [`signals`] | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
 //! | [`commands`], [`info`] | `dtp70 info`, `list`, `eject` and `head` |
+//! | [`generate`] | `dtp70 chart`, which needs neither trait's instrument: it only reads and writes files |
 //! | [`error`] | [`error::CliError`] and the exit status of each |
 //! | [`logger`] | The log on standard error, from `-v` and `-q` |
 
@@ -40,6 +42,7 @@ pub mod connect;
 pub mod console;
 pub mod error;
 pub mod files;
+pub mod generate;
 pub mod info;
 pub mod logger;
 pub mod output;

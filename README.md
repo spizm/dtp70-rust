@@ -3,13 +3,16 @@
 Read printed color charts on an **X-Rite DTP70** and build ICC printer
 profiles with [ArgyllCMS](https://www.argyllcms.com/).
 
-`dtp70` takes the place of Argyll's `chartread` for the DTP70: it reads a chart
-made with `printtarg`, sheet by sheet, and writes the `.ti3` file that
-`colprof` turns into a profile. It is a single program with nothing else to
-install (no Argyll or libusb needed to run it).
+ArgyllCMS does not support the DTP70 on its own, and `dtp70` fills that
+gap. It takes the place of `printtarg` and `chartread`: it lays out the
+patches `targen` makes as a PDF to print, reads the printed sheets on the
+instrument, and writes the `.ti3` file that `colprof` turns into a profile.
+It is a single program with nothing else to install (no libusb needed).
 
 > **Status:** used with a DTP70 on macOS. Linux and Windows builds are provided
-> but have not been tried on the instrument yet.
+> but have not been tried on the instrument yet. Charts from `dtp70 chart` use
+> the layout that has been read on the instrument, but its PDFs have not yet
+> been printed and read.
 
 ## Install
 
@@ -71,28 +74,28 @@ cargo install --git https://github.com/spizm/dtp70-rust dtp70-cli
 
 ## Make a printer profile
 
-You need ArgyllCMS installed for steps 1, 2 and 5. The example profiles an RGB
-printer on US Letter (8.5 x 11 in) paper; the chart is named `mypaper`.
+You need ArgyllCMS installed for steps 1 and 5. The example profiles an RGB
+printer on US Letter (8.5 x 11 in) paper; the files are named `mypaper`.
 
 1. **Make the patch set:**
 
    ```bash
-   targen -v -d 2 -f 836 mypaper
+   targen -v -d 2 -f 748 mypaper
    ```
 
-   (`-d 2` is an RGB printer, `-d 4` CMYK; `-f` is the number of patches.)
+   (`-d 2` is an RGB printer, `-d 4` CMYK; `-f` is the number of patches. A
+   Letter sheet holds 374 patches, so 748 fills two sheets.)
 
-2. **Lay it out for the DTP70** (`-i 70` is what matters; use `-p A4` for
-   A4 paper):
+2. **Lay it out for the DTP70** (add `-p a4` for A4 paper):
 
    ```bash
-   printtarg -v -i 70 -p Letter -t 300 mypaper
+   dtp70 chart mypaper.ti1 mypaper.ti2
    ```
 
-   This writes `mypaper.ti2` and the chart as 300 dpi TIFF image(s) to print.
+   This writes `mypaper.ti2` and `mypaper.pdf`, one page per sheet.
 
-3. **Print the chart** with color management turned off, at 100% scale, and
-   let it dry.
+3. **Print `mypaper.pdf`** at exactly 100% (no "fit to page") with color
+   management turned off, and let it dry.
 
 4. **Read it:**
 
@@ -113,9 +116,6 @@ printer on US Letter (8.5 x 11 in) paper; the chart is named `mypaper`.
 
    The profile is `mypaper.icc`.
 
-**Chart tips:** sheets must be 89 to 225 mm wide and 140 to 381 mm long.
-`printtarg -i 70` lays the patches out the way the instrument needs.
-
 **Jammed sheet:** hold the instrument's button for 3 to 5 seconds, or run
 `dtp70 eject`. Never move the reading head by hand.
 
@@ -127,6 +127,7 @@ dtp70 [-v | -q] <command> [options]
 
 | Command | What it does |
 |---|---|
+| `dtp70 chart PATCHES.ti1 CHART.ti2` | Make a chart to print: `CHART.ti2` and `CHART.pdf` (opens no instrument) |
 | `dtp70 read CHART.ti2 OUTPUT` | Read a chart and write the measurements |
 | `dtp70 list` | List the attached DTP70s (sends nothing to them) |
 | `dtp70 info` | Show the instrument's model, firmware, serial number and calibration state |
@@ -135,6 +136,18 @@ dtp70 [-v | -q] <command> [options]
 | `dtp70 head park` | Move the head back home; run this after cleaning |
 
 `dtp70 --help` and `dtp70 <command> --help` show the full help.
+
+### Options for `chart`
+
+| Option | Effect |
+|---|---|
+| `-p`, `--paper SIZE` | `letter` (default), `legal`, `a4`, `a5`, or `WIDTHxLENGTH` in mm, short edge first. 88.9 to 225 mm wide, 139.7 to 381 mm long |
+| `--patch-size MM` | Patch size, 6 to 20 mm (default 10). Smaller patches fit more on a sheet |
+| `--margin MM` | How much your printer leaves unprinted at the paper's edges (default 6) |
+| `--pdf FILE` | Write the PDF here instead of `CHART.pdf` |
+| `-f`, `--force` | Replace an existing chart and PDF. Sheets printed from the old chart can't be read with the new one |
+| `--no-random` | Keep the patches in the `.ti1`'s order instead of shuffling them |
+| `--seed N` | Shuffle from this number, so the same inputs give the same chart |
 
 ### Options for `read`
 
