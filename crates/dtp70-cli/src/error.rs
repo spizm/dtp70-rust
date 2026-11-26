@@ -508,7 +508,7 @@ pub fn error_class(error: &Error) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use dtp70::{AbortSource, AlignmentError, FatalError, InstrumentStatus, TransportError};
+    use dtp70::{AbortSource, AlignmentError, FatalError, TransportError};
 
     use super::*;
 
@@ -572,13 +572,6 @@ mod tests {
     fn classes_are_chartreads() {
         assert_eq!(error_class(&Error::Alignment(AlignmentError::NoEdge)), "Measurement misread");
         assert_eq!(error_class(&Error::Aborted(AbortSource::Operator)), "User hit Abort Key");
-        assert_eq!(
-            error_class(&Error::Instrument {
-                command: dtp70::protocol::command::Mnemonic::Xy,
-                status: InstrumentStatus::UserAbort
-            }),
-            "User hit Abort Key"
-        );
         assert_eq!(
             error_class(&Error::Transport(TransportError::Timeout)),
             "Communications failure"

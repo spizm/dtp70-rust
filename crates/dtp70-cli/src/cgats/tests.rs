@@ -106,19 +106,40 @@ fn errors_say_what_and_where() {
 
 #[test]
 fn hostile_inputs_do_not_panic() {
-    for text in [
-        "\0",
-        "CTI3\n\"",
-        "CTI3\nNUMBER_OF_FIELDS",
-        "CTI3\nBEGIN_DATA_FORMAT",
-        "CTI3\n#",
-        "CTI3\n\"\"\"",
-        "CTI3\nBEGIN_DATA_FORMAT END_DATA_FORMAT BEGIN_DATA END_DATA",
-        "CTI3\nNUMBER_OF_FIELDS 99999999999999999999\n",
-        "\u{feff}",
-        "é\néé \"é\"\n",
+    // A lone word, or an identifier and a comment, is a document without tables.
+    for (text, identifier) in [("\0", "\0"), ("CTI3\n#", "CTI3")] {
+        let document = parse(text);
+        assert_eq!(document.identifier, identifier, "{text:?}");
+        assert!(document.tables.is_empty(), "{text:?}");
+    }
+    // Text that is not ASCII is taken as it is.
+    let document = parse("é\néé \"é\"\n");
+    assert_eq!(document.identifier, "é");
+    assert_eq!(document.first_table().unwrap().keyword("éé"), Some("é"));
+    // The rest are refused, at the line where they go wrong.
+    for (text, line, expected) in [
+        ("CTI3\n\"", 2, ParseProblem::UnterminatedString),
+        ("CTI3\nNUMBER_OF_FIELDS", 2, ParseProblem::UnexpectedEnd { what: "a NUMBER_OF count" }),
+        ("CTI3\nBEGIN_DATA_FORMAT", 2, ParseProblem::UnexpectedEnd { what: "the field list" }),
+        ("CTI3\n\"\"\"", 2, ParseProblem::UnterminatedString),
+        (
+            "CTI3\nBEGIN_DATA_FORMAT END_DATA_FORMAT BEGIN_DATA END_DATA",
+            2,
+            ParseProblem::DataBeforeFields,
+        ),
+        (
+            "CTI3\nNUMBER_OF_FIELDS 99999999999999999999\n",
+            2,
+            ParseProblem::BadCount {
+                keyword: "NUMBER_OF_FIELDS",
+                found: "99999999999999999999".into(),
+            },
+        ),
+        // A byte order mark alone is white space.
+        ("\u{feff}", 1, ParseProblem::Empty),
     ] {
-        let _ = Document::parse(text);
+        let error = problem(text);
+        assert_eq!((error.line, error.problem), (line, expected), "{text:?}");
     }
 }
 
