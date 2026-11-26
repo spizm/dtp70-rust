@@ -35,7 +35,6 @@ use crate::protocol::command::{
 };
 use crate::protocol::event::Event;
 use crate::protocol::frame::FrameStatus;
-use crate::protocol::status::WireStatus;
 use crate::transport::{Clock, Transport};
 use crate::units::{Band, Celsius, HeadSpeed, ScaleFactors, YTicks};
 
@@ -95,10 +94,12 @@ fn record_event(mechanism: &mut Mechanism, led: &mut Option<LedState>, event: Ev
 
 /// The error for a reply or stream status other than OK.
 fn status_error(command: crate::protocol::command::Mnemonic, status: FrameStatus) -> Error {
-    let byte = status.byte();
-    match WireStatus::from_byte(byte) {
-        WireStatus::Failed(status) => Error::Instrument { command, status },
-        WireStatus::Ok | WireStatus::Event | WireStatus::Unexpected(_) => {
+    match status {
+        FrameStatus::Error(status) if status.is_from_instrument() => {
+            Error::Instrument { command, status }
+        }
+        _ => {
+            let byte = status.byte();
             debug!("{command} answered status {byte:#04x}, which the driver does not expect");
             Error::Protocol(ProtocolError::UnexpectedStatus { command, status: byte })
         }

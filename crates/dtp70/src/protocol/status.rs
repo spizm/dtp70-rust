@@ -23,7 +23,7 @@ pub(crate) const STATUS_EVENT: u8 = 0x7F;
 
 /// Lowest status byte with bit 7 set. Status codes are seven-bit values; bit 7 is documented as set
 /// when the error stack holds errors. No status of 0x80 or above has ever been seen from the
-/// instrument, and one is classified as [`WireStatus::Unexpected`].
+/// instrument, and one is not [`InstrumentStatus::is_from_instrument`].
 const FIRST_HOST_CODE: u8 = 0x80;
 
 /// Who raises a status code, as far as is known.
@@ -42,499 +42,235 @@ enum StatusOrigin {
     Unknown,
 }
 
-/// An error code from the status byte (any value but 0x00 and 0x7F).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum InstrumentStatus {
-    /// 0x01: command mnemonic not recognised. Returned by the unit for a lone 0x0D byte.
-    BadCommand,
-    /// 0x02: a required parameter is missing.
-    MissingParameter,
-    /// 0x03: the setting was made, but a parameter was adjusted when set.
-    ParameterAdjusted,
-    /// 0x04: bad parameters. The unit answers `GG 01` and `GG 02` with it, without a
-    /// payload, and stays in step.
-    BadParameters,
-    /// 0x05: a problem in the BLOB or in the data sent with the total-configuration
-    /// command.
-    BlobProblem,
-    /// 0x06: a request for bytes past the end of the BLOB memory range.
-    BlobPastEnd,
-    /// 0x07: the raw or compensated scan buffer was requested but does not exist.
-    NoScanBuffer,
-    /// 0x08: the instrument needs calibration.
-    NeedsCalibration,
-    /// 0x09: BLOB data requested that is not in the BLOB's file table.
-    BlobNotInFileTable,
-    /// 0x0A: the validity (size) check of a write to the BLOB failed.
-    BlobWriteCheck,
-    /// 0x0B: calibration cannot determine whether the black or the white backer is in.
-    BackerUnknown,
-    /// 0x0C: lamp life near or past its rating (a warning of the health check).
-    LampLife,
-    /// 0x0D: the lamp-side sensor's brightness has dropped below tolerance (the failure
-    /// of the health check).
-    LampDim,
-    /// 0x0E: the instrument's user memory (the BLOB) is full.
-    BlobFull,
-    /// 0x0F: the BLOB is invalid, uninitialised or corrupt.
-    BlobInvalid,
-    /// 0x10: the firmware's id byte does not match the software id given for the load.
-    FirmwareIdMismatch,
-    /// 0x11: the firmware being loaded is incompatible with the boot version.
-    FirmwareBootIncompatible,
-    /// 0x12: the firmware file is corrupt.
-    FirmwareCorrupt,
-    /// 0x13: restart needed after a boot download; every command is answered with this
-    /// until the restart.
-    FirmwareRestart,
-    /// 0x14: aborted by the user before the command finished. The unit answers a command
-    /// pending during a button hold, and every command for about 3 s after it, with this
-    /// status.
-    UserAbort,
-    /// 0x15: the BLOB's format is newer than the host software.
-    BlobFormatTooNew,
-    /// 0x16: the scan could not be interpreted as a `CheckMate` verification target.
-    NotACheckMate,
-    /// 0x17: the `CheckMate` target's barcode and the measured sheet's version, batch or
-    /// serial number do not match.
-    CheckMateSheetMismatch,
-    /// 0x18: the `CheckMate` history data in the BLOB has a version newer than the host
-    /// software.
-    CheckMateHistoryVersion,
-    /// 0x19: the `CheckMate` data in the BLOB is invalid.
-    CheckMateDataInvalid,
-    /// 0x1A: the `CheckMate` target has been measured more often than its recommended
-    /// measurement count (a warning).
-    CheckMateMeasurementCount,
-    /// 0x1B: the `CheckMate` target is past its recommended service age (a warning).
-    CheckMateTargetAge,
-    /// 0x1C: the `CheckMate` barcode's checksum did not match.
-    CheckMateBarcode,
-    /// 0x1D: lamp brightness falling and nearing the failure threshold (a warning).
-    LampDimWarning,
-    /// 0x1E: one or more sensor channels read extremely low on the white plaque.
-    SensorChannel,
-    /// 0x1F: the black calibration reference's reflectance is out of tolerance (too
-    /// high).
-    DarkReference,
-    /// 0x20: a colour computation failed.
-    ColourConversion,
-    /// 0x21: the host software's version is incompatible with the instrument firmware.
-    HostFirmwareIncompatible,
-    /// 0x28: the target definition has a syntax error and could not be parsed.
-    TargetDefinitionParse,
-    /// 0x29: a target definition command or statement has a parameter of the wrong type
-    /// or value.
-    TargetDefinitionParameter,
-    /// 0x2A: the number of fields in a target definition's data format does not match its
-    /// `NUMBER_OF_FIELDS`.
-    TargetDefinitionFieldCount,
-    /// 0x2B: the number of data sets in a target definition's data does not match its
-    /// `NUMBER_OF_SETS`.
-    TargetDefinitionSetCount,
-    /// 0x30: a target command has an invalid index.
-    InvalidIndex,
-    /// 0x31: a target command has an invalid sheet index.
-    InvalidSheetIndex,
-    /// 0x32: a target command has an invalid grid index.
-    InvalidGridIndex,
-    /// 0x33: a target command has an invalid alignment mark index.
-    InvalidMarkIndex,
-    /// 0x34: a target command has an invalid reporting field index.
-    InvalidFieldIndex,
-    /// 0x38: an error during a scan or alignment command.
-    ScanAlignment,
-    /// 0x39: a mid-scan alignment correction was too large.
-    MaxOffset,
-    /// 0x3A: alignment found no edge in the scan data.
-    NoEdge,
-    /// 0x3B: the target could not be aligned.
-    AlignmentFailed,
-    /// 0x3C: the page or target scan was cancelled, by a command or by a button press or
-    /// hold.
-    ScanCancelled,
-    /// 0x3D: an alignment mark could not be found in the scan data.
-    MarkNotFound,
-    /// 0x3E: a grid a script command needs is not defined in the target definition.
-    GridUndefined,
-    /// 0x3F: an alignment mark a script command needs is not defined in the target
-    /// definition.
-    MarkUndefined,
-    /// 0x40: the `AlignOnMark` script command failed.
-    AlignOnMarkFailed,
-    /// 0x41: the `AlignOnMarks` script command failed.
-    AlignOnMarksFailed,
-    /// 0x42: the `AlignOnPatch` script command failed.
-    AlignOnPatchFailed,
-    /// 0x43: the `AlignOnPatches` script command failed.
-    AlignOnPatchesFailed,
-    /// 0x44: the `ScanGrid` script command failed.
-    ScanGridFailed,
-    /// 0x45: the `ScanGridAlign` script command failed.
-    ScanGridAlignFailed,
-    /// 0x46: calibration failed during a target scan.
-    CalibrationFailed,
-    /// 0x47: the backer setting could not be verified.
-    BackerVerify,
-    /// 0x48: the UV filter setting could not be verified.
-    UvVerify,
-    /// 0x49: an unknown tolerance type (for the driver, an unknown tolerance name).
-    BadTolerance,
-    /// 0x4A: a positional accuracy scan was attempted on a grid of more than one row and
-    /// more than one column (an orientation mismatch).
-    OrientationMismatch,
-    /// 0x4B: an alignment stream was attempted on a diagonal.
-    AlignmentDiagonal,
-    /// 0x4C: a barcode could not be read.
-    BarcodeReadFailed,
-    /// 0x4D: a barcode a script command needs is not defined in the target definition.
-    BarcodeUndefined,
-    /// A code below 0x80 that has no meaning documented: 0x22 to 0x27, 0x2C to 0x2F, 0x35
-    /// to 0x37 and 0x4E to 0x7E. [`InstrumentStatus::from_code`] also gives this for 0x00
-    /// and 0x7F, which are not error codes, and for a byte of 0x80 or above.
-    Unlisted(u8),
-}
+/// Declares [`InstrumentStatus`] and its tables from one row per named code, in code order:
+/// the variant's doc without its code, then the code, the variant, who raises it
+/// ([`StatusOrigin`]) and its text.
+macro_rules! instrument_statuses {
+    ($(
+        $(#[$doc:meta])*
+        $code:literal => $name:ident, $origin:ident, $message:literal;
+    )*) => {
+        /// An error code from the status byte (any value but 0x00 and 0x7F).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum InstrumentStatus {
+            $(
+                #[doc = concat!(stringify!($code), ":")]
+                $(#[$doc])*
+                $name,
+            )*
+            /// A code below 0x80 that has no meaning documented: 0x22 to 0x27, 0x2C to 0x2F, 0x35
+            /// to 0x37 and 0x4E to 0x7E. [`InstrumentStatus::from_code`] also gives this for 0x00
+            /// and 0x7F, which are not error codes, and for a byte of 0x80 or above.
+            Unlisted(u8),
+        }
 
-/// What a status byte says about the frame it came in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WireStatus {
-    /// 0x00: success.
-    Ok,
-    /// 0x7F: the frame is an event.
-    Event,
-    /// An error code the instrument may send.
-    Failed(InstrumentStatus),
-    /// A code only a driver's checks on the host raise, or one of 0x80 and above: never
-    /// expected from the instrument, and reported as such so it cannot pass for one of
-    /// this driver's own findings.
-    Unexpected(u8),
-}
+        impl InstrumentStatus {
+            /// Every named code, in code order.
+            pub const NAMED: [Self; [$(stringify!($name)),*].len()] = [$(Self::$name),*];
 
-impl WireStatus {
-    /// Classifies a status byte.
-    #[must_use]
-    pub fn from_byte(byte: u8) -> Self {
-        match byte {
-            STATUS_OK => Self::Ok,
-            STATUS_EVENT => Self::Event,
-            FIRST_HOST_CODE.. => Self::Unexpected(byte),
-            _ => {
-                let status = InstrumentStatus::from_code(byte);
-                if status.origin() == StatusOrigin::Driver {
-                    Self::Unexpected(byte)
-                } else {
-                    Self::Failed(status)
+            /// The status with this code. A code without a name is [`Self::Unlisted`]; so are
+            /// 0x00 and 0x7F, which are not error codes.
+            #[must_use]
+            pub const fn from_code(code: u8) -> Self {
+                match code {
+                    $($code => Self::$name,)*
+                    _ => Self::Unlisted(code),
+                }
+            }
+
+            /// The status byte.
+            #[must_use]
+            pub const fn code(self) -> u8 {
+                match self {
+                    $(Self::$name => $code,)*
+                    Self::Unlisted(code) => code,
+                }
+            }
+
+            /// The code's text: its documented meaning.
+            #[must_use]
+            pub const fn message(self) -> &'static str {
+                match self {
+                    $(Self::$name => $message,)*
+                    Self::Unlisted(_) => "Unknown error code",
+                }
+            }
+
+            /// Who raises the code.
+            #[must_use]
+            const fn origin(self) -> StatusOrigin {
+                match self {
+                    $(Self::$name => StatusOrigin::$origin,)*
+                    Self::Unlisted(_) => StatusOrigin::Unknown,
                 }
             }
         }
-    }
+    };
+}
+
+instrument_statuses! {
+    /// command mnemonic not recognised. Returned by the unit for a lone 0x0D byte.
+    0x01 => BadCommand, Instrument, "Command not recognised";
+    /// a required parameter is missing.
+    0x02 => MissingParameter, Unknown, "Missing parameter";
+    /// the setting was made, but a parameter was adjusted when set.
+    0x03 => ParameterAdjusted, Unknown, "Setting made but parameter adjusted";
+    /// bad parameters. The unit answers `GG 01` and `GG 02` with it, without a
+    /// payload, and stays in step.
+    0x04 => BadParameters, Instrument, "Bad parameters";
+    /// a problem in the BLOB or in the data sent with the total-configuration
+    /// command.
+    0x05 => BlobProblem, Host, "Problem in the BLOB or in the configuration data sent";
+    /// a request for bytes past the end of the BLOB memory range.
+    0x06 => BlobPastEnd, Unknown, "Request past the end of the BLOB";
+    /// the raw or compensated scan buffer was requested but does not exist.
+    0x07 => NoScanBuffer, Host, "Raw or compensated scan buffer requested but does not exist";
+    /// the instrument needs calibration.
+    0x08 => NeedsCalibration, Host, "Instrument needs calibration";
+    /// BLOB data requested that is not in the BLOB's file table.
+    0x09 => BlobNotInFileTable, Unknown, "BLOB file not in the file table";
+    /// the validity (size) check of a write to the BLOB failed.
+    0x0A => BlobWriteCheck, Unknown, "BLOB write validity check failed";
+    /// calibration cannot determine whether the black or the white backer is in.
+    0x0B => BackerUnknown, Host, "Calibration can't determine black/white backer state";
+    /// lamp life near or past its rating (a warning of the health check).
+    0x0C => LampLife, Driver, "Lamp life near or past rating";
+    /// the lamp-side sensor's brightness has dropped below tolerance (the failure
+    /// of the health check).
+    0x0D => LampDim, Driver, "Lamp-side sensor brightness below tolerance";
+    /// the instrument's user memory (the BLOB) is full.
+    0x0E => BlobFull, Unknown, "Instrument user memory (BLOB) full";
+    /// the BLOB is invalid, uninitialised or corrupt.
+    0x0F => BlobInvalid, Unknown, "BLOB invalid, uninitialised or corrupt";
+    /// the firmware's id byte does not match the software id given for the load.
+    0x10 => FirmwareIdMismatch, Unknown, "Firmware id mismatch";
+    /// the firmware being loaded is incompatible with the boot version.
+    0x11 => FirmwareBootIncompatible, Unknown, "Firmware incompatible with the boot version";
+    /// the firmware file is corrupt.
+    0x12 => FirmwareCorrupt, Unknown, "Firmware file corrupt";
+    /// restart needed after a boot download; every command is answered with this
+    /// until the restart.
+    0x13 => FirmwareRestart, Unknown, "Restart needed after boot download";
+    /// aborted by the user before the command finished. The unit answers a command
+    /// pending during a button hold, and every command for about 3 s after it, with this
+    /// status.
+    0x14 => UserAbort, Instrument, "Aborted by user";
+    /// the BLOB's format is newer than the host software.
+    0x15 => BlobFormatTooNew, Host, "BLOB format newer than the host software";
+    /// the scan could not be interpreted as a `CheckMate` verification target.
+    0x16 => NotACheckMate, Host, "Scan is not a CheckMate verification target";
+    /// the `CheckMate` target's barcode and the measured sheet's version, batch or
+    /// serial number do not match.
+    0x17 => CheckMateSheetMismatch, Host,
+        "CheckMate barcode and sheet version, batch or serial number do not match";
+    /// the `CheckMate` history data in the BLOB has a version newer than the host
+    /// software.
+    0x18 => CheckMateHistoryVersion, Host, "CheckMate data version newer than the host software";
+    /// the `CheckMate` data in the BLOB is invalid.
+    0x19 => CheckMateDataInvalid, Host, "CheckMate data invalid";
+    /// the `CheckMate` target has been measured more often than its recommended
+    /// measurement count (a warning).
+    0x1A => CheckMateMeasurementCount, Host,
+        "CheckMate target past its recommended measurement count";
+    /// the `CheckMate` target is past its recommended service age (a warning).
+    0x1B => CheckMateTargetAge, Host, "CheckMate target past its recommended service age";
+    /// the `CheckMate` barcode's checksum did not match.
+    0x1C => CheckMateBarcode, Host, "CheckMate barcode checksum mismatch";
+    /// lamp brightness falling and nearing the failure threshold (a warning).
+    0x1D => LampDimWarning, Driver, "Lamp brightness falling, near the failure threshold";
+    /// one or more sensor channels read extremely low on the white plaque.
+    0x1E => SensorChannel, Driver,
+        "Calibration failed: a sensor channel reads too low on the white plaque";
+    /// the black calibration reference's reflectance is out of tolerance (too
+    /// high).
+    0x1F => DarkReference, Driver, "Black calibration reference reflectance out of tolerance";
+    /// a colour computation failed.
+    0x20 => ColourConversion, Host, "Colour computation failed";
+    /// the host software's version is incompatible with the instrument firmware.
+    0x21 => HostFirmwareIncompatible, Host,
+        "Host software incompatible with the instrument firmware";
+    /// the target definition has a syntax error and could not be parsed.
+    0x28 => TargetDefinitionParse, Host, "Target definition syntax error";
+    /// a target definition command or statement has a parameter of the wrong type
+    /// or value.
+    0x29 => TargetDefinitionParameter, Host,
+        "Target definition parameter of the wrong type or value";
+    /// the number of fields in a target definition's data format does not match its
+    /// `NUMBER_OF_FIELDS`.
+    0x2A => TargetDefinitionFieldCount, Host,
+        "Target definition field count does not match NUMBER_OF_FIELDS";
+    /// the number of data sets in a target definition's data does not match its
+    /// `NUMBER_OF_SETS`.
+    0x2B => TargetDefinitionSetCount, Host,
+        "Target definition set count does not match NUMBER_OF_SETS";
+    /// a target command has an invalid index.
+    0x30 => InvalidIndex, Host, "Invalid index";
+    /// a target command has an invalid sheet index.
+    0x31 => InvalidSheetIndex, Host, "Invalid sheet index";
+    /// a target command has an invalid grid index.
+    0x32 => InvalidGridIndex, Host, "Invalid grid index";
+    /// a target command has an invalid alignment mark index.
+    0x33 => InvalidMarkIndex, Host, "Invalid alignment mark index";
+    /// a target command has an invalid reporting field index.
+    0x34 => InvalidFieldIndex, Host, "Invalid reporting field index";
+    /// an error during a scan or alignment command.
+    0x38 => ScanAlignment, Host, "Scan or alignment error";
+    /// a mid-scan alignment correction was too large.
+    0x39 => MaxOffset, Driver, "Mid-scan alignment correction too large";
+    /// alignment found no edge in the scan data.
+    0x3A => NoEdge, Driver, "No alignment edge found in the scan data";
+    /// the target could not be aligned.
+    0x3B => AlignmentFailed, Driver, "Target could not be aligned";
+    /// the page or target scan was cancelled, by a command or by a button press or
+    /// hold.
+    0x3C => ScanCancelled, Host, "Scan cancelled by a command or by the button";
+    /// an alignment mark could not be found in the scan data.
+    0x3D => MarkNotFound, Driver, "Alignment mark not found in the scan data";
+    /// a grid a script command needs is not defined in the target definition.
+    0x3E => GridUndefined, Host, "Grid undefined";
+    /// an alignment mark a script command needs is not defined in the target
+    /// definition.
+    0x3F => MarkUndefined, Host, "Alignment mark undefined";
+    /// the `AlignOnMark` script command failed.
+    0x40 => AlignOnMarkFailed, Host, "Align on mark failed";
+    /// the `AlignOnMarks` script command failed.
+    0x41 => AlignOnMarksFailed, Host, "Align on marks failed";
+    /// the `AlignOnPatch` script command failed.
+    0x42 => AlignOnPatchFailed, Host, "Align on patch failed";
+    /// the `AlignOnPatches` script command failed.
+    0x43 => AlignOnPatchesFailed, Host, "Align on patches failed";
+    /// the `ScanGrid` script command failed.
+    0x44 => ScanGridFailed, Host, "Scan grid failed";
+    /// the `ScanGridAlign` script command failed.
+    0x45 => ScanGridAlignFailed, Host, "Scan grid with alignment failed";
+    /// calibration failed during a target scan.
+    0x46 => CalibrationFailed, Host, "Calibration failed during target scan";
+    /// the backer setting could not be verified.
+    0x47 => BackerVerify, Driver, "Backer verification failed";
+    /// the UV filter setting could not be verified.
+    0x48 => UvVerify, Driver, "UV filter verification failed";
+    /// an unknown tolerance type (for the driver, an unknown tolerance name).
+    0x49 => BadTolerance, Driver, "Unknown tolerance name";
+    /// a positional accuracy scan was attempted on a grid of more than one row and
+    /// more than one column (an orientation mismatch).
+    0x4A => OrientationMismatch, Host,
+        "Positional accuracy scan on a grid of more than one row and column";
+    /// an alignment stream was attempted on a diagonal.
+    0x4B => AlignmentDiagonal, Host, "Alignment stream attempted on a diagonal";
+    /// a barcode could not be read.
+    0x4C => BarcodeReadFailed, Host, "Barcode could not be read";
+    /// a barcode a script command needs is not defined in the target definition.
+    0x4D => BarcodeUndefined, Host, "Barcode undefined";
 }
 
 impl InstrumentStatus {
-    /// Every named code, in code order.
-    pub const NAMED: [Self; 64] = [
-        Self::BadCommand,
-        Self::MissingParameter,
-        Self::ParameterAdjusted,
-        Self::BadParameters,
-        Self::BlobProblem,
-        Self::BlobPastEnd,
-        Self::NoScanBuffer,
-        Self::NeedsCalibration,
-        Self::BlobNotInFileTable,
-        Self::BlobWriteCheck,
-        Self::BackerUnknown,
-        Self::LampLife,
-        Self::LampDim,
-        Self::BlobFull,
-        Self::BlobInvalid,
-        Self::FirmwareIdMismatch,
-        Self::FirmwareBootIncompatible,
-        Self::FirmwareCorrupt,
-        Self::FirmwareRestart,
-        Self::UserAbort,
-        Self::BlobFormatTooNew,
-        Self::NotACheckMate,
-        Self::CheckMateSheetMismatch,
-        Self::CheckMateHistoryVersion,
-        Self::CheckMateDataInvalid,
-        Self::CheckMateMeasurementCount,
-        Self::CheckMateTargetAge,
-        Self::CheckMateBarcode,
-        Self::LampDimWarning,
-        Self::SensorChannel,
-        Self::DarkReference,
-        Self::ColourConversion,
-        Self::HostFirmwareIncompatible,
-        Self::TargetDefinitionParse,
-        Self::TargetDefinitionParameter,
-        Self::TargetDefinitionFieldCount,
-        Self::TargetDefinitionSetCount,
-        Self::InvalidIndex,
-        Self::InvalidSheetIndex,
-        Self::InvalidGridIndex,
-        Self::InvalidMarkIndex,
-        Self::InvalidFieldIndex,
-        Self::ScanAlignment,
-        Self::MaxOffset,
-        Self::NoEdge,
-        Self::AlignmentFailed,
-        Self::ScanCancelled,
-        Self::MarkNotFound,
-        Self::GridUndefined,
-        Self::MarkUndefined,
-        Self::AlignOnMarkFailed,
-        Self::AlignOnMarksFailed,
-        Self::AlignOnPatchFailed,
-        Self::AlignOnPatchesFailed,
-        Self::ScanGridFailed,
-        Self::ScanGridAlignFailed,
-        Self::CalibrationFailed,
-        Self::BackerVerify,
-        Self::UvVerify,
-        Self::BadTolerance,
-        Self::OrientationMismatch,
-        Self::AlignmentDiagonal,
-        Self::BarcodeReadFailed,
-        Self::BarcodeUndefined,
-    ];
-
-    /// The status with this code. A code without a name is [`Self::Unlisted`]; so are
-    /// 0x00 and 0x7F, which are not error codes.
+    /// Whether the instrument may send this status. A code only a driver's checks on the
+    /// host raise, or one of 0x80 and above, is never expected from the instrument, and is
+    /// reported as such so it cannot pass for one of this driver's own findings.
     #[must_use]
-    pub fn from_code(code: u8) -> Self {
-        Self::NAMED.into_iter().find(|status| status.code() == code).unwrap_or(Self::Unlisted(code))
-    }
-
-    /// The status byte.
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::BadCommand => 0x01,
-            Self::MissingParameter => 0x02,
-            Self::ParameterAdjusted => 0x03,
-            Self::BadParameters => 0x04,
-            Self::BlobProblem => 0x05,
-            Self::BlobPastEnd => 0x06,
-            Self::NoScanBuffer => 0x07,
-            Self::NeedsCalibration => 0x08,
-            Self::BlobNotInFileTable => 0x09,
-            Self::BlobWriteCheck => 0x0A,
-            Self::BackerUnknown => 0x0B,
-            Self::LampLife => 0x0C,
-            Self::LampDim => 0x0D,
-            Self::BlobFull => 0x0E,
-            Self::BlobInvalid => 0x0F,
-            Self::FirmwareIdMismatch => 0x10,
-            Self::FirmwareBootIncompatible => 0x11,
-            Self::FirmwareCorrupt => 0x12,
-            Self::FirmwareRestart => 0x13,
-            Self::UserAbort => 0x14,
-            Self::BlobFormatTooNew => 0x15,
-            Self::NotACheckMate => 0x16,
-            Self::CheckMateSheetMismatch => 0x17,
-            Self::CheckMateHistoryVersion => 0x18,
-            Self::CheckMateDataInvalid => 0x19,
-            Self::CheckMateMeasurementCount => 0x1A,
-            Self::CheckMateTargetAge => 0x1B,
-            Self::CheckMateBarcode => 0x1C,
-            Self::LampDimWarning => 0x1D,
-            Self::SensorChannel => 0x1E,
-            Self::DarkReference => 0x1F,
-            Self::ColourConversion => 0x20,
-            Self::HostFirmwareIncompatible => 0x21,
-            Self::TargetDefinitionParse => 0x28,
-            Self::TargetDefinitionParameter => 0x29,
-            Self::TargetDefinitionFieldCount => 0x2A,
-            Self::TargetDefinitionSetCount => 0x2B,
-            Self::InvalidIndex => 0x30,
-            Self::InvalidSheetIndex => 0x31,
-            Self::InvalidGridIndex => 0x32,
-            Self::InvalidMarkIndex => 0x33,
-            Self::InvalidFieldIndex => 0x34,
-            Self::ScanAlignment => 0x38,
-            Self::MaxOffset => 0x39,
-            Self::NoEdge => 0x3A,
-            Self::AlignmentFailed => 0x3B,
-            Self::ScanCancelled => 0x3C,
-            Self::MarkNotFound => 0x3D,
-            Self::GridUndefined => 0x3E,
-            Self::MarkUndefined => 0x3F,
-            Self::AlignOnMarkFailed => 0x40,
-            Self::AlignOnMarksFailed => 0x41,
-            Self::AlignOnPatchFailed => 0x42,
-            Self::AlignOnPatchesFailed => 0x43,
-            Self::ScanGridFailed => 0x44,
-            Self::ScanGridAlignFailed => 0x45,
-            Self::CalibrationFailed => 0x46,
-            Self::BackerVerify => 0x47,
-            Self::UvVerify => 0x48,
-            Self::BadTolerance => 0x49,
-            Self::OrientationMismatch => 0x4A,
-            Self::AlignmentDiagonal => 0x4B,
-            Self::BarcodeReadFailed => 0x4C,
-            Self::BarcodeUndefined => 0x4D,
-            Self::Unlisted(code) => code,
-        }
-    }
-
-    /// The code's text: its documented meaning.
-    #[must_use]
-    pub const fn message(self) -> &'static str {
-        match self {
-            Self::BadCommand => "Command not recognised",
-            Self::MissingParameter => "Missing parameter",
-            Self::ParameterAdjusted => "Setting made but parameter adjusted",
-            Self::BadParameters => "Bad parameters",
-            Self::BlobProblem => "Problem in the BLOB or in the configuration data sent",
-            Self::BlobPastEnd => "Request past the end of the BLOB",
-            Self::NoScanBuffer => "Raw or compensated scan buffer requested but does not exist",
-            Self::NeedsCalibration => "Instrument needs calibration",
-            Self::BlobNotInFileTable => "BLOB file not in the file table",
-            Self::BlobWriteCheck => "BLOB write validity check failed",
-            Self::BackerUnknown => "Calibration can't determine black/white backer state",
-            Self::LampLife => "Lamp life near or past rating",
-            Self::LampDim => "Lamp-side sensor brightness below tolerance",
-            Self::BlobFull => "Instrument user memory (BLOB) full",
-            Self::BlobInvalid => "BLOB invalid, uninitialised or corrupt",
-            Self::FirmwareIdMismatch => "Firmware id mismatch",
-            Self::FirmwareBootIncompatible => "Firmware incompatible with the boot version",
-            Self::FirmwareCorrupt => "Firmware file corrupt",
-            Self::FirmwareRestart => "Restart needed after boot download",
-            Self::UserAbort => "Aborted by user",
-            Self::BlobFormatTooNew => "BLOB format newer than the host software",
-            Self::NotACheckMate => "Scan is not a CheckMate verification target",
-            Self::CheckMateSheetMismatch => {
-                "CheckMate barcode and sheet version, batch or serial number do not match"
-            }
-            Self::CheckMateHistoryVersion => "CheckMate data version newer than the host software",
-            Self::CheckMateDataInvalid => "CheckMate data invalid",
-            Self::CheckMateMeasurementCount => {
-                "CheckMate target past its recommended measurement count"
-            }
-            Self::CheckMateTargetAge => "CheckMate target past its recommended service age",
-            Self::CheckMateBarcode => "CheckMate barcode checksum mismatch",
-            Self::LampDimWarning => "Lamp brightness falling, near the failure threshold",
-            Self::SensorChannel => {
-                "Calibration failed: a sensor channel reads too low on the white plaque"
-            }
-            Self::DarkReference => "Black calibration reference reflectance out of tolerance",
-            Self::ColourConversion => "Colour computation failed",
-            Self::HostFirmwareIncompatible => {
-                "Host software incompatible with the instrument firmware"
-            }
-            Self::TargetDefinitionParse => "Target definition syntax error",
-            Self::TargetDefinitionParameter => {
-                "Target definition parameter of the wrong type or value"
-            }
-            Self::TargetDefinitionFieldCount => {
-                "Target definition field count does not match NUMBER_OF_FIELDS"
-            }
-            Self::TargetDefinitionSetCount => {
-                "Target definition set count does not match NUMBER_OF_SETS"
-            }
-            Self::InvalidIndex => "Invalid index",
-            Self::InvalidSheetIndex => "Invalid sheet index",
-            Self::InvalidGridIndex => "Invalid grid index",
-            Self::InvalidMarkIndex => "Invalid alignment mark index",
-            Self::InvalidFieldIndex => "Invalid reporting field index",
-            Self::ScanAlignment => "Scan or alignment error",
-            Self::MaxOffset => "Mid-scan alignment correction too large",
-            Self::NoEdge => "No alignment edge found in the scan data",
-            Self::AlignmentFailed => "Target could not be aligned",
-            Self::ScanCancelled => "Scan cancelled by a command or by the button",
-            Self::MarkNotFound => "Alignment mark not found in the scan data",
-            Self::GridUndefined => "Grid undefined",
-            Self::MarkUndefined => "Alignment mark undefined",
-            Self::AlignOnMarkFailed => "Align on mark failed",
-            Self::AlignOnMarksFailed => "Align on marks failed",
-            Self::AlignOnPatchFailed => "Align on patch failed",
-            Self::AlignOnPatchesFailed => "Align on patches failed",
-            Self::ScanGridFailed => "Scan grid failed",
-            Self::ScanGridAlignFailed => "Scan grid with alignment failed",
-            Self::CalibrationFailed => "Calibration failed during target scan",
-            Self::BackerVerify => "Backer verification failed",
-            Self::UvVerify => "UV filter verification failed",
-            Self::BadTolerance => "Unknown tolerance name",
-            Self::OrientationMismatch => {
-                "Positional accuracy scan on a grid of more than one row and column"
-            }
-            Self::AlignmentDiagonal => "Alignment stream attempted on a diagonal",
-            Self::BarcodeReadFailed => "Barcode could not be read",
-            Self::BarcodeUndefined => "Barcode undefined",
-            Self::Unlisted(_) => "Unknown error code",
-        }
-    }
-
-    /// Who raises the code.
-    #[must_use]
-    const fn origin(self) -> StatusOrigin {
-        match self {
-            Self::BadCommand | Self::BadParameters | Self::UserAbort => StatusOrigin::Instrument,
-            Self::LampLife
-            | Self::LampDim
-            | Self::LampDimWarning
-            | Self::SensorChannel
-            | Self::DarkReference
-            | Self::MaxOffset
-            | Self::NoEdge
-            | Self::AlignmentFailed
-            | Self::MarkNotFound
-            | Self::BackerVerify
-            | Self::UvVerify
-            | Self::BadTolerance => StatusOrigin::Driver,
-            Self::BlobProblem
-            | Self::NoScanBuffer
-            | Self::NeedsCalibration
-            | Self::BackerUnknown
-            | Self::BlobFormatTooNew
-            | Self::NotACheckMate
-            | Self::CheckMateSheetMismatch
-            | Self::CheckMateHistoryVersion
-            | Self::CheckMateDataInvalid
-            | Self::CheckMateMeasurementCount
-            | Self::CheckMateTargetAge
-            | Self::CheckMateBarcode
-            | Self::ColourConversion
-            | Self::HostFirmwareIncompatible
-            | Self::TargetDefinitionParse
-            | Self::TargetDefinitionParameter
-            | Self::TargetDefinitionFieldCount
-            | Self::TargetDefinitionSetCount
-            | Self::InvalidIndex
-            | Self::InvalidSheetIndex
-            | Self::InvalidGridIndex
-            | Self::InvalidMarkIndex
-            | Self::InvalidFieldIndex
-            | Self::ScanAlignment
-            | Self::ScanCancelled
-            | Self::GridUndefined
-            | Self::MarkUndefined
-            | Self::AlignOnMarkFailed
-            | Self::AlignOnMarksFailed
-            | Self::AlignOnPatchFailed
-            | Self::AlignOnPatchesFailed
-            | Self::ScanGridFailed
-            | Self::ScanGridAlignFailed
-            | Self::CalibrationFailed
-            | Self::OrientationMismatch
-            | Self::AlignmentDiagonal
-            | Self::BarcodeReadFailed
-            | Self::BarcodeUndefined => StatusOrigin::Host,
-            Self::MissingParameter
-            | Self::ParameterAdjusted
-            | Self::BlobPastEnd
-            | Self::BlobNotInFileTable
-            | Self::BlobWriteCheck
-            | Self::BlobFull
-            | Self::BlobInvalid
-            | Self::FirmwareIdMismatch
-            | Self::FirmwareBootIncompatible
-            | Self::FirmwareCorrupt
-            | Self::FirmwareRestart
-            | Self::Unlisted(_) => StatusOrigin::Unknown,
-        }
+    pub const fn is_from_instrument(self) -> bool {
+        self.code() < FIRST_HOST_CODE && !matches!(self.origin(), StatusOrigin::Driver)
     }
 }
 
@@ -603,64 +339,15 @@ mod tests {
     }
 
     #[test]
-    fn codes_have_their_documented_meaning() {
-        use InstrumentStatus as S;
-        for (code, status, message) in [
-            (0x0E, S::BlobFull, "Instrument user memory (BLOB) full"),
-            (0x0F, S::BlobInvalid, "BLOB invalid, uninitialised or corrupt"),
-            (0x10, S::FirmwareIdMismatch, "Firmware id mismatch"),
-            (0x11, S::FirmwareBootIncompatible, "Firmware incompatible with the boot version"),
-            (0x12, S::FirmwareCorrupt, "Firmware file corrupt"),
-            (0x16, S::NotACheckMate, "Scan is not a CheckMate verification target"),
-            (0x1C, S::CheckMateBarcode, "CheckMate barcode checksum mismatch"),
-            (
-                0x21,
-                S::HostFirmwareIncompatible,
-                "Host software incompatible with the instrument firmware",
-            ),
-            (
-                0x2A,
-                S::TargetDefinitionFieldCount,
-                "Target definition field count does not match NUMBER_OF_FIELDS",
-            ),
-            (0x33, S::InvalidMarkIndex, "Invalid alignment mark index"),
-            (0x40, S::AlignOnMarkFailed, "Align on mark failed"),
-            (0x45, S::ScanGridAlignFailed, "Scan grid with alignment failed"),
-            (0x4B, S::AlignmentDiagonal, "Alignment stream attempted on a diagonal"),
-            (0x4D, S::BarcodeUndefined, "Barcode undefined"),
-        ] {
-            assert_eq!(S::from_code(code), status);
-            assert_eq!(status.message(), message);
-        }
-        assert_eq!(S::BlobFull.origin(), StatusOrigin::Unknown);
-        assert_eq!(S::FirmwareCorrupt.origin(), StatusOrigin::Unknown);
-        assert_eq!(S::NotACheckMate.origin(), StatusOrigin::Host);
-        assert_eq!(S::HostFirmwareIncompatible.origin(), StatusOrigin::Host);
-        assert_eq!(S::BarcodeUndefined.origin(), StatusOrigin::Host);
-    }
-
-    #[test]
-    fn wire_bytes_decode_to_their_status() {
-        // Bit 7 set is unexpected; 0x00 and 0x7F are not errors; any other code below
-        // 0x80 that is not a driver's is a failure, named or not.
+    fn codes_the_instrument_may_send() {
+        // Bit 7 set is unexpected; any other code below 0x80 that is not a driver's is a
+        // failure the instrument may report, named or not.
         for code in [0x80, 0x93, 0xFF] {
-            assert_eq!(WireStatus::from_byte(code), WireStatus::Unexpected(code));
+            assert!(!InstrumentStatus::from_code(code).is_from_instrument(), "{code:#04x}");
         }
-        assert_eq!(WireStatus::from_byte(0x00), WireStatus::Ok);
-        assert_eq!(WireStatus::from_byte(0x7F), WireStatus::Event);
-        assert_eq!(WireStatus::from_byte(0x14), WireStatus::Failed(InstrumentStatus::UserAbort));
-        assert_eq!(
-            WireStatus::from_byte(0x04),
-            WireStatus::Failed(InstrumentStatus::BadParameters)
-        );
-        assert_eq!(
-            WireStatus::from_byte(0x16),
-            WireStatus::Failed(InstrumentStatus::NotACheckMate)
-        );
-        assert_eq!(
-            WireStatus::from_byte(0x50),
-            WireStatus::Failed(InstrumentStatus::Unlisted(0x50))
-        );
+        for code in [0x14, 0x04, 0x16, 0x50] {
+            assert!(InstrumentStatus::from_code(code).is_from_instrument(), "{code:#04x}");
+        }
     }
 
     #[test]
@@ -669,23 +356,12 @@ mod tests {
         // instrument must not seem to raise them. Every other error code, named or not, is
         // a failure the instrument may report.
         let unexpected: Vec<u8> = (STATUS_OK + 1..STATUS_EVENT)
-            .filter(|&byte| WireStatus::from_byte(byte) == WireStatus::Unexpected(byte))
+            .filter(|&code| !InstrumentStatus::from_code(code).is_from_instrument())
             .collect();
         assert_eq!(
             unexpected,
             [0x0C, 0x0D, 0x1D, 0x1E, 0x1F, 0x39, 0x3A, 0x3B, 0x3D, 0x47, 0x48, 0x49]
         );
-    }
-
-    #[test]
-    fn each_code_has_its_origin() {
-        use InstrumentStatus as S;
-        assert_eq!(S::BadCommand.origin(), StatusOrigin::Instrument);
-        assert_eq!(S::UserAbort.origin(), StatusOrigin::Instrument);
-        assert_eq!(S::MissingParameter.origin(), StatusOrigin::Unknown);
-        assert_eq!(S::BadParameters.origin(), StatusOrigin::Instrument);
-        assert_eq!(S::LampDim.origin(), StatusOrigin::Driver);
-        assert_eq!(S::ScanCancelled.origin(), StatusOrigin::Host);
     }
 
     #[test]
@@ -705,5 +381,91 @@ mod tests {
              event marker"
         );
         assert_eq!(UnexpectedStatusDetail(0x3A).to_string(), "");
+    }
+
+    /// Every named code with its code, origin and text, one per line in code order.
+    const PINNED_TABLE: &str = "\
+0x01 BadCommand Instrument: Command not recognised
+0x02 MissingParameter Unknown: Missing parameter
+0x03 ParameterAdjusted Unknown: Setting made but parameter adjusted
+0x04 BadParameters Instrument: Bad parameters
+0x05 BlobProblem Host: Problem in the BLOB or in the configuration data sent
+0x06 BlobPastEnd Unknown: Request past the end of the BLOB
+0x07 NoScanBuffer Host: Raw or compensated scan buffer requested but does not exist
+0x08 NeedsCalibration Host: Instrument needs calibration
+0x09 BlobNotInFileTable Unknown: BLOB file not in the file table
+0x0a BlobWriteCheck Unknown: BLOB write validity check failed
+0x0b BackerUnknown Host: Calibration can't determine black/white backer state
+0x0c LampLife Driver: Lamp life near or past rating
+0x0d LampDim Driver: Lamp-side sensor brightness below tolerance
+0x0e BlobFull Unknown: Instrument user memory (BLOB) full
+0x0f BlobInvalid Unknown: BLOB invalid, uninitialised or corrupt
+0x10 FirmwareIdMismatch Unknown: Firmware id mismatch
+0x11 FirmwareBootIncompatible Unknown: Firmware incompatible with the boot version
+0x12 FirmwareCorrupt Unknown: Firmware file corrupt
+0x13 FirmwareRestart Unknown: Restart needed after boot download
+0x14 UserAbort Instrument: Aborted by user
+0x15 BlobFormatTooNew Host: BLOB format newer than the host software
+0x16 NotACheckMate Host: Scan is not a CheckMate verification target
+0x17 CheckMateSheetMismatch Host: CheckMate barcode and sheet version, batch or serial number do not match
+0x18 CheckMateHistoryVersion Host: CheckMate data version newer than the host software
+0x19 CheckMateDataInvalid Host: CheckMate data invalid
+0x1a CheckMateMeasurementCount Host: CheckMate target past its recommended measurement count
+0x1b CheckMateTargetAge Host: CheckMate target past its recommended service age
+0x1c CheckMateBarcode Host: CheckMate barcode checksum mismatch
+0x1d LampDimWarning Driver: Lamp brightness falling, near the failure threshold
+0x1e SensorChannel Driver: Calibration failed: a sensor channel reads too low on the white plaque
+0x1f DarkReference Driver: Black calibration reference reflectance out of tolerance
+0x20 ColourConversion Host: Colour computation failed
+0x21 HostFirmwareIncompatible Host: Host software incompatible with the instrument firmware
+0x28 TargetDefinitionParse Host: Target definition syntax error
+0x29 TargetDefinitionParameter Host: Target definition parameter of the wrong type or value
+0x2a TargetDefinitionFieldCount Host: Target definition field count does not match NUMBER_OF_FIELDS
+0x2b TargetDefinitionSetCount Host: Target definition set count does not match NUMBER_OF_SETS
+0x30 InvalidIndex Host: Invalid index
+0x31 InvalidSheetIndex Host: Invalid sheet index
+0x32 InvalidGridIndex Host: Invalid grid index
+0x33 InvalidMarkIndex Host: Invalid alignment mark index
+0x34 InvalidFieldIndex Host: Invalid reporting field index
+0x38 ScanAlignment Host: Scan or alignment error
+0x39 MaxOffset Driver: Mid-scan alignment correction too large
+0x3a NoEdge Driver: No alignment edge found in the scan data
+0x3b AlignmentFailed Driver: Target could not be aligned
+0x3c ScanCancelled Host: Scan cancelled by a command or by the button
+0x3d MarkNotFound Driver: Alignment mark not found in the scan data
+0x3e GridUndefined Host: Grid undefined
+0x3f MarkUndefined Host: Alignment mark undefined
+0x40 AlignOnMarkFailed Host: Align on mark failed
+0x41 AlignOnMarksFailed Host: Align on marks failed
+0x42 AlignOnPatchFailed Host: Align on patch failed
+0x43 AlignOnPatchesFailed Host: Align on patches failed
+0x44 ScanGridFailed Host: Scan grid failed
+0x45 ScanGridAlignFailed Host: Scan grid with alignment failed
+0x46 CalibrationFailed Host: Calibration failed during target scan
+0x47 BackerVerify Driver: Backer verification failed
+0x48 UvVerify Driver: UV filter verification failed
+0x49 BadTolerance Driver: Unknown tolerance name
+0x4a OrientationMismatch Host: Positional accuracy scan on a grid of more than one row and column
+0x4b AlignmentDiagonal Host: Alignment stream attempted on a diagonal
+0x4c BarcodeReadFailed Host: Barcode could not be read
+0x4d BarcodeUndefined Host: Barcode undefined
+";
+
+    #[test]
+    fn every_named_code_keeps_its_code_origin_and_message() {
+        let table: Vec<String> = InstrumentStatus::NAMED
+            .iter()
+            .map(|status| {
+                format!(
+                    "{:#04x} {status:?} {:?}: {}",
+                    status.code(),
+                    status.origin(),
+                    status.message()
+                )
+            })
+            .collect();
+        assert_eq!(table, PINNED_TABLE.lines().collect::<Vec<_>>());
+        let unlisted = InstrumentStatus::Unlisted(0x50);
+        assert_eq!((unlisted.code(), unlisted.origin()), (0x50, StatusOrigin::Unknown));
     }
 }
