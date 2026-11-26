@@ -251,7 +251,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
         for (column, patch) in patches.iter().enumerate() {
             let name = format!("letter.row{row}.patch.{column}");
             let spectrum = patch.map_or_else(Spectrum::default, |patch| patch.spectrum);
-            assert_close(&name, spectrum.as_array(), &GOLDEN.values(&name));
+            assert_close(&name, spectrum.fractions().as_array(), &GOLDEN.values(&name));
             let percent = spectrum[Band::WHITE_BASELINE] * 100.0;
             let difference = (percent - REFERENCE_560[row][column]).abs();
             largest = largest.max(difference);

@@ -73,7 +73,7 @@ fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample)
     for (index, sample) in samples.iter().enumerate() {
         let name = format!("{prefix}.{index}");
         if GOLDEN.has(&name) {
-            check_after_solve(&name, reflectance(sample).as_array());
+            check_after_solve(&name, reflectance(sample).fractions().as_array());
             compared += 1;
         }
     }

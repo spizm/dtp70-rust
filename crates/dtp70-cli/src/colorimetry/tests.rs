@@ -11,18 +11,26 @@ use super::*;
 const REFERENCE_LIMIT: f64 = 1.0e-8;
 
 /// The three reference spectra, in percent.
-fn reference_percent(which: usize) -> [f64; Band::COUNT] {
-    std::array::from_fn(|i| match which {
-        0 => 10.0 + 5.0 * i as f64,
-        1 => {
-            if i == 7 {
-                90.0
-            } else {
-                5.0
+fn reference_percent(which: usize) -> PerBand<f64> {
+    PerBand::from_fn(|band| {
+        let i = band.index();
+        match which {
+            0 => 10.0 + 5.0 * i as f64,
+            1 => {
+                if i == 7 {
+                    90.0
+                } else {
+                    5.0
+                }
             }
+            _ => 50.0 + 40.0 * ((i * 7) % 5) as f64 / 4.0 - 20.0,
         }
-        _ => 50.0 + 40.0 * ((i * 7) % 5) as f64 / 4.0 - 20.0,
     })
+}
+
+/// A spectrum of the same fraction in every band.
+fn flat(fraction: f64) -> Spectrum {
+    Spectrum::from(PerBand::new([fraction; Band::COUNT]))
 }
 
 fn spectrum(which: usize) -> Spectrum {
@@ -47,7 +55,7 @@ fn xyz_matches_argyll_xsp2cie() {
 
 #[test]
 fn perfect_diffuser_is_d50_white() {
-    let xyz = Spectrum::new([1.0; Band::COUNT]).to_xyz();
+    let xyz = flat(1.0).to_xyz();
     assert!((xyz.y - 100.0).abs() < 1.0e-9, "Y {}", xyz.y);
     // D50 white from the ICC specification, percent.
     assert!((xyz.x - 96.42).abs() < 0.5, "X {}", xyz.x);
@@ -56,38 +64,38 @@ fn perfect_diffuser_is_d50_white() {
 
 #[test]
 fn flat_spectrum_scales_y() {
-    let xyz = Spectrum::new([0.8; Band::COUNT]).to_xyz();
+    let xyz = flat(0.8).to_xyz();
     assert!((xyz.y - 80.0).abs() < 1.0e-9);
 }
 
 #[test]
 fn clamping_sets_negative_components_to_zero() {
-    let fractions = std::array::from_fn(|i| if i < 6 { -0.5 } else { 0.01 });
-    let s = Spectrum::new(fractions);
+    let s = Spectrum::from(PerBand::from_fn(|band| if band.index() < 6 { -0.5 } else { 0.01 }));
     assert!(s.to_xyz_unclamped().z < 0.0);
     assert_eq!(s.to_xyz().z, 0.0);
 }
 
 #[test]
 fn non_finite_spectra_are_detected() {
-    let mut values = [0.5; Band::COUNT];
-    assert!(Spectrum::new(values).is_finite());
-    values[3] = f64::NAN;
-    assert!(!Spectrum::new(values).is_finite());
+    let mut values = PerBand::new([0.5; Band::COUNT]);
+    assert!(Spectrum::from(values).is_finite());
+    values[Band::ALL[3]] = f64::NAN;
+    assert!(!Spectrum::from(values).is_finite());
 }
 
 #[test]
 fn percent_and_fraction_round_trip() {
     let s = spectrum(2);
-    for (a, b) in s.percent().iter().zip(reference_percent(2)) {
+    for (a, b) in s.percent().values().zip(reference_percent(2).values()) {
         assert!((a - b).abs() < 1.0e-12);
     }
 }
 
 #[test]
 fn wavelengths() {
-    let w = band_wavelengths_nm();
-    assert_eq!((w[0], w[1], w[15]), (400.0, 420.0, 700.0));
+    let [first, second, .., last] = Band::ALL.map(|band| Nanometres::from(band).get());
+    assert_eq!((first, second, last), (400.0, 420.0, 700.0));
+    assert_eq!((FIRST_BAND.get(), LAST_BAND.get()), (400.0, 700.0));
 }
 
 /// Argyll's `xspec_convert_xrga()` (unpolarised) for the reference spectra:
@@ -513,7 +521,7 @@ const REFERENCE_XRGA: [(usize, CalibrationStandard, CalibrationStandard, [f64; B
 fn conversions_match_argyll() {
     for (which, from, to, bands) in REFERENCE_XRGA {
         let converted = spectrum(which).convert_standard(from, to).percent();
-        for (band, (got, want)) in converted.iter().zip(bands).enumerate() {
+        for (band, (got, want)) in converted.values().zip(bands).enumerate() {
             assert!(
                 (got - want).abs() <= REFERENCE_LIMIT,
                 "spectrum {which} {from}->{to} band {band}: {got} vs {want}"
@@ -537,7 +545,7 @@ fn round_trip_of_a_ramp_is_close_to_identity() {
         for to in [Xrdi, Gmdi, Xrga] {
             let ramp = spectrum(0);
             let back = ramp.convert_standard(from, to).convert_standard(to, from);
-            for (a, b) in back.percent().iter().zip(ramp.percent()) {
+            for (a, b) in back.percent().values().zip(ramp.percent().values()) {
                 assert!((a - b).abs() <= 5.0e-3, "{from}->{to}: {a} vs {b}");
             }
         }

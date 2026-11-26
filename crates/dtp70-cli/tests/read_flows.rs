@@ -8,7 +8,8 @@ use common::flow::{
     run_with_environment,
 };
 use dtp70::sim::{
-    Injection, Matcher, PrintedChart, Sheet, SimulatedInstrument, Trigger, synthetic_patch,
+    Injection, Matcher, PrintedChart, Reflectance, Sheet, SimulatedInstrument, Trigger,
+    synthetic_patch,
 };
 use dtp70_cli::cgats::Document;
 use dtp70_cli::chart::Chart;
@@ -36,15 +37,15 @@ fn assert_matches_truth(
     chart: &Chart,
     text: &str,
     pages_read: &[usize],
-    truth: impl Fn(usize, usize) -> [f64; 16],
+    truth: impl Fn(usize, usize) -> Reflectance,
 ) {
     let resumed = partial::resume(chart, text, CalibrationStandard::Xrdi).unwrap();
     for &sheet in pages_read {
         assert!(resumed.measurement.is_sheet_complete(chart, sheet), "sheet {sheet}");
         for (cell, &patch) in chart.sheet_patch_indexes(sheet).iter().enumerate() {
             let reading = resumed.measurement.reading(patch).unwrap();
-            let printed = Spectrum::new(truth(sheet, cell));
-            for (got, want) in reading.spectrum.percent().iter().zip(printed.percent()) {
+            let printed = Spectrum::from(truth(sheet, cell));
+            for (got, want) in reading.spectrum.percent().values().zip(printed.percent().values()) {
                 assert!(
                     (got - want).abs() < SPECTRUM_LIMIT_PERCENT,
                     "sheet {sheet} patch {cell}: spectrum {got} against {want}"
@@ -62,8 +63,8 @@ fn assert_matches_truth(
 }
 
 /// The truth of the Letter calibration sheet the simulated instrument holds by default.
-fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
-    synthetic_patch(cell % 6, cell / 6, 0).into_array()
+fn calsheet_truth(_sheet: usize, cell: usize) -> Reflectance {
+    synthetic_patch(cell % 6, cell / 6, 0)
 }
 
 /// The truth of a sheet printed by [`printed_sheet`]: grey of the chart's expected lightness.
@@ -76,11 +77,11 @@ fn calsheet_truth(_sheet: usize, cell: usize) -> [f64; 16] {
     clippy::indexing_slicing,
     reason = "a test helper: a failure stops the test where it happens"
 )]
-fn printed_truth(chart: &Chart) -> impl Fn(usize, usize) -> [f64; 16] + '_ {
+fn printed_truth(chart: &Chart) -> impl Fn(usize, usize) -> Reflectance + '_ {
     move |sheet, cell| {
         let patch = chart.sheet_patch_indexes(sheet)[cell];
         let y = chart.patches()[patch].expected_xyz.unwrap().y;
-        [printed_fraction(y); 16]
+        Reflectance::new([printed_fraction(y); 16])
     }
 }
 
@@ -397,7 +398,7 @@ fn a_wrong_sheet_can_be_kept_or_given_up() {
     let first = kept.measurement.reading(chart.sheet_patch_indexes(0)[0]).unwrap();
     let expected =
         printed_fraction(chart.patches()[chart.sheet_patch_indexes(1)[0]].expected_xyz.unwrap().y);
-    assert!((first.spectrum.as_array()[3] - expected).abs() < 0.003);
+    assert!((first.spectrum.fractions().as_array()[3] - expected).abs() < 0.003);
 
     // `q` gives up: nothing is kept, the sheet is ejected, the status is "user abort".
     let keys = ScriptedConsole::new().start(Key::Enter).answer(Key::Char('q'));
@@ -762,13 +763,14 @@ fn the_calibration_standard_is_named_and_converted_in_the_result() {
     let chart = Chart::parse(&calsheet_text()).unwrap();
     let written = partial::resume(&chart, &text, CalibrationStandard::Xrga).unwrap();
     let distance = |a: &Spectrum, b: &Spectrum| {
-        a.percent().iter().zip(b.percent()).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+        let (a, b) = (a.percent(), b.percent());
+        a.values().zip(b.values()).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
     };
     for (cell, &patch) in chart.sheet_patch_indexes(0).iter().enumerate() {
-        let native = Spectrum::new(calsheet_truth(0, cell));
+        let native = Spectrum::from(calsheet_truth(0, cell));
         let xrga = native.convert_standard(CalibrationStandard::Xrdi, CalibrationStandard::Xrga);
         let got = written.measurement.reading(patch).unwrap().spectrum;
-        for (got, want) in got.percent().iter().zip(xrga.percent()) {
+        for (got, want) in got.percent().values().zip(xrga.percent().values()) {
             assert!((got - want).abs() < SPECTRUM_LIMIT_PERCENT, "patch {cell}: {got} {want}");
         }
         assert!(distance(&got, &xrga) < distance(&got, &native), "patch {cell} is not converted");

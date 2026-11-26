@@ -48,7 +48,7 @@ impl Rng {
 
 /// A flat spectrum.
 fn flat(value: f64) -> Spectrum {
-    Spectrum::new([value; Band::COUNT])
+    Spectrum::from(PerBand::new([value; Band::COUNT]))
 }
 
 /// A generated row: columns of uniform patches, each `ratio` brighter than the one

@@ -11,40 +11,41 @@
 //! Lagrange cubic resampling, negative results clamped to 0), so values
 //! agree with what `chartread` writes to a `.ti3`.
 
+mod nanometres;
 mod standard;
 mod tables;
 
 use dtp70::Band;
+use dtp70::spectral::PerBand;
 
+pub(crate) use nanometres::Nanometres;
 pub use standard::{CalibrationStandard, UnknownCalibrationStandard};
 
-/// Wavelength of the first band, nm: [`Band::FIRST_NM`] for the maths.
-pub(crate) const FIRST_BAND_NM: f64 = Band::FIRST_NM as f64;
+/// Wavelength of the first band: [`Band::FIRST_NM`] for the maths.
+pub(crate) const FIRST_BAND: Nanometres = Nanometres::new(Band::FIRST_NM as f64);
 
-/// Spacing of the bands, nm: [`Band::STEP_NM`] for the maths.
-pub(crate) const BAND_SPACING_NM: f64 = Band::STEP_NM as f64;
+/// Spacing of the bands: [`Band::STEP_NM`] for the maths.
+const BAND_SPACING: Nanometres = Nanometres::new(Band::STEP_NM as f64);
 
-/// Wavelength of the last band, nm.
-pub(crate) const LAST_BAND_NM: f64 = FIRST_BAND_NM + BAND_SPACING_NM * (Band::COUNT - 1) as f64;
-
-/// The wavelength of every band, nm: 400, 420, ... 700.
-#[must_use]
-pub(crate) fn band_wavelengths_nm() -> [f64; Band::COUNT] {
-    Band::ALL.map(|band| f64::from(band.wavelength_nm()))
-}
+/// Wavelength of the last band.
+pub(crate) const LAST_BAND: Nanometres =
+    Nanometres::new(FIRST_BAND.get() + BAND_SPACING.get() * (Band::COUNT - 1) as f64);
 
 /// Percent in a fraction. Spectra in files and XYZ are in percent; spectra
 /// in memory are fractions.
 const PERCENT_PER_FRACTION: f64 = 100.0;
 
-/// First wavelength of the observer tables, nm. They have 1 nm steps.
-const OBSERVER_FIRST_NM: f64 = 360.0;
+/// First wavelength of the observer tables.
+const OBSERVER_FIRST: Nanometres = Nanometres::new(360.0);
 
-/// First wavelength of the D50 table, nm.
-const ILLUMINANT_FIRST_NM: f64 = 300.0;
+/// Spacing of the observer tables.
+const OBSERVER_SPACING: Nanometres = Nanometres::new(1.0);
 
-/// Last wavelength of the D50 table, nm. The table has 5 nm steps.
-const ILLUMINANT_LAST_NM: f64 = 830.0;
+/// First wavelength of the D50 table.
+const ILLUMINANT_FIRST: Nanometres = Nanometres::new(300.0);
+
+/// Last wavelength of the D50 table. The table has 5 nm steps.
+const ILLUMINANT_LAST: Nanometres = Nanometres::new(830.0);
 
 /// The D50 table is 100 at 560 nm; this divides that out.
 const ILLUMINANT_NORM: f64 = 100.0;
@@ -59,8 +60,8 @@ pub use dtp70::Spectrum;
 /// science; this trait adds the conversion between calibration standards,
 /// the XYZ and the percent scale the files use.
 pub trait SpectrumExt {
-    /// The reflectance in percent, band 0 (400 nm) first.
-    fn percent(&self) -> [f64; Band::COUNT];
+    /// The reflectance of each band in percent.
+    fn percent(&self) -> PerBand<f64>;
 
     /// Whether every value is finite. A spectrum from the instrument always
     /// is; a value read from a file may not be.
@@ -89,21 +90,21 @@ pub trait SpectrumExt {
 
 /// A spectrum from reflectance in percent (100 is a perfect diffuser).
 #[must_use]
-pub(crate) fn spectrum_from_percent(percent: [f64; Band::COUNT]) -> Spectrum {
-    Spectrum::new(percent.map(|value| value / PERCENT_PER_FRACTION))
+pub(crate) fn spectrum_from_percent(percent: PerBand<f64>) -> Spectrum {
+    Spectrum::from(percent.map(|value| value / PERCENT_PER_FRACTION))
 }
 
 impl SpectrumExt for Spectrum {
-    fn percent(&self) -> [f64; Band::COUNT] {
-        self.as_array().map(|value| value * PERCENT_PER_FRACTION)
+    fn percent(&self) -> PerBand<f64> {
+        self.fractions().map(|value| value * PERCENT_PER_FRACTION)
     }
 
     fn is_finite(&self) -> bool {
-        self.as_array().iter().all(|value| value.is_finite())
+        self.fractions().values().all(|value| value.is_finite())
     }
 
     fn convert_standard(&self, from: CalibrationStandard, to: CalibrationStandard) -> Spectrum {
-        Spectrum::new(standard::convert(self.as_array(), from, to))
+        Spectrum::from(standard::convert(self.fractions(), from, to))
     }
 
     fn to_xyz_unclamped(&self) -> Xyz {
@@ -111,14 +112,14 @@ impl SpectrumExt for Spectrum {
         let mut white_sum = 0.0;
         let observer = tables::OBSERVER_X.iter().zip(&tables::OBSERVER_Y).zip(&tables::OBSERVER_Z);
         for (index, ((x_bar, y_bar), z_bar)) in observer.enumerate() {
-            let wavelength_nm = OBSERVER_FIRST_NM + index as f64;
+            let wavelength = OBSERVER_FIRST + OBSERVER_SPACING * index as f64;
             let illuminant = interpolate_linear(
                 &tables::ILLUMINANT_D50,
-                ILLUMINANT_FIRST_NM,
-                ILLUMINANT_LAST_NM,
-                wavelength_nm,
+                ILLUMINANT_FIRST,
+                ILLUMINANT_LAST,
+                wavelength,
             ) / ILLUMINANT_NORM;
-            let sample = at_wavelength(self.as_array(), wavelength_nm);
+            let sample = at_wavelength(self.fractions(), wavelength);
             for (sum, bar) in weighted_sum.iter_mut().zip([x_bar, y_bar, z_bar]) {
                 *sum += illuminant * bar * sample;
             }
@@ -131,11 +132,8 @@ impl SpectrumExt for Spectrum {
 
 /// The Lagrange cubic through the four bands around a wavelength; the
 /// wavelength is held to 400..700 nm first, so the ends keep their value.
-fn at_wavelength(fractions: &[f64; Band::COUNT], wavelength_nm: f64) -> f64 {
-    let wavelength_nm = wavelength_nm.clamp(FIRST_BAND_NM, LAST_BAND_NM);
-    let position = (wavelength_nm - FIRST_BAND_NM) / (LAST_BAND_NM - FIRST_BAND_NM)
-        * (Band::COUNT as f64 - 1.0);
-    lagrange_cubic(fractions, FIRST_BAND_NM, BAND_SPACING_NM, position, wavelength_nm)
+fn at_wavelength(fractions: &PerBand<f64>, wavelength: Nanometres) -> f64 {
+    lagrange_cubic(fractions, wavelength.clamp(FIRST_BAND, LAST_BAND))
 }
 
 /// The whole number of bands at or below a position in band units; 0 for a
@@ -149,12 +147,17 @@ fn band_index(position: f64) -> usize {
     position.max(0.0).floor() as usize
 }
 
-/// Linear interpolation of an evenly spaced table; a wavelength outside the
-/// range takes the end value.
-fn interpolate_linear(table: &[f64], first_nm: f64, last_nm: f64, wavelength_nm: f64) -> f64 {
-    let wavelength_nm = wavelength_nm.clamp(first_nm, last_nm);
+/// Linear interpolation of an evenly spaced table from `first` to `last`; a
+/// wavelength outside the range takes the end value.
+fn interpolate_linear(
+    table: &[f64],
+    first: Nanometres,
+    last: Nanometres,
+    wavelength: Nanometres,
+) -> f64 {
+    let wavelength = wavelength.clamp(first, last);
     let last_index = table.len().saturating_sub(1);
-    let position = (wavelength_nm - first_nm) / (last_nm - first_nm) * last_index as f64;
+    let position = (wavelength - first) / (last - first) * last_index as f64;
     let base = band_index(position).min(last_index.saturating_sub(1));
     let weight = position - base as f64;
     match table.get(base..base + 2) {
@@ -163,30 +166,20 @@ fn interpolate_linear(table: &[f64], first_nm: f64, last_nm: f64, wavelength_nm:
     }
 }
 
-/// Lagrange cubic interpolation through the four points around `position`
-/// (in band units from the first value): the middle two points where there
-/// are two on each side, else the first or last four, which extrapolates the
-/// cubic by up to one band at the ends of the table.
-///
-/// `values` is an evenly spaced table starting at `first_nm` with `spacing_nm`
-/// between entries; `wavelength_nm` is where to evaluate.
-pub(crate) fn lagrange_cubic(
-    values: &[f64],
-    first_nm: f64,
-    spacing_nm: f64,
-    position: f64,
-    wavelength_nm: f64,
-) -> f64 {
-    let highest_base = values.len().saturating_sub(3).max(1);
-    let base = band_index(position).max(1).min(highest_base);
-    let Some(&[y0, y1, y2, y3]) =
-        base.checked_sub(1).and_then(|start| values.get(start..start + 4))
-    else {
+/// Lagrange cubic interpolation of per-band values at a wavelength, through
+/// the four bands around it: the middle two bands where there are two on each
+/// side, else the first or last four, which extrapolates the cubic by up to
+/// one band at the ends.
+pub(crate) fn lagrange_cubic(values: &PerBand<f64>, wavelength: Nanometres) -> f64 {
+    let position =
+        (wavelength - FIRST_BAND) / (LAST_BAND - FIRST_BAND) * (Band::COUNT as f64 - 1.0);
+    let base = band_index(position).clamp(1, Band::COUNT - 3);
+    let Some(&[y0, y1, y2, y3]) = values.as_array().get(base - 1..base + 3) else {
         return 0.0;
     };
-    let x = |j: usize| first_nm + (base - 1 + j) as f64 * spacing_nm;
+    let x = |j: usize| (FIRST_BAND + BAND_SPACING * (base - 1 + j) as f64).get();
     let (x0, x1, x2, x3) = (x(0), x(1), x(2), x(3));
-    let w = wavelength_nm;
+    let w = wavelength.get();
     y0 * (w - x1) * (w - x2) * (w - x3) / ((x0 - x1) * (x0 - x2) * (x0 - x3))
         + y1 * (w - x0) * (w - x2) * (w - x3) / ((x1 - x0) * (x1 - x2) * (x1 - x3))
         + y2 * (w - x0) * (w - x1) * (w - x3) / ((x2 - x0) * (x2 - x1) * (x2 - x3))
