@@ -134,19 +134,19 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
         None => Err(not_read(Constant::PlaqueReflectance)),
     };
     log_rejected(&plaque);
-    let uv_zero = soft(instrument, |i| i.uv_ratio(UvRatioIndex::Zero), "UR 00")?;
-    let uv_one = soft(instrument, |i| i.uv_ratio(UvRatioIndex::One), "UR 01")?;
+    let uv_zero = instrument.soft_query(|i| i.uv_ratio(UvRatioIndex::Zero), "UR 00")?;
+    let uv_one = instrument.soft_query(|i| i.uv_ratio(UvRatioIndex::One), "UR 01")?;
     let uv_references = uv_zero.zip(uv_one).map(|(zero, one)| UvReferences::from_raw(zero, one));
     if let Some(references) = uv_references {
         debug!("UR 00 = {}, UR 01 = {}", references.zero, references.one);
     }
     let cross_talk = load_cross_talk(instrument)?;
     log_rejected(&cross_talk);
-    let lamp_temperature = soft(instrument, Instrument::lamp_temperature, "MT")?;
+    let lamp_temperature = instrument.soft_query(Instrument::lamp_temperature, "MT")?;
     if let Some(temperature) = lamp_temperature {
         info!("lamp temperature: {temperature}");
     }
-    let lamp_usage = soft(instrument, Instrument::lamp_usage, "GG 00")?;
+    let lamp_usage = instrument.soft_query(Instrument::lamp_usage, "GG 00")?;
     if let Some(usage) = lamp_usage {
         info!("lamp usage counter: {usage}");
     }
@@ -176,7 +176,7 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
 fn load_scale<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<Result<ScaleFactors, CalibrationError>, Error> {
-    let Some(raw) = soft(instrument, Instrument::scale_factors, "SF")? else {
+    let Some(raw) = instrument.soft_query(Instrument::scale_factors, "SF")? else {
         return Ok(Err(not_read(Constant::ScaleFactors)));
     };
     let scale = ScaleFactors::from_raw(raw.x, raw.y).map_err(CalibrationError::from);
@@ -195,14 +195,14 @@ fn load_scale<T: Transport, C: Clock>(
 fn load_cross_talk<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
 ) -> Result<Result<CrossTalk, CalibrationError>, Error> {
-    let Some(size) = soft(instrument, Instrument::blob_size, "GC size")? else {
+    let Some(size) = instrument.soft_query(Instrument::blob_size, "GC size")? else {
         return Ok(Err(not_read(Constant::CrossTalk)));
     };
     debug!("GC blob size {size}");
     if size < CROSS_TALK_MATRIX_BYTES {
         return Ok(Err(CalibrationError::BlobTooSmall { size }));
     }
-    let Some(blob) = soft(instrument, |i| i.read_blob(0, size), "GC read")? else {
+    let Some(blob) = instrument.soft_query(|i| i.read_blob(0, size), "GC read")? else {
         return Ok(Err(not_read(Constant::CrossTalk)));
     };
     let start = blob.len().saturating_sub(usize::from(CROSS_TALK_MATRIX_BYTES));
@@ -223,30 +223,12 @@ fn query_channels<T: Transport, C: Clock, V>(
     let mut values = Vec::with_capacity(Band::COUNT);
     for band in Band::ALL {
         let what = format!("{mnemonic} {}", band.wavelength_nm());
-        match soft(instrument, |i| query(i, band), &what)? {
+        match instrument.soft_query(|i| query(i, band), &what)? {
             Some(value) => values.push(value),
             None => return Ok(None),
         }
     }
     Ok(<[V; Band::COUNT]>::try_from(values).ok())
-}
-
-/// An optional query: its value, or `None` if it failed with the session alive (logged).
-fn soft<T: Transport, C: Clock, V>(
-    instrument: &mut Instrument<T, C>,
-    query: impl FnOnce(&mut Instrument<T, C>) -> Result<V, Error>,
-    what: &str,
-) -> Result<Option<V>, Error> {
-    match query(instrument) {
-        Ok(value) => Ok(Some(value)),
-        Err(error) => {
-            if let Some(death) = instrument.link().death() {
-                return Err(death.clone().into());
-            }
-            debug!("{what} failed ({error}), not loaded");
-            Ok(None)
-        }
-    }
 }
 
 const fn not_read(constant: Constant) -> CalibrationError {

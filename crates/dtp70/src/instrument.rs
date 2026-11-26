@@ -21,7 +21,7 @@ use log::debug;
 pub use crate::link::EventLog;
 
 use crate::error::{Error, FatalError, ProtocolError};
-use crate::link::{Drained, Link, MaybeReply, Reply, StreamEnd};
+use crate::link::{Drained, Link, MaybeReply, Prepared, Reply, StreamEnd};
 use crate::mechanism::{Mechanism, Outcome, Setting, SheetAtStart};
 use crate::protocol::command::{
     ALIGNMENT_RECORD_BYTES, AlignmentRecord, AlignmentScan, Command, CommandForm, EjectSheet,
@@ -81,6 +81,27 @@ fn record_drained(mechanism: &mut Mechanism, led: &mut Option<LedState>, drained
             Drained::StaleReply { .. } => mechanism.apply_stale_reply(),
         }
     }
+}
+
+/// Steps 1 to 3 of the route: refuses on a dead session, drains and records the frames
+/// left in the receive buffer, then checks the guards for `request`. Returns the link
+/// ready to send. On an error nothing is sent.
+///
+/// It takes the instrument's fields one by one so that the link stays borrowed for the
+/// send while the mechanism record is updated before it.
+fn guarded<'a, T: Transport, C: Clock>(
+    link: &'a mut Link<T, C>,
+    mechanism: &mut Mechanism,
+    led: &mut Option<LedState>,
+    request: &Request,
+) -> Result<Prepared<'a, T, C>, Error> {
+    let prepared = link.prepare()?;
+    record_drained(mechanism, led, prepared.drained());
+    if let Err(refusal) = mechanism.check(request) {
+        debug!("{request} refused: {refusal}");
+        return Err(refusal.into());
+    }
+    Ok(prepared)
 }
 
 /// Records an event. A button hold also resets the LED (the firmware set it idle), so the
@@ -192,6 +213,56 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         self.link.is_dead()
     }
 
+    /// Refuses on a dead session, before anything is sent. Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SessionDead`] with the failure that killed the session.
+    pub(crate) fn ensure_alive(&self) -> Result<(), Error> {
+        match self.link.death() {
+            Some(cause) => Err(Error::SessionDead(cause.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Checks, after an operation that tolerates failures, that the session did not die
+    /// under it. Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// The failure that killed the session, as the command it killed reported it
+    /// ([`Error::Transport`] or [`Error::Protocol`]), not [`Error::SessionDead`]: the
+    /// operation that ends with this check is the one the session died under.
+    pub(crate) fn ensure_survived(&self) -> Result<(), Error> {
+        match self.link.death() {
+            Some(cause) => Err(Error::from(cause.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Runs a query whose failure is tolerated unless the session died: its value, or
+    /// `None` if it failed with the session alive (logged as `what` not loaded). Sends
+    /// what `query` sends.
+    ///
+    /// # Errors
+    ///
+    /// The failure that killed the session, if the query or one before it did (as
+    /// [`Self::ensure_survived`]).
+    pub(crate) fn soft_query<V>(
+        &mut self,
+        query: impl FnOnce(&mut Self) -> Result<V, Error>,
+        what: &str,
+    ) -> Result<Option<V>, Error> {
+        match query(self) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) => {
+                self.ensure_survived()?;
+                debug!("{what} failed ({error}), not loaded");
+                Ok(None)
+            }
+        }
+    }
+
     /// The clock's time.
     #[must_use]
     pub fn now(&self) -> Duration {
@@ -274,13 +345,12 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     /// [`Error::Protocol`] for a reply of the wrong length or an unexpected status.
     pub fn command<F: CommandForm>(&mut self, form: F) -> Result<F::Reply, Error> {
         let command: Command = form.into();
-        let request = Request::Command(command);
-        let prepared = self.link.prepare()?;
-        record_drained(&mut self.mechanism, &mut self.led, prepared.drained());
-        if let Err(refusal) = self.mechanism.check(&request) {
-            debug!("{request} refused: {refusal}");
-            return Err(refusal.into());
-        }
+        let prepared = guarded(
+            &mut self.link,
+            &mut self.mechanism,
+            &mut self.led,
+            &Request::Command(command),
+        )?;
         let reply = prepared.exchange(&command)?;
         self.finish(form, &command, &reply)
     }
@@ -350,12 +420,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
     fn stream<const N: usize>(&mut self, stream: StreamCommand) -> Result<Vec<[u8; N]>, Error> {
         let request = Request::Stream(stream);
         let mnemonic = stream.mnemonic();
-        let prepared = self.link.prepare()?;
-        record_drained(&mut self.mechanism, &mut self.led, prepared.drained());
-        if let Err(refusal) = self.mechanism.check(&request) {
-            debug!("{request} refused: {refusal}");
-            return Err(refusal.into());
-        }
+        let prepared = guarded(&mut self.link, &mut self.mechanism, &mut self.led, &request)?;
         self.mechanism.note_stream_sent(&stream);
         let reply = prepared.stream(&stream)?;
         for event in &reply.events {

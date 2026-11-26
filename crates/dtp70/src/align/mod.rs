@@ -46,8 +46,7 @@ use crate::chart::{APERTURE_MM, Chart, ChartPoint};
 use crate::error::{AlignmentAxis, AlignmentError, CalibrationError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{
-    HeadPosition, MOVE_UNCERTAINTY_TICKS, Mechanism, Refusal, X_MAX, X_MIN,
-    x_outside_travel_after_move,
+    HeadPosition, Mechanism, Refusal, x_outside_travel_after_move, x_travel_after_move,
 };
 use crate::operator::Operator;
 use crate::options::Tolerances;
@@ -87,16 +86,6 @@ const TOP_EDGE_PROBE_MULTIPLES: [f64; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0
 /// Passes of the top-edge search (the 20 mm window, then 40 mm); the window is doubled
 /// after each. On an empty feeder the 16 scans take about 14 s from the grip to the `EP`.
 const TOP_EDGE_SEARCH_PASSES: usize = 2;
-
-/// Lowest head X a move to a chart point may aim for: one tick inside the travel.
-fn x_min_after_move() -> i32 {
-    X_MIN.get() + i32::try_from(MOVE_UNCERTAINTY_TICKS).unwrap_or(0)
-}
-
-/// Highest head X a move to a chart point may aim for: one tick inside the travel.
-fn x_max_after_move() -> i32 {
-    X_MAX.get() - i32::try_from(MOVE_UNCERTAINTY_TICKS).unwrap_or(0)
-}
 
 /// Ticks from a wide integer, saturating: a value beyond the `i32` range is refused by
 /// the move guards' magnitude limit.
@@ -470,8 +459,8 @@ fn plan_window(mapping: &ChartMapping, mechanism: &Mechanism, window: EdgeWindow
             high_x,
             start_y,
             end_y,
-            min_x: XTicks::new(x_min_after_move()),
-            max_x: XTicks::new(x_max_after_move()),
+            min_x: *x_travel_after_move().start(),
+            max_x: *x_travel_after_move().end(),
             ceiling: mechanism.y_ceiling(),
         });
     }
@@ -520,7 +509,9 @@ fn scan_forward_offset_pair<T: Transport, C: Clock>(
         return Err(Refusal::PositionUnknown { command: Mnemonic::As }.into());
     };
     let window_start_x = head_x.get().saturating_sub(RUNUP_TICKS);
-    let room = window_start_x.saturating_sub(i32::from(steps)).saturating_sub(x_min_after_move());
+    let room = window_start_x
+        .saturating_sub(i32::from(steps))
+        .saturating_sub(x_travel_after_move().start().get());
     let runout = if room < RUNUP_TICKS {
         info!(
             " Edge scan run-out shortened to {} ticks by the X travel limit (window from X \

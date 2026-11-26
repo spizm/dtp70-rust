@@ -1,7 +1,7 @@
 //! The session around the pages: start-up, the LED and the button, the trigger wait, page
 //! start and finish, abort checks, and the close.
 //!
-//! Everything here works on an [`Instrument`] the caller
+//! Everything here works on an [`Instrument`](crate::instrument::Instrument) the caller
 //! owns, with the session's [`Options`](crate::options::Options) and, where the
 //! application is asked, an [`Operator`](crate::operator::Operator). The layers above
 //! call it in this order:
@@ -32,6 +32,8 @@
 mod page;
 mod panel;
 mod start;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use page::{
     abandon_page, check_abort, eject_again_after_failed_eject, finish_page, start_page,
@@ -43,19 +45,11 @@ pub(crate) use start::{
 };
 
 use crate::error::Error;
-use crate::instrument::Instrument;
 use crate::protocol::status::InstrumentStatus;
-use crate::transport::{Clock, Transport};
 
 /// Whether `result` is a reply with status 0x14 ("aborted by user"): the answer to a
 /// command pending during a button hold, and to every command for a few seconds after
 /// it.
 fn is_user_abort_status<R>(result: &Result<R, Error>) -> bool {
     matches!(result, Err(Error::Instrument { status: InstrumentStatus::UserAbort, .. }))
-}
-
-/// The error that killed the session, if it is dead: what an operation reports when the
-/// session died under it.
-fn death_error<T: Transport, C: Clock>(instrument: &Instrument<T, C>) -> Option<Error> {
-    instrument.link().death().cloned().map(Error::from)
 }
