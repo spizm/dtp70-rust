@@ -29,8 +29,7 @@ use log::{debug, trace, warn};
 use crate::error::{Error, FatalError};
 use crate::protocol::command::{Command, Request, StreamCommand};
 use crate::protocol::event::{Event, Token};
-use crate::protocol::frame::{self, COMMAND_ID, Reassembler, ReceivedFrame, STREAM_ID};
-use crate::protocol::status::{InstrumentStatus, STATUS_EVENT, STATUS_OK};
+use crate::protocol::frame::{self, FrameKind, FrameStatus, Reassembler, ReceivedFrame};
 use crate::transport::{Clock, PACKET_SIZE, Transport, TransportError};
 
 /// USB write timeout. A write that does not finish promptly means trouble; it is never
@@ -139,8 +138,8 @@ pub(crate) enum Drained {
     /// A reply no command was waiting for: the last exchange may have taken the wrong
     /// reply. It was dropped.
     StaleReply {
-        /// Its status byte.
-        status: u8,
+        /// Its status.
+        status: FrameStatus,
         /// Its payload length, bytes.
         length: usize,
     },
@@ -151,8 +150,8 @@ pub(crate) enum Drained {
 pub(crate) struct Reply {
     /// Events that arrived while the reply was awaited, in order.
     pub(crate) events: Vec<Event>,
-    /// The status byte.
-    pub(crate) status: u8,
+    /// Its status: [`FrameStatus::Ok`] or an error, never [`FrameStatus::Event`].
+    pub(crate) status: FrameStatus,
     /// The payload.
     pub(crate) payload: Vec<u8>,
 }
@@ -181,8 +180,8 @@ pub(crate) enum StreamEnd {
     /// A data frame with a non-zero status ended the stream (0x14: aborted). The link is
     /// in step.
     Failed {
-        /// The status byte.
-        status: u8,
+        /// The status: always [`FrameStatus::Error`].
+        status: FrameStatus,
     },
 }
 
@@ -340,13 +339,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
     pub(crate) fn read_reply(&mut self, timeout: Duration) -> Result<Reply, Error> {
         self.check_alive()?;
         let start = self.clock.now();
-        let mut events = Vec::new();
-        loop {
-            let frame = self.receive_fatal(start, timeout)?;
-            if let Some(reply) = self.take_if_reply(frame, &mut events) {
-                return Ok(reply);
-            }
-        }
+        self.receive_reply(start, timeout)
     }
 
     /// Reads a reply that may not come, sending nothing: the session start's read for a
@@ -399,22 +392,22 @@ impl<T: Transport, C: Clock> Link<T, C> {
 
     /// Classifies a frame and records its event.
     fn classify(&mut self, frame: &ReceivedFrame) -> Incoming {
-        if frame.status == STATUS_EVENT {
+        if frame.status == FrameStatus::Event {
             let token = Token::from_payload(&frame.payload);
-            let event = Event::from_frame(frame.reply_id, token);
+            let event = Event::from_frame(frame.kind, token);
             if let Some(event) = event {
                 self.events.record(event);
-                debug!("event {event:?} (id {:#04x})", frame.reply_id);
+                debug!("event {event:?} (id {:#04x})", frame.kind.byte());
             } else {
-                trace!("event id {:#04x} token {token:?}", frame.reply_id);
+                trace!("event id {:#04x} token {token:?}", frame.kind.byte());
             }
             return Incoming::Event(event);
         }
-        if frame.reply_id != COMMAND_ID {
+        if frame.kind != FrameKind::Reply {
             debug!(
                 "ignoring a frame for id {:#04x}, status {:#04x}, {} payload bytes",
-                frame.reply_id,
-                frame.status,
+                frame.kind.byte(),
+                frame.status.byte(),
                 frame.payload.len()
             );
             return Incoming::Other;
@@ -432,12 +425,12 @@ impl<T: Transport, C: Clock> Link<T, C> {
             }
             Incoming::Event(None) | Incoming::Other => None,
             Incoming::Reply => {
-                if frame.status == InstrumentStatus::UserAbort.code() {
+                if frame.status.is_user_abort() {
                     self.events.note_user_abort_status();
                 }
                 debug!(
                     "reply status {:#04x}, {} bytes [{}]",
-                    frame.status,
+                    frame.status.byte(),
                     frame.payload.len(),
                     Hex(&frame.payload)
                 );
@@ -466,7 +459,7 @@ impl<T: Transport, C: Clock> Link<T, C> {
                 Incoming::Reply => {
                     warn!(
                         "dropping a stale reply (status {:#04x}, [{}]); head position now unknown",
-                        frame.status,
+                        frame.status.byte(),
                         Hex(&frame.payload)
                     );
                     drained.push(Drained::StaleReply {
@@ -544,6 +537,19 @@ impl<T: Transport, C: Clock> Link<T, C> {
             }
         }
     }
+
+    /// Reads frames until a reply comes, within `timeout` from `start`. Events are
+    /// recorded and returned with it; frames for other ids are ignored. Every timeout is
+    /// fatal.
+    fn receive_reply(&mut self, start: Duration, timeout: Duration) -> Result<Reply, Error> {
+        let mut events = Vec::new();
+        loop {
+            let frame = self.receive_fatal(start, timeout)?;
+            if let Some(reply) = self.take_if_reply(frame, &mut events) {
+                return Ok(reply);
+            }
+        }
+    }
 }
 
 /// An exchange whose receive buffer has been drained: what was drained, and the right to
@@ -576,14 +582,7 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
         let request = Request::Command(*command);
         self.link.send(&request)?;
         let start = self.link.clock.now();
-        let timeout = command.reply_timeout();
-        let mut events = Vec::new();
-        loop {
-            let frame = self.link.receive_fatal(start, timeout)?;
-            if let Some(reply) = self.link.take_if_reply(frame, &mut events) {
-                return Ok(reply);
-            }
-        }
+        self.link.receive_reply(start, command.reply_timeout())
     }
 
     /// Sends `stream` and collects its data until the end token, within the stream's
@@ -612,18 +611,18 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
         let mut data_frames: usize = 0;
         loop {
             let frame = self.link.receive_fatal(start, timeout)?;
-            if frame.reply_id != STREAM_ID {
+            if frame.kind != FrameKind::Stream {
                 match self.link.classify(&frame) {
                     Incoming::Event(Some(event)) => events.push(event),
                     Incoming::Reply => debug!(
                         "{mnemonic} stream: dropping an unexpected reply (status {:#04x})",
-                        frame.status
+                        frame.status.byte()
                     ),
                     Incoming::Event(None) | Incoming::Other => {}
                 }
                 continue;
             }
-            if frame.status == STATUS_EVENT {
+            if frame.status == FrameStatus::Event {
                 match Token::from_payload(&frame.payload) {
                     Some(Token::StreamStart) => started = true,
                     Some(Token::StreamEnd) if started => break,
@@ -635,12 +634,12 @@ impl<T: Transport, C: Clock> Prepared<'_, T, C> {
                 }
                 continue;
             }
-            if frame.status != STATUS_OK {
+            if frame.status != FrameStatus::Ok {
                 debug!(
                     "{mnemonic} stream ended with status {:#04x} after {data_frames} data frames",
-                    frame.status
+                    frame.status.byte()
                 );
-                if frame.status == InstrumentStatus::UserAbort.code() {
+                if frame.status.is_user_abort() {
                     self.link.events.note_user_abort_status();
                 }
                 return Ok(StreamReply { events, end: StreamEnd::Failed { status: frame.status } });
@@ -676,6 +675,7 @@ mod tests {
     use super::*;
     use crate::error::ProtocolError;
     use crate::protocol::command::{GripSheet, ReadHeadPosition, ReadModelName, ReadingCount};
+    use crate::protocol::status::InstrumentStatus;
     use crate::test_support::{Script, ScriptedClock, ScriptedTransport, event, frame, reply};
     use crate::transport::IoError;
 
@@ -719,7 +719,10 @@ mod tests {
         bytes.extend(reply(0, &[0, 0, 0x01, 0x12]));
         script.packet(&bytes);
         let answer = exchange(&mut link, xy()).unwrap();
-        assert_eq!(answer, Reply { events: vec![], status: 0, payload: vec![0, 0, 1, 0x12] });
+        assert_eq!(
+            answer,
+            Reply { events: vec![], status: FrameStatus::Ok, payload: vec![0, 0, 1, 0x12] }
+        );
         assert_eq!(script.writes(), [vec![0x02, 0, 0, 0, 0, b'X', b'Y', 0x0D]]);
         assert_eq!(link.frames_sent(), 1);
         assert_eq!(script.read_timeouts(), 0);
@@ -738,7 +741,7 @@ mod tests {
         script.bytes(&bytes);
         let answer = exchange(&mut link, GripSheet.into()).unwrap();
         assert_eq!(answer.events, [Event::ButtonPressed, Event::ButtonHeld]);
-        assert_eq!(answer.status, 0x14);
+        assert_eq!(answer.status, FrameStatus::Error(InstrumentStatus::UserAbort));
         let events = *link.events();
         assert!(events.button_pressed() && events.button_held() && events.user_abort_status());
         assert!(!events.lamp_off());
@@ -780,7 +783,7 @@ mod tests {
         assert_eq!(
             prepared.drained(),
             [
-                Drained::StaleReply { status: 0, length: 4 },
+                Drained::StaleReply { status: FrameStatus::Ok, length: 4 },
                 Drained::Event(Event::ButtonHeld),
                 Drained::Event(Event::LampOff)
             ]
@@ -986,12 +989,18 @@ mod tests {
         let script = Script::new();
         let mut link = script.link();
         script.bytes(&stream_bytes(&[event(0x06, 1), record(1), frame(0x06, 0x14, &[])]));
-        assert_eq!(stream(&mut link, cs(2)).unwrap().end, StreamEnd::Failed { status: 0x14 });
+        assert_eq!(
+            stream(&mut link, cs(2)).unwrap().end,
+            StreamEnd::Failed { status: FrameStatus::Error(InstrumentStatus::UserAbort) }
+        );
         assert!(link.events().user_abort_status());
         assert!(!link.is_dead());
         // Before the start token too.
         script.bytes(&frame(0x06, 0x04, &[]));
-        assert_eq!(stream(&mut link, cs(2)).unwrap().end, StreamEnd::Failed { status: 0x04 });
+        assert_eq!(
+            stream(&mut link, cs(2)).unwrap().end,
+            StreamEnd::Failed { status: FrameStatus::Error(InstrumentStatus::BadParameters) }
+        );
         assert!(!link.is_dead());
     }
 

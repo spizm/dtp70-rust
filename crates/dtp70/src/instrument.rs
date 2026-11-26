@@ -34,7 +34,7 @@ use crate::protocol::command::{
     SetSampleRate, StreamCommand, SwitchLampOff, TextReply, UvRatioIndex, VersionId, split_records,
 };
 use crate::protocol::event::Event;
-use crate::protocol::status::{InstrumentStatus, WireStatus};
+use crate::protocol::frame::FrameStatus;
 use crate::transport::{Clock, Transport};
 use crate::units::{Band, Celsius, HeadSpeed, ScaleFactors, YTicks};
 
@@ -92,13 +92,16 @@ fn record_event(mechanism: &mut Mechanism, led: &mut Option<LedState>, event: Ev
     }
 }
 
-/// The error for a non-zero reply or stream status.
-fn status_error(command: crate::protocol::command::Mnemonic, status: u8) -> Error {
-    match WireStatus::from_byte(status) {
-        WireStatus::Failed(status) => Error::Instrument { command, status },
-        WireStatus::Ok | WireStatus::Event | WireStatus::Unexpected(_) => {
-            debug!("{command} answered status {status:#04x}, which the driver does not expect");
-            Error::Protocol(ProtocolError::UnexpectedStatus { command, status })
+/// The error for a reply or stream status other than OK.
+fn status_error(command: crate::protocol::command::Mnemonic, status: FrameStatus) -> Error {
+    match status {
+        FrameStatus::Error(status) if status.is_from_instrument() => {
+            Error::Instrument { command, status }
+        }
+        _ => {
+            let byte = status.byte();
+            debug!("{command} answered status {byte:#04x}, which the driver does not expect");
+            Error::Protocol(ProtocolError::UnexpectedStatus { command, status: byte })
         }
     }
 }
@@ -330,8 +333,8 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
         let request = Request::Command(*command);
         let button_held = self.link.events().button_held();
         let mnemonic = command.mnemonic();
-        if reply.status != crate::protocol::status::STATUS_OK {
-            let user_abort = reply.status == InstrumentStatus::UserAbort.code();
+        if reply.status != FrameStatus::Ok {
+            let user_abort = reply.status.is_user_abort();
             self.mechanism.apply_reply(&request, Outcome::Failed { user_abort }, button_held);
             return Err(status_error(mnemonic, reply.status));
         }
@@ -376,7 +379,7 @@ impl<T: Transport, C: Clock> Instrument<T, C> {
                 .into())
             }
             StreamEnd::Failed { status } => {
-                let user_abort = status == InstrumentStatus::UserAbort.code();
+                let user_abort = status.is_user_abort();
                 self.mechanism.apply_reply(&request, Outcome::Failed { user_abort }, button_held);
                 Err(status_error(mnemonic, status))
             }
@@ -723,6 +726,7 @@ mod tests {
     use super::*;
     use crate::mechanism::{HeadPosition, Lamp, Refusal, Sheet, TrackedSettings, YFloor};
     use crate::protocol::command::ScanDirection;
+    use crate::protocol::status::InstrumentStatus;
     use crate::test_support::{Script, TestInstrument, event, frame, position, reply, start};
     use crate::transport::TransportError;
     use crate::units::{XTicks, YTicks};
