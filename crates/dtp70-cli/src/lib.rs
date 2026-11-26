@@ -23,7 +23,7 @@
 //! | [`cli`] | The command line (`clap`): arguments and help texts |
 //! | [`app`] | [`app::run`], the command over a [`connect::Connect`] and a [`console::Console`]; [`app::execute`], the real thing |
 //! | [`connect`] | How an instrument is listed and opened: USB, or (feature `simulate`) the simulated instrument |
-//! | [`console`] | The operator: prompts out, single keys in; [`console::ScriptedConsole`] for tests |
+//! | [`console`] | The operator: prompts out, single keys in; [`console::ScriptedConsole`] (feature `simulate`) for tests |
 //! | [`terminal`] | The real console, in raw mode with the terminal restored on every exit |
 //! | [`signals`] | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
