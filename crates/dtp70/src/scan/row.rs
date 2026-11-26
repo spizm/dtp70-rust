@@ -6,7 +6,7 @@ use log::debug;
 use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
 use crate::chart::{ChartPoint, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
-use crate::mechanism::{MOVE_UNCERTAINTY_TICKS, X_MAX, X_MIN, x_outside_travel_after_move};
+use crate::mechanism::{x_outside_travel_after_move, x_travel_after_move};
 use crate::options::Tolerances;
 use crate::protocol::command::FormError;
 use crate::spectral::Sample;
@@ -151,9 +151,8 @@ pub(crate) fn fit_row_runup(
     let x_mm_per_tick = mapping.scale().x_mm_per_tick();
     let runup_mm = f64::from(RUNUP_TICKS) * x_mm_per_tick;
     let (mut runin_mm, mut runout_mm) = (runup_mm, runup_mm);
-    let uncertainty = i32::try_from(MOVE_UNCERTAINTY_TICKS).unwrap_or(0);
-    let x_min_after_move = X_MIN.get() + uncertainty;
-    let x_max_after_move = X_MAX.get() - uncertainty;
+    let travel = x_travel_after_move();
+    let (x_min_after_move, x_max_after_move) = (travel.start().get(), travel.end().get());
     let mut shortened = false;
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
