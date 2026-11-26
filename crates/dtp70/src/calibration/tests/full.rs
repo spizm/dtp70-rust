@@ -36,7 +36,7 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     assert_eq!((info.full_calibrations, info.updates), (1, 0));
     assert_eq!(info.warmup_readings, None);
     let health = info.health.clone().unwrap();
-    assert_eq!((health.factory_white_560, health.lamp_usage), (15_961, 4_562));
+    assert_eq!((health.factory_white_560, health.lamp_usage), (15_961, Duration::from_secs(4_562)));
     // The health check judges the raw second white (W0 - 100 counts).
     assert_eq!(health.white_560_counts, 13_410.0);
     assert_eq!(health.verdict, Ok(None));

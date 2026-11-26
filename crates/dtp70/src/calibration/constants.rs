@@ -149,9 +149,7 @@ pub(crate) fn load_constants<T: Transport, C: Clock>(
     if let Some(temperature) = lamp_temperature {
         info!("lamp temperature: {temperature}");
     }
-    let lamp_usage = instrument
-        .soft_query(Instrument::lamp_usage, "GG 00")?
-        .map(|seconds| Duration::from_secs(u64::from(seconds)));
+    let lamp_usage = instrument.soft_query(Instrument::lamp_usage, "GG 00")?;
     if let Some(usage) = lamp_usage {
         info!("lamp usage counter: {}", usage.as_secs());
     }

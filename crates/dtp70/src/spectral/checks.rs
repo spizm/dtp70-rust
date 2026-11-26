@@ -2,6 +2,7 @@
 //! backer.
 
 use std::fmt;
+use std::time::Duration;
 
 use crate::error::CalibrationError;
 use crate::options::{Backer, RequiredDetection};
@@ -22,12 +23,8 @@ const LAMP_DIM_WARN_FRACTION: f64 = 0.70;
 /// A white channel below this many raw counts fails the calibration.
 const SENSOR_CHANNEL_MIN_COUNTS: f64 = 500.0;
 
-/// Lamp usage above this many hours is a warning.
-const LAMP_LIFE_WARN_HOURS: f64 = 360.0;
-
-/// Divisor of the lamp usage counter `GG 00` to hours: the counter counts seconds of
-/// lamp-on time.
-const LAMP_USAGE_SECONDS_PER_HOUR: f64 = 3600.0;
+/// Lamp usage above this on time (360 hours) is a warning.
+const LAMP_LIFE_WARN: Duration = Duration::from_hours(360);
 
 /// A band of the dark reference reading above this reflectance, in percent, fails the
 /// calibration.
@@ -64,7 +61,7 @@ impl fmt::Display for HealthWarning {
 /// calibration records it before it fails). Warnings never fail a calibration.
 ///
 /// `white_raw` is the raw (not dark subtracted) white mean, `factory_white_560` the `SS`
-/// reply and `lamp_usage` the `GG 00` reply.
+/// reply and `lamp_usage` the `GG 00` reply, the lamp's on time.
 ///
 /// # Errors
 ///
@@ -73,7 +70,7 @@ impl fmt::Display for HealthWarning {
 pub fn check_health(
     white_raw: &PerBand<f64>,
     factory_white_560: u16,
-    lamp_usage: u32,
+    lamp_usage: Duration,
 ) -> Result<Option<HealthWarning>, CalibrationError> {
     let white_560 = white_raw[Band::WHITE_BASELINE];
     let factory = f64::from(factory_white_560);
@@ -89,7 +86,7 @@ pub fn check_health(
 /// The warning of the health check, whether or not the check fails:
 ///
 /// - lamp brightness warning: `factory_white_560 * 0.70 > white[560 nm]`;
-/// - lamp life warning: `lamp_usage / 3600.0 > 360.0`.
+/// - lamp life warning: `lamp_usage` above 360 hours.
 ///
 /// If both apply the lamp brightness one is returned. A brightness failure is always a
 /// brightness warning too.
@@ -97,12 +94,12 @@ pub fn check_health(
 pub fn health_warning(
     white_raw: &PerBand<f64>,
     factory_white_560: u16,
-    lamp_usage: u32,
+    lamp_usage: Duration,
 ) -> Option<HealthWarning> {
     let white_560 = white_raw[Band::WHITE_BASELINE];
     if f64::from(factory_white_560) * LAMP_DIM_WARN_FRACTION > white_560 {
         Some(HealthWarning::LampDim)
-    } else if f64::from(lamp_usage) / LAMP_USAGE_SECONDS_PER_HOUR > LAMP_LIFE_WARN_HOURS {
+    } else if lamp_usage > LAMP_LIFE_WARN {
         Some(HealthWarning::LampLife)
     } else {
         None
@@ -247,6 +244,10 @@ mod tests {
     use crate::spectral::test_data::{flat_average, flat_sample};
     use crate::test_support::flat_spectral_constants;
 
+    fn seconds(seconds: u32) -> Duration {
+        Duration::from_secs(u64::from(seconds))
+    }
+
     fn white_with_560(counts: f64) -> PerBand<f64> {
         PerBand::from_fn(|band| if band == Band::WHITE_BASELINE { counts } else { 14_000.0 })
     }
@@ -255,7 +256,7 @@ mod tests {
     fn a_dim_lamp_fails() {
         // SS 25000, so high that a white of about 13500 counts at 560 nm is under 0.65 SS.
         assert_eq!(
-            check_health(&white_with_560(13_515.0), 25_000, 4_562),
+            check_health(&white_with_560(13_515.0), 25_000, seconds(4_562)),
             Err(CalibrationError::LampDim)
         );
     }
@@ -265,20 +266,20 @@ mod tests {
         // SS 15961 fails below 10375 counts and warns below 11173 (0.65 x 15961 =
         // 10374.65, 0.70 x 15961 = 11172.7).
         assert_eq!(
-            check_health(&white_with_560(10_374.0), 15_961, 0),
+            check_health(&white_with_560(10_374.0), 15_961, seconds(0)),
             Err(CalibrationError::LampDim)
         );
         assert_eq!(
-            check_health(&white_with_560(10_375.0), 15_961, 0),
+            check_health(&white_with_560(10_375.0), 15_961, seconds(0)),
             Ok(Some(HealthWarning::LampDim))
         );
         assert_eq!(
-            check_health(&white_with_560(11_172.0), 15_961, 0),
+            check_health(&white_with_560(11_172.0), 15_961, seconds(0)),
             Ok(Some(HealthWarning::LampDim))
         );
-        assert_eq!(check_health(&white_with_560(11_173.0), 15_961, 0), Ok(None));
+        assert_eq!(check_health(&white_with_560(11_173.0), 15_961, seconds(0)), Ok(None));
         // The unit's white of 13515 to 13653 passes (the passing case).
-        assert_eq!(check_health(&white_with_560(13_515.0), 15_961, 4_562), Ok(None));
+        assert_eq!(check_health(&white_with_560(13_515.0), 15_961, seconds(4_562)), Ok(None));
     }
 
     #[test]
@@ -287,9 +288,9 @@ mod tests {
         // exactly in f64, so a white of exactly 6500 counts does not fail and the next
         // double below it does.
         let factory = 10_000_u16;
-        assert!(check_health(&white_with_560(6_500.0), factory, 0).is_ok());
+        assert!(check_health(&white_with_560(6_500.0), factory, seconds(0)).is_ok());
         assert_eq!(
-            check_health(&white_with_560(6_500.0_f64.next_down()), factory, 0),
+            check_health(&white_with_560(6_500.0_f64.next_down()), factory, seconds(0)),
             Err(CalibrationError::LampDim)
         );
     }
@@ -299,26 +300,29 @@ mod tests {
         // SS 20000 and GG over 360 h: 0.65 SS = 13000 <= white (13515..13653) < 0.70 SS =
         // 14000, GG = 360 * 3600 + 1: both warnings apply, and LampDim is the one given.
         assert_eq!(
-            check_health(&white_with_560(13_515.0), 20_000, 360 * 3_600 + 1),
+            check_health(&white_with_560(13_515.0), 20_000, seconds(360 * 3_600 + 1)),
             Ok(Some(HealthWarning::LampDim))
         );
         // SS 15961 with GG over 360 h: only the lamp life warning.
         assert_eq!(
-            check_health(&white_with_560(13_515.0), 15_961, 360 * 3_600 + 1),
+            check_health(&white_with_560(13_515.0), 15_961, seconds(360 * 3_600 + 1)),
             Ok(Some(HealthWarning::LampLife))
         );
     }
 
     #[test]
     fn lamp_life_is_above_360_hours_exactly() {
-        // GG / 3600.0 > 360.0 (GG counted 4562 on the unit).
+        // GG above 360 * 3600 seconds (GG counted 4562 on the unit).
         let white = white_with_560(13_515.0);
-        assert_eq!(check_health(&white, 15_961, 360 * 3_600), Ok(None));
+        assert_eq!(check_health(&white, 15_961, seconds(360 * 3_600)), Ok(None));
         assert_eq!(
-            check_health(&white, 15_961, 360 * 3_600 + 1),
+            check_health(&white, 15_961, seconds(360 * 3_600 + 1)),
             Ok(Some(HealthWarning::LampLife))
         );
-        assert_eq!(check_health(&white, 15_961, u32::MAX), Ok(Some(HealthWarning::LampLife)));
+        assert_eq!(
+            check_health(&white, 15_961, seconds(u32::MAX)),
+            Ok(Some(HealthWarning::LampLife))
+        );
     }
 
     #[test]
@@ -327,18 +331,21 @@ mod tests {
         // with SensorChannelLow.
         let mut white = white_with_560(13_515.0);
         white[Band::ALL[0]] = 499.9;
-        assert_eq!(check_health(&white, 15_961, 0), Err(CalibrationError::SensorChannelLow));
-        assert_eq!(check_health(&white, 25_000, 0), Err(CalibrationError::LampDim));
+        assert_eq!(
+            check_health(&white, 15_961, seconds(0)),
+            Err(CalibrationError::SensorChannelLow)
+        );
+        assert_eq!(check_health(&white, 25_000, seconds(0)), Err(CalibrationError::LampDim));
         // 500.0 itself passes.
         white[Band::ALL[0]] = 500.0;
-        assert_eq!(check_health(&white, 15_961, 0), Ok(None));
+        assert_eq!(check_health(&white, 15_961, seconds(0)), Ok(None));
     }
 
     #[test]
     fn a_nan_white_neither_fails_nor_warns() {
         // Hand-made: NaN compares false everywhere, so nothing fails or warns.
         let white = PerBand::new([f64::NAN; 16]);
-        assert_eq!(check_health(&white, 15_961, 0), Ok(None));
+        assert_eq!(check_health(&white, 15_961, seconds(0)), Ok(None));
     }
 
     #[test]
