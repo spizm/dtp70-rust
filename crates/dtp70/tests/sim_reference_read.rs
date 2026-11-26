@@ -5,7 +5,12 @@
 //! those commands (the clock after the command, and hashes of the frames). Replaying the
 //! same commands here must give the same frames at the same times.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 use std::fmt::Write as _;
 use std::time::Duration;

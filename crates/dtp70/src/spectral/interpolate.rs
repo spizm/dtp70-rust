@@ -88,15 +88,6 @@ pub(crate) fn solve(matrix: &Matrix, rhs: &Row) -> Option<Row> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::manual_midpoint,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
 

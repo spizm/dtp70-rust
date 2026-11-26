@@ -1,13 +1,11 @@
 //! Helpers of the flow tests: a command run against the simulated
 //! instrument and a scripted console, and charts made to order.
 
-#![allow(dead_code, reason = "each test file uses some of the helpers")]
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::indexing_slicing,
     clippy::panic,
-    reason = "test helpers"
+    reason = "test helpers: a failure stops the test where it happens"
 )]
 
 use std::fmt::Write as _;

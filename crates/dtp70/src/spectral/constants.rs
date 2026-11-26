@@ -246,14 +246,10 @@ pub(crate) fn nominal_wavelengths() -> Row {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    clippy::manual_midpoint,
-    reason = "tests"
+    reason = "test data and expectations built with casts of small, known values"
 )]
 mod tests {
     use super::*;

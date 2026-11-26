@@ -1,8 +1,6 @@
 //! The CGATS reader and writer against the files Argyll wrote on the
 //! instrument.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
-
 mod common;
 
 use common::FIXTURES;

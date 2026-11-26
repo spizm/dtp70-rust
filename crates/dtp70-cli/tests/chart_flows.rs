@@ -2,15 +2,6 @@
 //! (made with `targen`), and a read of the chart it made on the simulated
 //! instrument.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::assert_is_empty,
-    reason = "tests"
-)]
-
 mod common;
 
 use common::flow::{Work, printing, run_command};
@@ -28,6 +19,7 @@ fn chart(args: &[&str]) -> common::flow::Run {
     run
 }
 
+#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
 fn fixture(name: &str) -> String {
     common::path(name).to_str().unwrap().to_owned()
 }
@@ -165,7 +157,7 @@ fn a_layout_that_cannot_be_made_is_a_usage_error() {
         assert_eq!(error.status(), ExitStatus::Usage);
         assert!(error.to_string().contains(text), "{error}");
     }
-    assert!(work.listing().is_empty());
+    assert_eq!(work.listing(), Vec::<String>::new());
 }
 
 #[test]

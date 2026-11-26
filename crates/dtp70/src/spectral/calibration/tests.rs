@@ -1,11 +1,6 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::float_cmp,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
+#![expect(
     clippy::manual_midpoint,
-    reason = "tests"
+    reason = "the expected means are written as the driver computes them"
 )]
 
 use super::*;

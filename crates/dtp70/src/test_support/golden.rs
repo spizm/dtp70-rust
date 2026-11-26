@@ -14,16 +14,11 @@
 //! compared with [`assert_close`]. Everything before the solve, and the geometry of the
 //! cut, is compared with [`assert_bits`].
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
+#![expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::float_cmp,
-    reason = "tests"
+    reason = "test data and expectations built with casts of small, known values"
 )]
 
 use std::collections::HashMap;

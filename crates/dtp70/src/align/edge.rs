@@ -157,7 +157,6 @@ pub(crate) fn find_edge(samples: &[AlignmentSample], kind: EdgeKind) -> Option<E
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 mod tests {
     use super::*;
     use crate::protocol::command::{ALIGNMENT_RECORD_BYTES, split_records};

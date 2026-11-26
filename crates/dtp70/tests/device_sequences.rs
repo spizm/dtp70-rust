@@ -3,7 +3,11 @@
 //! host wait. Each scenario runs in a fresh session, with the sheet placed and the faults
 //! injected as the golden file's header describes.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "helpers outside #[test] functions unwrap and index too: a failing test stops at the line that failed"
+)]
 
 mod common;
 

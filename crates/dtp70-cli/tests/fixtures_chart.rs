@@ -1,7 +1,5 @@
 //! The chart layout against the charts printed for the instrument.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
-
 mod common;
 
 use common::FIXTURES;
