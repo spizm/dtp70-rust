@@ -16,7 +16,7 @@ pub struct NotFinite;
 #[error("{token:?} is not a number")]
 pub struct NotANumber {
     /// The offending piece of text.
-    pub token: String,
+    pub(crate) token: String,
 }
 
 /// What kind of number a bare token spells.
@@ -80,7 +80,7 @@ pub fn parse_numbers(text: &str) -> Result<Vec<f64>, NotANumber> {
 /// # Errors
 ///
 /// [`NotFinite`] for NaN and infinities.
-pub fn format_real(value: f64) -> Result<String, NotFinite> {
+pub(crate) fn format_real(value: f64) -> Result<String, NotFinite> {
     if !value.is_finite() {
         return Err(NotFinite);
     }

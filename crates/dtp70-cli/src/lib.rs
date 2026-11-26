@@ -24,13 +24,13 @@
 //! | [`app`] | [`app::run`], the command over a [`connect::Connect`] and a [`console::Console`]; [`app::execute`], the real thing |
 //! | [`connect`] | How an instrument is listed and opened: USB, or (feature `simulate`) the simulated instrument |
 //! | [`console`] | The operator: prompts out, single keys in; [`console::ScriptedConsole`] (feature `simulate`) for tests |
-//! | [`terminal`] | The real console, in raw mode with the terminal restored on every exit |
-//! | [`signals`] | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
+//! | `terminal` | The real console, in raw mode with the terminal restored on every exit |
+//! | `signals` | Interrupt signals that release the instrument first, and Ctrl-Z ignored while it is in use |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
-//! | [`commands`], [`info`] | `dtp70 info`, `list`, `eject` and `head` |
+//! | [`commands`], `info` | `dtp70 info`, `list`, `eject` and `head` |
 //! | [`generate`] | `dtp70 chart`, which needs neither trait's instrument: it only reads and writes files |
 //! | [`error`] | [`error::CliError`] and the exit status of each |
-//! | [`logger`] | The log on standard error, from `-v` and `-q` |
+//! | `logger` | The log on standard error, from `-v` and `-q` |
 
 pub mod app;
 pub mod cgats;
@@ -43,9 +43,9 @@ pub mod console;
 pub mod error;
 pub mod files;
 pub mod generate;
-pub mod info;
-pub mod logger;
+mod info;
+mod logger;
 pub mod output;
 pub mod read;
-pub mod signals;
-pub mod terminal;
+mod signals;
+mod terminal;

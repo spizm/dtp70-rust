@@ -29,7 +29,7 @@ pub(crate) const LAST_BAND_NM: f64 = FIRST_BAND_NM + BAND_SPACING_NM * (Band::CO
 
 /// The wavelength of every band, nm: 400, 420, ... 700.
 #[must_use]
-pub fn band_wavelengths_nm() -> [f64; Band::COUNT] {
+pub(crate) fn band_wavelengths_nm() -> [f64; Band::COUNT] {
     Band::ALL.map(|band| f64::from(band.wavelength_nm()))
 }
 
@@ -89,7 +89,7 @@ pub trait SpectrumExt {
 
 /// A spectrum from reflectance in percent (100 is a perfect diffuser).
 #[must_use]
-pub fn spectrum_from_percent(percent: [f64; Band::COUNT]) -> Spectrum {
+pub(crate) fn spectrum_from_percent(percent: [f64; Band::COUNT]) -> Spectrum {
     Spectrum::new(percent.map(|value| value / PERCENT_PER_FRACTION))
 }
 
@@ -197,11 +197,11 @@ pub(crate) fn lagrange_cubic(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Xyz {
     /// X, percent.
-    pub x: f64,
+    pub(crate) x: f64,
     /// Y, percent.
     pub y: f64,
     /// Z, percent.
-    pub z: f64,
+    pub(crate) z: f64,
 }
 
 impl Xyz {
@@ -213,14 +213,14 @@ impl Xyz {
 
     /// The same colour with negative components set to 0.
     #[must_use]
-    pub fn clamped(self) -> Self {
+    pub(crate) fn clamped(self) -> Self {
         Self { x: self.x.max(0.0), y: self.y.max(0.0), z: self.z.max(0.0) }
     }
 
     /// CIE L* of the colour relative to the white `Y = 100`, using
     /// `chartread`'s rule (a linear segment below Y/Yn = 0.008856).
     #[must_use]
-    pub fn lightness(self) -> f64 {
+    pub(crate) fn lightness(self) -> f64 {
         const THRESHOLD: f64 = 0.008_856;
         const SCALE: f64 = 116.0;
         const OFFSET: f64 = 16.0;

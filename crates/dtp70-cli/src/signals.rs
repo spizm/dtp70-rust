@@ -78,7 +78,7 @@ const INTERRUPT_SIGNALS: [std::ffi::c_int; 3] = {
 ///
 /// The system's error if a handler cannot be installed or the thread cannot
 /// start; the handlers installed before it stay.
-pub fn install() -> io::Result<()> {
+pub(crate) fn install() -> io::Result<()> {
     for signal in INTERRUPT_SIGNALS {
         signal_hook::flag::register(signal, Arc::clone(&INTERRUPTED))?;
         signal_hook::flag::register(signal, Arc::clone(&PENDING))?;
@@ -101,14 +101,14 @@ pub fn install() -> io::Result<()> {
 
 /// Whether the user has asked the program to stop.
 #[must_use]
-pub fn interrupted() -> bool {
+pub(crate) fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
 /// Notes an interrupt (a signal, or Ctrl-C typed while the terminal is in
 /// raw mode): sets the flag, and, at the second one while the instrument is
 /// held, says once that the program is stopping.
-pub fn note_interrupt() {
+pub(crate) fn note_interrupt() {
     INTERRUPTED.store(true, Ordering::SeqCst);
     let count = INTERRUPTS.fetch_add(1, Ordering::SeqCst).saturating_add(1);
     if is_repeat_while_held(count, HOLDS.load(Ordering::SeqCst) > 0)
@@ -132,12 +132,12 @@ const fn is_repeat_while_held(count: usize, held: bool) -> bool {
 /// a second interrupt is answered with a line on standard error. Made just
 /// before a session is started and dropped after it is closed.
 #[derive(Debug)]
-pub struct InstrumentHold(());
+pub(crate) struct InstrumentHold(());
 
 impl InstrumentHold {
     /// Starts holding the instrument.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         HOLDS.fetch_add(1, Ordering::SeqCst);
         STOP_ALLOWED.store(false, Ordering::SeqCst);
         Self(())

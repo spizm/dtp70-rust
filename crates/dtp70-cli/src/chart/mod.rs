@@ -22,7 +22,7 @@ mod check;
 mod pattern;
 mod sheets;
 
-pub use check::{OtherPage, RepeatedSheet, SheetCheck};
+pub(crate) use check::SheetCheck;
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
 #[cfg(test)]
 pub(crate) use sheets::GridCell;
@@ -53,7 +53,7 @@ const MAX_STEPS: usize = 1_000_000;
 pub(crate) const TI2_IDENTIFIER: &str = "CTI2";
 
 /// The value of `TARGET_INSTRUMENT` of a chart made for this instrument.
-pub const TARGET_INSTRUMENT: &str = "X-Rite DTP70";
+pub(crate) const TARGET_INSTRUMENT: &str = "X-Rite DTP70";
 
 /// Another spelling of the instrument that Argyll versions have written.
 const TARGET_INSTRUMENT_ALTERNATIVE: &str = "Xrite DTP70";
@@ -245,7 +245,7 @@ impl Patch {
     /// Whether this is a padding patch, which `chartread` leaves out of the
     /// `.ti3`.
     #[must_use]
-    pub fn is_padding(&self) -> bool {
+    pub(crate) fn is_padding(&self) -> bool {
         self.id == PADDING_ID
     }
 }
@@ -494,7 +494,7 @@ impl Chart {
     /// # Errors
     ///
     /// [`ChartError::Syntax`] if the text is not CGATS; the other variants
-    /// say what the chart lacks. See [`Chart::from_document`].
+    /// say what the chart lacks. See `Chart::from_document`.
     pub fn parse(text: &str) -> Result<Self, ChartError> {
         Self::from_document(&Document::parse(text)?)
     }
@@ -510,7 +510,7 @@ impl Chart {
     /// # Errors
     ///
     /// A [`ChartError`] naming the keyword, field or patch at fault.
-    pub fn from_document(document: &Document) -> Result<Self, ChartError> {
+    pub(crate) fn from_document(document: &Document) -> Result<Self, ChartError> {
         let table = document.first_table().filter(|t| !t.rows().is_empty());
         let table = table.ok_or(ChartError::NoPatches)?;
         let color_rep = table.keyword("COLOR_REP").ok_or(ChartError::NoColorRep)?.to_owned();

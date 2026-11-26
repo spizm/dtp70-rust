@@ -115,8 +115,7 @@ fn the_letter_page_sends_the_letter_sequence() {
     assert!((mapping.offset().x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{mapping:?}");
     assert!((mapping.offset().y.get() + 1.4).abs() < 0.2, "{mapping:?}");
     assert!(mapping.rotation_deg().abs() < 0.05);
-    assert!(location.forward_offset.offset.get().abs() < 0.3);
-    assert_eq!(location.forward_offset.runout, XTicks::new(RUNUP_TICKS));
+    assert!(location.forward_offset.get().abs() < 0.3);
     assert_eq!(search.progress.top_edge_scans, [1, 1]);
     assert_eq!(search.progress.forward_offset_runout, Some(XTicks::new(RUNUP_TICKS)));
 
@@ -308,9 +307,11 @@ fn the_run_out_is_shortened_at_the_x_limit() {
     let mut grid = letter_grid();
     grid.origin.x = Millimetres::new(12.5 - 112.5 + 5.0);
     let (mut instrument, chart) = page(&sim, &grid);
-    let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
-    assert!(location.forward_offset.runout.get() < RUNUP_TICKS, "{location:?}");
-    assert!(location.forward_offset.offset.get().abs() < 1.0);
+    let search = search(&mut instrument, &chart, &mut NoOperator);
+    let location = search.location.unwrap();
+    let runout = search.progress.forward_offset_runout.unwrap();
+    assert!(runout.get() < RUNUP_TICKS, "{runout:?}");
+    assert!(location.forward_offset.get().abs() < 1.0);
     assert!(sim.extremes().min_x.is_some_and(|x| x.get() >= -10));
     let (true_x, _) = true_offset(placement, 225.0, -100.0);
     assert!((location.mapping.offset().x.get() - true_x).abs() < 0.3);

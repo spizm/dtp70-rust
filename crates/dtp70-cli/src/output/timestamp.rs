@@ -38,7 +38,7 @@ impl Timestamp {
     /// The wall clock of this machine now, in its time zone. If the zone
     /// cannot be found the UTC time is used (`jiff` falls back to UTC).
     #[must_use]
-    pub fn now() -> Self {
+    pub(crate) fn now() -> Self {
         let now = jiff::ZonedDateTime::now();
         Self { local: now.datetime(), offset: now.offset() }
     }
@@ -78,7 +78,7 @@ impl Timestamp {
     /// The date and time in ISO 8601 form with the UTC offset:
     /// `2026-11-20T18:56:29+01:00` (`+00:00` for UTC).
     #[must_use]
-    pub fn to_iso8601(self) -> String {
+    pub(crate) fn to_iso8601(self) -> String {
         self.local
             .to_zoned_datetime(TimeZone::fixed(self.offset))
             .ok()

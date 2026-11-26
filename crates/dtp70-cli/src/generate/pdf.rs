@@ -24,7 +24,7 @@ use super::layout::Paper;
 /// A colour of a print file, in one of its device colour spaces. Every
 /// component is 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Fill {
+pub(crate) enum Fill {
     /// Device grey: 0 is black, 1 is white.
     Gray(f64),
     /// Device RGB.
@@ -37,7 +37,7 @@ pub enum Fill {
 const POINTS_PER_MM: f64 = 72.0 / 25.4;
 
 /// Width of every Courier character, in units of the font size.
-pub const COURIER_ADVANCE: f64 = 0.6;
+pub(crate) const COURIER_ADVANCE: f64 = 0.6;
 
 /// The resource name of the one font.
 const FONT_NAME: Name<'static> = Name(b"F1");
@@ -77,7 +77,7 @@ fn text_width(text: &str, size: f64) -> f64 {
 }
 
 /// One page being drawn.
-pub struct Page {
+pub(crate) struct Page {
     paper: Paper,
     content: Content,
     fill: Option<Fill>,
@@ -96,7 +96,7 @@ impl fmt::Debug for Page {
 impl Page {
     /// An empty page of a paper.
     #[must_use]
-    pub fn new(paper: Paper) -> Self {
+    pub(crate) fn new(paper: Paper) -> Self {
         Self { paper, content: Content::new(), fill: None }
     }
 
@@ -130,7 +130,7 @@ impl Page {
     }
 
     /// Fills the rectangle whose top left corner is (`left_mm`, `top_mm`).
-    pub fn rectangle(
+    pub(crate) fn rectangle(
         &mut self,
         fill: Fill,
         left_mm: f64,
@@ -145,7 +145,14 @@ impl Page {
 
     /// Writes a line of text in Courier `size_mm` high, starting at
     /// `left_mm` with its baseline at `baseline_mm`.
-    pub fn text(&mut self, fill: Fill, left_mm: f64, baseline_mm: f64, size_mm: f64, text: &str) {
+    pub(crate) fn text(
+        &mut self,
+        fill: Fill,
+        left_mm: f64,
+        baseline_mm: f64,
+        size_mm: f64,
+        text: &str,
+    ) {
         self.set_fill(fill);
         let (x, y) = (self.x(left_mm), self.y(baseline_mm));
         self.content
@@ -157,7 +164,7 @@ impl Page {
     }
 
     /// The same, centred on `centre_mm`.
-    pub fn centred_text(
+    pub(crate) fn centred_text(
         &mut self,
         fill: Fill,
         centre_mm: f64,
@@ -174,7 +181,7 @@ impl Page {
 /// its own paper (a chart's pages are all of one paper). `title` is the
 /// document's title, and `producer` the program that made it.
 #[must_use]
-pub fn document(title: &str, producer: &str, pages: &[Page]) -> Vec<u8> {
+pub(crate) fn document(title: &str, producer: &str, pages: &[Page]) -> Vec<u8> {
     // A chart has a few sheets (at most MAX_PASSES passes), far from i32::MAX objects.
     let count = i32::try_from(pages.len()).unwrap_or(i32::MAX);
     let page_refs = (0..count).map(|index| Ref::new(FIRST_PAGE + OBJECTS_PER_PAGE * index));

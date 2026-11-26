@@ -21,9 +21,6 @@ use crate::units::{Millimetres, ScaleFactors, XTicks, YTicks};
 /// Shortest vector the rigid fit accepts, mm.
 const FIT_MIN_LENGTH_MM: f64 = 1e-9;
 
-/// Degrees in a half turn, for radians to degrees.
-const DEGREES_PER_HALF_TURN: f64 = 180.0;
-
 /// An instrument position in ticks, not truncated: where an edge was found.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct InstrumentPoint {
@@ -123,7 +120,7 @@ impl ChartMapping {
     /// The rotation, degrees.
     #[must_use]
     pub(crate) fn rotation_deg(&self) -> f64 {
-        self.rotation_rad * DEGREES_PER_HALF_TURN / std::f64::consts::PI
+        self.rotation_rad.to_degrees()
     }
 
     /// The scale the mapping converts with.

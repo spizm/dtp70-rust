@@ -127,11 +127,6 @@ pub struct ChartFound {
     /// (about 0.8 mm on the unit); the patch windows of left to right rows are shifted by
     /// it.
     pub forward_offset: Millimetres,
-    /// The run-out the forward offset scans used left of their window: 61 ticks, or less
-    /// where the X travel ends.
-    pub forward_offset_runout: XTicks,
-    /// The alignment scans sent to find the left and the right mark's top edge.
-    pub top_edge_scans: [u32; 2],
 }
 
 /// The second scan of a row that had a patch without readings.
@@ -191,11 +186,12 @@ pub struct ReadInfo {
     pub nominal_offset_x: Option<Millimetres>,
     /// Where the page alignment found the chart.
     pub chart_found: Option<ChartFound>,
-    /// The alignment scans sent to find the left and the right mark's top edge: also
-    /// after an alignment that failed (as [`ChartFound::top_edge_scans`] once found).
+    /// The alignment scans sent to find the left and the right mark's top edge, whether
+    /// or not the alignment succeeded.
     pub top_edge_scans: [u32; 2],
-    /// The run-out of the forward-offset scans, once they were started: also after an
-    /// alignment that failed there.
+    /// The run-out the forward-offset scans used left of their window (61 ticks, or less
+    /// where the X travel ends), once they were started, whether or not the alignment
+    /// succeeded.
     pub forward_offset_runout: Option<XTicks>,
     /// The rows' head speed; `None` before it is set, or if the instrument reported an
     /// `HS` outside 50..=1000 ticks/s after a row's scan.

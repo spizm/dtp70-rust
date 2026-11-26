@@ -1,6 +1,7 @@
 //! Options of a session: tolerances, trigger mode, speed cap, switches.
 
 use crate::error::OptionError;
+use crate::protocol::command::UvRatioIndex;
 use crate::units::{HeadSpeed, Millimetres};
 
 /// What starts a page when a sheet is to be held.
@@ -230,17 +231,6 @@ impl Tolerances {
     }
 }
 
-/// The UV filter state a calibration may be required to detect, by the index of the
-/// factory `UR` ratio the white is nearer. Index 1 is UV excluded (the lever on the
-/// right), index 0 UV included (the lever on the left).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UvIndex {
-    /// The white's R400/R700 ratio is nearer `UR 00`: UV included.
-    Zero,
-    /// The white's R400/R700 ratio is nearer `UR 01`: UV excluded.
-    One,
-}
-
 /// The backer a calibration may be required to detect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backer {
@@ -258,7 +248,7 @@ pub enum Backer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RequiredDetection {
     /// The UV filter state required, if any.
-    pub uv_index: Option<UvIndex>,
+    pub uv_index: Option<UvRatioIndex>,
     /// The backer required, if any.
     pub backer: Option<Backer>,
 }
@@ -270,8 +260,8 @@ pub struct Options {
     pub tolerances: Tolerances,
     /// What starts a page.
     pub trigger: TriggerMode,
-    /// The cap on a page's row head speed (default 659 ticks/s; [`HeadSpeed::MAX`],
-    /// 1000, is no cap: it gives 1 or 2 readings per 10 mm patch instead of 3, and
+    /// The cap on a page's row head speed (default 659 ticks/s; the fastest speed the
+    /// driver sets, 1000, is no cap: it gives 1 or 2 readings per 10 mm patch instead of 3, and
     /// about twice the scatter).
     pub max_head_speed: HeadSpeed,
     /// Whether the LED is used. Off: `IS` is never sent; the button still works.

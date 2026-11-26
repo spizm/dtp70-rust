@@ -67,7 +67,7 @@ fn an_update_sends_the_sequence_of_the_letter_read() {
     assert_eq!(calibration.state().lamp_model().indicator(), LampIndicator::SideSensor);
     // The next interval runs from the end of the update and grew by 3 s.
     assert_eq!(calibration.schedule().last_calibration(), script.now());
-    assert_eq!(calibration.schedule().interval_s(), 3.0);
+    assert_eq!(calibration.schedule().interval(), Duration::from_secs(3));
     let info = page.info();
     assert_eq!((info.full_calibrations, info.updates), (1, 1));
     assert_eq!(info.health.clone().unwrap().white_560_counts, 13_510.0);
@@ -103,48 +103,42 @@ fn an_update_that_is_not_due_sends_nothing() {
 #[test]
 fn the_intervals_grow_by_three_seconds_up_to_recal_time() {
     // With the defaults the intervals are 0, 3, 6, 9, 12, 12, ... s.
-    let mut schedule = RecalibrationSchedule::start(Duration::ZERO, 0.0, 12.0);
-    let mut intervals = vec![schedule.interval_s()];
+    let secs = Duration::from_secs;
+    let mut schedule = RecalibrationSchedule::start(Duration::ZERO, Duration::ZERO, secs(12));
+    let mut intervals = vec![schedule.interval()];
     for step in 1..=6 {
-        schedule.updated(Duration::from_secs(step * 20));
-        intervals.push(schedule.interval_s());
+        schedule.updated(secs(step * 20));
+        intervals.push(schedule.interval());
     }
-    assert_eq!(intervals, [0.0, 3.0, 6.0, 9.0, 12.0, 12.0, 12.0]);
-    // Strictly more than the interval since the end of the last calibration.
-    assert!(!schedule.is_due(Duration::from_secs(132)));
-    assert!(schedule.is_due(Duration::from_secs(132) + Duration::from_millis(1)));
+    assert_eq!(intervals, [0, 3, 6, 9, 12, 12, 12].map(secs));
     // A RecalTime below the first interval never grows it; a step that would pass the
     // cap stops at it.
-    let mut capped = RecalibrationSchedule::start(Duration::ZERO, 5.0, 4.0);
-    capped.updated(Duration::from_secs(1));
-    assert_eq!(capped.interval_s(), 5.0);
-    let mut capped = RecalibrationSchedule::start(Duration::ZERO, 10.0, 12.0);
-    capped.updated(Duration::from_secs(1));
-    assert_eq!(capped.interval_s(), 12.0);
+    let mut capped = RecalibrationSchedule::start(Duration::ZERO, secs(5), secs(4));
+    capped.updated(secs(1));
+    assert_eq!(capped.interval(), secs(5));
+    let mut capped = RecalibrationSchedule::start(Duration::ZERO, secs(10), secs(12));
+    capped.updated(secs(1));
+    assert_eq!(capped.interval(), secs(12));
 }
 
 #[test]
-fn the_due_test_reads_the_host_clock_in_whole_milliseconds() {
-    // The seconds since the timer's start are (now - start) / 1000.0, with the host clock
-    // truncated to whole ms. A time less than a millisecond past the interval is not yet
-    // more than it; one whole millisecond past is.
+fn an_update_is_due_once_more_than_the_interval_has_passed_since_the_last() {
+    // Strictly more than the interval since the end of the full calibration: the interval
+    // itself is not enough, a microsecond more is.
     let start = Duration::from_micros(10_900);
-    let mut schedule = RecalibrationSchedule::start(start, 3.0, 12.0);
-    let interval_end = Duration::from_millis(10) + Duration::from_secs(3);
+    let mut schedule =
+        RecalibrationSchedule::start(start, Duration::from_secs(3), Duration::from_secs(12));
+    let interval_end = start + Duration::from_secs(3);
+    assert_eq!(schedule.since_last(interval_end), Duration::from_secs(3));
     assert!(!schedule.is_due(interval_end));
-    assert!(!schedule.is_due(interval_end + Duration::from_micros(999)));
-    assert!(schedule.is_due(interval_end + Duration::from_millis(1)));
-    // The update's end is truncated too: 0.9 ms after it counts as the same millisecond.
-    schedule.updated(Duration::from_micros(20_000_900));
-    assert_eq!(schedule.last_calibration(), Duration::from_secs(20));
-    let next_end = Duration::from_secs(20) + Duration::from_secs(6);
-    assert!(!schedule.is_due(next_end + Duration::from_micros(999)));
-    assert!(schedule.is_due(next_end + Duration::from_millis(1)));
-    // The seconds since the last calibration are the difference of the two f64 quotients,
-    // to the bit.
-    let schedule = RecalibrationSchedule::start(Duration::from_millis(7), 0.0, 12.0);
-    let since = schedule.since_last_s(Duration::from_millis(3_107));
-    assert_eq!(since.to_bits(), (3_100.0_f64 / 1000.0 - 0.0 / 1000.0).to_bits());
+    assert!(schedule.is_due(interval_end + Duration::from_micros(1)));
+    // After an update the next interval, 3 s longer, runs from the update's end.
+    let update_end = Duration::from_micros(20_000_900);
+    schedule.updated(update_end);
+    assert_eq!(schedule.last_calibration(), update_end);
+    let next_end = update_end + Duration::from_secs(6);
+    assert!(!schedule.is_due(next_end));
+    assert!(schedule.is_due(next_end + Duration::from_micros(1)));
 }
 
 #[test]

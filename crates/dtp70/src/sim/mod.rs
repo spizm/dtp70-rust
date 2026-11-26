@@ -33,9 +33,9 @@
 //! # Fidelity
 //!
 //! By default the simulated unit is in its reference configuration, the one the golden
-//! sequences of `tests/fixtures/` (`letter-sequence.txt`, `letter-replay.txt`,
-//! `golden-sequences.txt`) were recorded with: its constants, chart, sheet placement,
-//! optics and times. Where the reference configuration differs from the unit, the
+//! sequences of `tests/fixtures/` (`letter-sequence.txt`, `golden-sequences.txt`) were
+//! recorded with and `letter-replay.txt` is a snapshot of: its constants, chart, sheet
+//! placement, optics and times. Where the reference configuration differs from the unit, the
 //! field's documentation says so. Where the firmware's behaviour is known from the unit
 //! and the reference read does not depend on it, the simulation follows the unit: event 6
 //! right behind every reply and stream; an `AS`

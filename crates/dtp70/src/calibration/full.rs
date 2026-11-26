@@ -10,7 +10,7 @@ use super::{
 use crate::error::{Error, MeasurementError};
 use crate::instrument::Instrument;
 use crate::operator::Operator;
-use crate::options::{Backer, UvIndex};
+use crate::options::Backer;
 use crate::protocol::command::{LampMode, Location, ReadingCount, SampleRate, UvRatioIndex};
 use crate::session::check_abort;
 use crate::spectral::{
@@ -81,8 +81,8 @@ impl PageCalibration {
         instrument.set_head_speed(row_speed)?;
         let schedule = RecalibrationSchedule::start(
             instrument.now(),
-            self.initial_interval_s,
-            self.max_interval_s,
+            self.initial_interval,
+            self.max_interval,
         );
         self.collect_lamp_off_events(instrument);
         verify_required(&self.required, uv_index, backer).inspect_err(|error| {
@@ -98,7 +98,7 @@ impl PageCalibration {
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
-    ) -> Result<(ScanCalibration, UvIndex, Backer), Error> {
+    ) -> Result<(ScanCalibration, UvRatioIndex, Backer), Error> {
         info!("calibrating (full): MR; SR 100; CS 1 (t1)");
         instrument.reset()?;
         instrument.set_sample_rate(SampleRate::PerSecond100)?;
@@ -211,14 +211,14 @@ impl PageCalibration {
         &mut self,
         instrument: &mut Instrument<T, C>,
         first_white: &PerBand<f64>,
-    ) -> Result<UvIndex, Error> {
+    ) -> Result<UvRatioIndex, Error> {
         let zero = instrument.uv_ratio(UvRatioIndex::Zero)?;
         let one = instrument.uv_ratio(UvRatioIndex::One)?;
         let references = UvReferences::from_raw(zero, one);
         let detection = UvDetection::of_white(first_white, &references);
         let nearer = match detection.index {
-            UvIndex::Zero => "UR 00 (UV included)",
-            UvIndex::One => "UR 01 (UV excluded)",
+            UvRatioIndex::Zero => "UR 00 (UV included)",
+            UvRatioIndex::One => "UR 01 (UV excluded)",
         };
         info!(
             "UV filter detection: white R400/R700 {:.4}, nearer {nearer} (UR 00 {:.4}, \

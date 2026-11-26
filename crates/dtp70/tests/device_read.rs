@@ -14,7 +14,7 @@ use common::{
     SimDtp70, assert_clean, assert_patches_match, count, letter, sent_count, sent_since, start,
 };
 use dtp70::sim::{AlignmentStamps, Optics, Rollers, SimulatedInstrument, Timing};
-use dtp70::{Backer, HeadSpeed, NoOperator, Options, SheetReading, UvIndex};
+use dtp70::{Backer, HeadSpeed, NoOperator, Options, SheetReading, UvRatioIndex};
 
 const SEQUENCE: &str = include_str!("fixtures/letter-sequence.txt");
 
@@ -100,7 +100,7 @@ fn the_letter_sheet_reads_the_charts_reflectances() {
     assert!((found.offset.y.get() + 1.4).abs() < 0.2, "{found:?}");
     assert!(found.rotation_deg.abs() < 0.05);
     assert!(found.forward_offset.get().abs() < 0.3);
-    assert_eq!(found.top_edge_scans, [1, 1]);
+    assert_eq!(info.top_edge_scans, [1, 1]);
     assert_eq!(info.row_info.len(), 6);
     for (row, row_info) in info.row_info.iter().enumerate() {
         let start_y = row_info.scan_start_y.unwrap().get();
@@ -125,7 +125,7 @@ fn the_letter_sheet_reads_the_charts_reflectances() {
     assert_eq!((health.factory_white_560, health.verdict.clone()), (15961, Ok(None)));
     let dark = calibration.dark_reference.unwrap();
     assert!(dark.max_percent > 0.6 && dark.max_percent < 1.0, "{dark:?}");
-    assert_eq!(calibration.uv_filter.unwrap().detection.index, UvIndex::One);
+    assert_eq!(calibration.uv_filter.unwrap().detection.index, UvRatioIndex::One);
     assert_eq!(calibration.backer.unwrap().backer, Backer::Black);
     assert_eq!(calibration.warnings, 0);
     assert!(info.duration.as_secs_f64() > 10.0 && info.duration.as_secs_f64() < 60.0);

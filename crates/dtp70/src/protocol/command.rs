@@ -124,38 +124,38 @@ impl fmt::Display for Mnemonic {
 
 /// Reply timeout of a query or setting. The firmware stays silent for about 4.8 s while
 /// it acts on a button hold, so a short timeout would kill a live session.
-pub const QUERY_TIMEOUT: Duration = Duration::from_secs(12);
+pub(crate) const QUERY_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Reply timeout of a mechanical command (`GP`, `EP`, `ML`, `MH`, `MR`). No observed move
 /// took a second.
-pub const MOVE_TIMEOUT: Duration = Duration::from_secs(60);
+const MOVE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// `CS n` stream timeout: this base, plus [`STATIONARY_SCAN_PER_READING`] per reading.
-pub const STATIONARY_SCAN_BASE: Duration = Duration::from_secs(12);
+const STATIONARY_SCAN_BASE: Duration = Duration::from_secs(12);
 
 /// `CS n` stream timeout added per reading.
-pub const STATIONARY_SCAN_PER_READING: Duration = Duration::from_millis(50);
+const STATIONARY_SCAN_PER_READING: Duration = Duration::from_millis(50);
 
 /// `MS` stream timeout: this base, plus [`ROW_SCAN_TIMEOUT_FACTOR`] times the nominal
 /// travel time.
-pub const ROW_SCAN_BASE: Duration = Duration::from_secs(10);
+const ROW_SCAN_BASE: Duration = Duration::from_secs(10);
 
 /// `MS` stream timeout: the factor on the nominal travel time |dx| / head speed.
-pub const ROW_SCAN_TIMEOUT_FACTOR: f64 = 2.0;
+const ROW_SCAN_TIMEOUT_FACTOR: f64 = 2.0;
 
 /// `AS n` stream timeout: this base, plus [`ALIGNMENT_SCAN_PER_STEP`] per step (the lamp
 /// may have to light, and the speed is not known).
-pub const ALIGNMENT_SCAN_BASE: Duration = Duration::from_secs(15);
+const ALIGNMENT_SCAN_BASE: Duration = Duration::from_secs(15);
 
 /// `AS n` stream timeout added per step.
-pub const ALIGNMENT_SCAN_PER_STEP: Duration = Duration::from_millis(100);
+const ALIGNMENT_SCAN_PER_STEP: Duration = Duration::from_millis(100);
 
 /// The reply timeout class of a command that is answered by one reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimeoutClass {
-    /// A query or setting: [`QUERY_TIMEOUT`].
+    /// A query or setting: 12 s (`QUERY_TIMEOUT`).
     Query,
-    /// A mechanical command: [`MOVE_TIMEOUT`].
+    /// A mechanical command: 60 s (`MOVE_TIMEOUT`).
     Move,
 }
 
@@ -254,9 +254,11 @@ impl SerialSlot {
     }
 }
 
-/// The UV ratio index `UR` reads (read form only): the factory white R400/R700 ratio for
-/// each position of the UV filter lever. Index 1 is "UV excluded" (lever on the right),
-/// index 0 "UV included" (lever on the left, the factory setting).
+/// The position of the UV filter lever, by the index of its factory white R400/R700 ratio:
+/// the index `UR` reads (read form only), and the UV filter state a calibration detects
+/// (the index of the ratio the white is nearer) or may be required to detect. Index 1 is
+/// "UV excluded" (lever on the right), index 0 "UV included" (lever on the left, the
+/// factory setting).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum UvRatioIndex {
@@ -333,7 +335,7 @@ impl SampleRate {
 
 /// The head X of the white plaque (`ML 01`) on the unit, ticks: also the nominal mapping
 /// before `ML 01` is read.
-pub const PLAQUE_NOMINAL_X: XTicks = XTicks::new(32);
+pub(crate) const PLAQUE_NOMINAL_X: XTicks = XTicks::new(32);
 
 /// A fixed head location `ML` moves to. Y is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -464,8 +466,8 @@ impl RowScan {
     }
 
     /// A row scan by dx, dy at the head speed the instrument reported for `HS`, in
-    /// ticks/s, which may lie outside the speeds the driver sets; 0 times the scan as
-    /// [`HeadSpeed::MIN`].
+    /// ticks/s, which may lie outside the speeds the driver sets; 0 times the scan as the
+    /// slowest speed the driver sets, 50 ticks/s.
     ///
     /// # Errors
     ///
@@ -511,7 +513,7 @@ pub struct ReadingCount(u16);
 
 impl ReadingCount {
     /// The largest count.
-    pub const MAX: u16 = 500;
+    const MAX: u16 = 500;
 
     /// A count of readings.
     ///
@@ -553,7 +555,8 @@ pub enum ScanDirection {
 
 impl ScanDirection {
     /// Every direction, in code order.
-    pub const ALL: [Self; 4] = [Self::Right, Self::Left, Self::Forward, Self::Backward];
+    #[cfg(test)]
+    const ALL: [Self; 4] = [Self::Right, Self::Left, Self::Forward, Self::Backward];
 
     /// The value on the wire.
     #[must_use]
@@ -583,13 +586,13 @@ pub struct AlignmentScan {
 
 impl AlignmentScan {
     /// Most steps across the feed (directions right and left).
-    pub const MAX_STEPS_ACROSS: u16 = 240;
+    const MAX_STEPS_ACROSS: u16 = 240;
 
     /// Most steps along the feed (directions forward and backward).
-    pub const MAX_STEPS_ALONG: u16 = 400;
+    const MAX_STEPS_ALONG: u16 = 400;
 
     /// The step code of whole steps, one tick each: the only one sent.
-    pub const WHOLE_STEPS: u8 = 0;
+    const WHOLE_STEPS: u8 = 0;
 
     /// A scan of `steps` ticks in `direction`.
     ///
@@ -652,13 +655,13 @@ impl AlignmentScan {
 
 /// Most bytes of a reply whose payload is not used (an action): longer is an error, as
 /// the reply cannot be right.
-pub const ACTION_REPLY_LIMIT: usize = 64;
+const ACTION_REPLY_LIMIT: usize = 64;
 
 /// Most bytes of the `MN` reply ("DTP70" and a NUL on the unit).
-pub const MODEL_REPLY_LIMIT: usize = 63;
+const MODEL_REPLY_LIMIT: usize = 63;
 
 /// Most bytes of a `VI` or `SN` reply (35 at most on the unit).
-pub const IDENTITY_REPLY_LIMIT: usize = 128;
+const IDENTITY_REPLY_LIMIT: usize = 128;
 
 /// A reply payload that cannot be the answer to its command. The session stays alive:
 /// the frame was consumed whole.
@@ -1164,9 +1167,9 @@ fn move_payload(dx: XTicks, dy: YTicks) -> Payload {
 }
 
 /// Most payload bytes of a request: `MH` and `MS` carry 8.
-pub const MAX_REQUEST_PAYLOAD: usize = 8;
+pub(crate) const MAX_REQUEST_PAYLOAD: usize = 8;
 
-/// A request's payload: at most [`MAX_REQUEST_PAYLOAD`] bytes, held inline. Its length is
+/// A request's payload: at most 8 bytes (`MAX_REQUEST_PAYLOAD`), held inline. Its length is
 /// fixed when it is built, from an array whose size is checked at compile time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Payload {
@@ -1175,7 +1178,7 @@ pub struct Payload {
 }
 
 impl Payload {
-    /// The payload of `bytes`. An array longer than [`MAX_REQUEST_PAYLOAD`] does not
+    /// The payload of `bytes`. An array longer than 8 bytes does not
     /// compile.
     #[must_use]
     pub fn new<const N: usize>(bytes: [u8; N]) -> Self {
@@ -1217,10 +1220,10 @@ impl std::ops::Deref for Payload {
 // Streams
 
 /// Bytes of a `CS` or `MS` stream record. The first record of a stream is its header.
-pub const MEASUREMENT_RECORD_BYTES: usize = 40;
+pub(crate) const MEASUREMENT_RECORD_BYTES: usize = 40;
 
 /// Bytes of an `AS` stream record. `AS` has no header record.
-pub const ALIGNMENT_RECORD_BYTES: usize = 6;
+pub(crate) const ALIGNMENT_RECORD_BYTES: usize = 6;
 
 /// A raw `CS` or `MS` record: twenty big-endian 16-bit words (decoded by the spectral
 /// layer).

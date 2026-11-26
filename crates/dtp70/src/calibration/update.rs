@@ -21,53 +21,32 @@ const RECALIBRATION_INTERVAL_STEP: Duration = Duration::from_secs(3);
 /// Whether an update is due is checked after every this many rows.
 const RECALIBRATION_CHECK_ROWS: usize = 2;
 
-/// Milliseconds per second, for whole host milliseconds to seconds.
-const MS_PER_S: f64 = 1000.0;
-
 /// When the next mid-page update is due, on the host clock.
 ///
 /// At the end of a full calibration the interval is `InitRecalTime` (0 s by default)
 /// and its cap `RecalTime` (12 s). An update is due when more than the interval has
 /// passed since the end of the last calibration; after each update the interval grows by
 /// 3 s, up to the cap. With the defaults the intervals are 0, 3, 6, 9, 12, 12, ... s.
-///
-/// The host clock is read in whole milliseconds (truncated), and the times since the
-/// full calibration are computed in seconds as differences of `f64`, so that a decision
-/// near the boundary is reproducible from the clock readings.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RecalibrationSchedule {
-    /// The host clock at the end of the full calibration, whole ms: the timer's origin.
-    timer_start_ms: u128,
-    /// The host clock at the end of the last calibration, whole ms.
-    last_calibration_ms: u128,
-    /// The current interval, s.
-    interval_s: f64,
-    /// The largest interval, s.
-    max_interval_s: f64,
-}
-
-/// The host clock in whole milliseconds, truncated.
-fn whole_ms(now: Duration) -> u128 {
-    now.as_millis()
+    /// The host clock at the end of the last calibration.
+    last_calibration: Duration,
+    /// The current interval.
+    interval: Duration,
+    /// The largest interval.
+    max_interval: Duration,
 }
 
 impl RecalibrationSchedule {
     /// The schedule after a full calibration that ended at `now`, with the first interval
-    /// and the cap in seconds.
+    /// and the cap.
     #[must_use]
-    pub(crate) fn start(now: Duration, initial_interval_s: f64, max_interval_s: f64) -> Self {
-        let now_ms = whole_ms(now);
-        Self {
-            timer_start_ms: now_ms,
-            last_calibration_ms: now_ms,
-            interval_s: initial_interval_s,
-            max_interval_s,
-        }
-    }
-
-    /// Seconds from the timer's origin to `time_ms`.
-    fn elapsed_s(&self, time_ms: u128) -> f64 {
-        time_ms.saturating_sub(self.timer_start_ms) as f64 / MS_PER_S
+    pub(crate) const fn start(
+        now: Duration,
+        initial_interval: Duration,
+        max_interval: Duration,
+    ) -> Self {
+        Self { last_calibration: now, interval: initial_interval, max_interval }
     }
 
     /// Whether the check is made after a row: when the rows scanned since the page start
@@ -79,39 +58,39 @@ impl RecalibrationSchedule {
         rows_scanned.is_multiple_of(RECALIBRATION_CHECK_ROWS) && rows_scanned < rows
     }
 
-    /// Seconds since the end of the last calibration at `now`.
+    /// The time since the end of the last calibration at `now`.
     #[must_use]
-    pub(crate) fn since_last_s(&self, now: Duration) -> f64 {
-        self.elapsed_s(whole_ms(now)) - self.elapsed_s(self.last_calibration_ms)
+    pub(crate) const fn since_last(&self, now: Duration) -> Duration {
+        now.saturating_sub(self.last_calibration)
     }
 
     /// Whether an update is due at `now`: more than the interval since the end of the last
     /// calibration.
     #[must_use]
     pub(crate) fn is_due(&self, now: Duration) -> bool {
-        self.since_last_s(now) > self.interval_s
+        self.since_last(now) > self.interval
     }
 
-    /// The current interval, s.
+    /// The current interval.
     #[must_use]
-    pub(crate) const fn interval_s(&self) -> f64 {
-        self.interval_s
+    pub(crate) const fn interval(&self) -> Duration {
+        self.interval
     }
 
-    /// When the last calibration ended, on the host clock, in whole ms.
+    /// When the last calibration ended, on the host clock.
     #[cfg(test)]
     #[must_use]
-    pub(crate) fn last_calibration(&self) -> Duration {
-        Duration::from_millis(u64::try_from(self.last_calibration_ms).unwrap_or(u64::MAX))
+    pub(crate) const fn last_calibration(&self) -> Duration {
+        self.last_calibration
     }
 
     /// Records an update that ended at `now`: the next interval runs from then, and grows
     /// by [`RECALIBRATION_INTERVAL_STEP`] up to the cap.
     pub(crate) fn updated(&mut self, now: Duration) {
-        self.last_calibration_ms = whole_ms(now);
-        if self.max_interval_s > self.interval_s {
-            self.interval_s = (self.interval_s + RECALIBRATION_INTERVAL_STEP.as_secs_f64())
-                .min(self.max_interval_s);
+        self.last_calibration = now;
+        if self.max_interval > self.interval {
+            self.interval =
+                self.interval.saturating_add(RECALIBRATION_INTERVAL_STEP).min(self.max_interval);
         }
     }
 }
@@ -150,9 +129,9 @@ impl PageCalibration {
         let now = instrument.now();
         let schedule = calibration.schedule;
         debug!(
-            "recal check: {:.2} s since the last, interval {:.1} s",
-            schedule.since_last_s(now),
-            schedule.interval_s()
+            "recal check: {:?} since the last, interval {:?}",
+            schedule.since_last(now),
+            schedule.interval()
         );
         if !schedule.is_due(now) {
             return Ok(false);

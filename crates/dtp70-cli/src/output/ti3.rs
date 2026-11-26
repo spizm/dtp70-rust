@@ -18,7 +18,7 @@ use crate::chart::Chart;
 use crate::colorimetry::{FIRST_BAND_NM, LAST_BAND_NM, SpectrumExt};
 
 /// The identifier line of a `.ti3`.
-pub const IDENTIFIER: &str = "CTI3";
+pub(crate) const IDENTIFIER: &str = "CTI3";
 
 /// The `DESCRIPTOR` of a `.ti3`.
 const DESCRIPTOR: &str = "Argyll Calibration Target chart information 3";
@@ -32,7 +32,7 @@ const DEVICE_CLASS: &str = "OUTPUT";
 ///
 /// [`OutputError::ChartMismatch`] if the measurement is of another chart;
 /// [`OutputError::Name`] if a field name of the chart cannot be written.
-pub fn to_document(
+pub(crate) fn to_document(
     chart: &Chart,
     measurement: &Measurement,
     provenance: &Provenance,
@@ -70,7 +70,7 @@ pub fn to_document(
 ///
 /// # Errors
 ///
-/// As [`to_document`], and [`OutputError::NotFinite`] for a NaN or infinite
+/// As `to_document`, and [`OutputError::NotFinite`] for a NaN or infinite
 /// value in a reading.
 pub fn render(
     chart: &Chart,

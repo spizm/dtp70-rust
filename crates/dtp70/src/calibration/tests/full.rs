@@ -1,14 +1,16 @@
 //! The full calibration: its command sequence, its waits, what it records, each check
 //! that can fail it, and an abort between its steps.
 
+use std::time::Duration;
+
 use super::{
     FULL_CALIBRATION_SEQUENCE, FULL_CALIBRATION_WAITS, FakeUnit, Step, page, row_speed, wire,
     wire_all,
 };
 use crate::error::{AbortSource, CalibrationError, Error};
 use crate::mechanism::SheetAtStart;
-use crate::options::{Backer, Options, RequiredDetection, UvIndex};
-use crate::protocol::command::Location;
+use crate::options::{Backer, Options, RequiredDetection};
+use crate::protocol::command::{Location, UvRatioIndex};
 use crate::spectral::{HealthWarning, LampIndicator};
 use crate::test_support::{ScriptedOperator, start};
 use crate::units::Band;
@@ -40,7 +42,7 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     assert_eq!(health.verdict, Ok(None));
     // An R400/R700 of 0.13 is nearer the unit's UR 01: UV index 1.
     let uv = info.uv_filter.unwrap();
-    assert_eq!(uv.detection.index, UvIndex::One);
+    assert_eq!(uv.detection.index, UvRatioIndex::One);
     assert!((uv.detection.ratio - 1_755.0 / 13_500.0).abs() < 1e-12);
     assert!((uv.references.zero - 0.361_606_9).abs() < 1e-12);
     // 16347 at ML 03 is at least half the plaque's 13410: a white backer.
@@ -64,7 +66,7 @@ fn the_full_calibration_sends_the_sequence_of_the_letter_read() {
     assert_eq!(state.lamp_model().indicator(), LampIndicator::SideSensor);
     // The schedule starts at the end, after HS 599, with InitRecalTime 0.
     assert_eq!(calibration.schedule().last_calibration(), FULL_CALIBRATION_WAITS);
-    assert_eq!(calibration.schedule().interval_s(), 0.0);
+    assert_eq!(calibration.schedule().interval(), Duration::ZERO);
 }
 
 #[test]
@@ -195,11 +197,11 @@ fn a_required_uv_filter_or_backer_not_detected_fails_after_the_row_speed() {
     // set.
     for (required, expected) in [
         (
-            RequiredDetection { uv_index: Some(UvIndex::Zero), backer: Some(Backer::Black) },
+            RequiredDetection { uv_index: Some(UvRatioIndex::Zero), backer: Some(Backer::Black) },
             CalibrationError::UvFilterMismatch,
         ),
         (
-            RequiredDetection { uv_index: Some(UvIndex::One), backer: Some(Backer::Black) },
+            RequiredDetection { uv_index: Some(UvRatioIndex::One), backer: Some(Backer::Black) },
             CalibrationError::BackerMismatch,
         ),
     ] {
@@ -216,7 +218,8 @@ fn a_required_uv_filter_or_backer_not_detected_fails_after_the_row_speed() {
     }
     // What is detected passes.
     let (script, mut instrument) = start(SheetAtStart::NotGripped);
-    let required = RequiredDetection { uv_index: Some(UvIndex::One), backer: Some(Backer::White) };
+    let required =
+        RequiredDetection { uv_index: Some(UvRatioIndex::One), backer: Some(Backer::White) };
     let mut page = page(&mut instrument, &Options { required, ..Options::default() });
     FakeUnit::default().queue_full_calibration(&script);
     assert!(

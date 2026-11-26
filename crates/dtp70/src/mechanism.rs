@@ -22,31 +22,28 @@ use crate::units::{HeadSpeed, ScaleFactors, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
-pub const X_MIN: XTicks = XTicks::new(-10);
+pub(crate) const X_MIN: XTicks = XTicks::new(-10);
 
 /// Highest head X the driver ever commands, ticks: one less than the firmware's stop at
 /// 941.
-pub const X_MAX: XTicks = XTicks::new(940);
+pub(crate) const X_MAX: XTicks = XTicks::new(940);
 
 /// Ticks the head may be off after the single diagonal `MH` that moves it to a chart
 /// point. Checks made before such a move narrow the limits by this, as the guards will
 /// after it.
-pub const MOVE_UNCERTAINTY_TICKS: u32 = 1;
+pub(crate) const MOVE_UNCERTAINTY_TICKS: u32 = 1;
 
 /// Largest reverse (negative Y) feed of one move, mm. 20 mm was accepted by the unit and
 /// repeatable; a driver rule.
-pub const MAX_REVERSE_FEED_MM: f64 = 20.0;
+pub(crate) const MAX_REVERSE_FEED_MM: f64 = 20.0;
 
 /// Largest sheet rotation the driver accepts, degrees: the limit of a diagonal row scan,
 /// and the alignment's.
-pub const MAX_SKEW_DEG: f64 = 1.0;
-
-/// Degrees in a half turn, for degrees to radians as `deg * PI / 180`.
-const DEGREES_PER_HALF_TURN: f64 = 180.0;
+pub(crate) const MAX_SKEW_DEG: f64 = 1.0;
 
 /// Ticks added to a diagonal row scan's Y travel for the truncation of each axis to
 /// ticks.
-pub const DIAGONAL_ROUNDING_TICKS: i64 = 2;
+const DIAGONAL_ROUNDING_TICKS: i64 = 2;
 
 /// Where the head is, as far as the driver knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -79,9 +76,10 @@ pub enum YFloor {
     At(YTicks),
 }
 
-/// What the driver knows of a sheet that is, or may be, gripped.
+/// The bounds of a sheet that is, or may be, gripped: the lowest and highest Y a move may
+/// reach on it, and whether a chart was read on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct HeldSheet {
+pub struct SheetBounds {
     /// The lowest Y a move may reach.
     pub floor: YFloor,
     /// The highest Y a move may reach, set from the chart; `None` refuses every forward
@@ -99,7 +97,7 @@ pub enum Sheet {
     /// A sheet is, or may be, gripped: `GP` answered (or failed with a status other than
     /// "aborted by user"), or nothing is known at a session start, and no `EP` succeeded
     /// and no button hold came since.
-    Held(HeldSheet),
+    Held(SheetBounds),
     /// Every `EP` of the last eject failed: a sheet may still be gripped, but not by a
     /// page's own `GP`, so the next page ejects again before it grips.
     EjectFailed,
@@ -444,7 +442,7 @@ fn x_outside_narrowed_limits(x: XTicks, margin: u32) -> bool {
 /// check made before a move to a chart point, so that a point that passes is not refused
 /// by the guards after that move.
 #[must_use]
-pub fn x_outside_travel_after_move(x: XTicks) -> bool {
+pub(crate) fn x_outside_travel_after_move(x: XTicks) -> bool {
     x_outside_narrowed_limits(x, MOVE_UNCERTAINTY_TICKS)
 }
 
@@ -481,7 +479,7 @@ impl Mechanism {
             location: None,
             cleaning: CleaningPosition::NotSent,
             sheet: match sheet {
-                SheetAtStart::MayBeGripped => Sheet::Held(HeldSheet::default()),
+                SheetAtStart::MayBeGripped => Sheet::Held(SheetBounds::default()),
                 SheetAtStart::NotGripped => Sheet::Out,
             },
             lamp: Lamp::Off,
@@ -524,7 +522,7 @@ impl Mechanism {
     #[must_use]
     pub const fn y_floor(&self) -> Option<YTicks> {
         match self.sheet {
-            Sheet::Held(HeldSheet { floor: YFloor::At(floor), .. }) => Some(floor),
+            Sheet::Held(SheetBounds { floor: YFloor::At(floor), .. }) => Some(floor),
             _ => None,
         }
     }
@@ -533,7 +531,7 @@ impl Mechanism {
     #[must_use]
     pub const fn y_ceiling(&self) -> Option<YTicks> {
         match self.sheet {
-            Sheet::Held(HeldSheet { ceiling, .. }) => ceiling,
+            Sheet::Held(SheetBounds { ceiling, .. }) => ceiling,
             _ => None,
         }
     }
@@ -612,8 +610,8 @@ impl Mechanism {
     /// edge plus its trailer). Returns `false`, changing nothing, if no sheet is held.
     pub(crate) const fn set_y_ceiling(&mut self, ceiling: YTicks) -> bool {
         match &mut self.sheet {
-            Sheet::Held(held) => {
-                held.ceiling = Some(ceiling);
+            Sheet::Held(bounds) => {
+                bounds.ceiling = Some(ceiling);
                 true
             }
             Sheet::Out | Sheet::EjectFailed => false,
@@ -622,8 +620,8 @@ impl Mechanism {
 
     /// Records that a chart read succeeded on the held sheet.
     pub(crate) const fn mark_sheet_read(&mut self) {
-        if let Sheet::Held(held) = &mut self.sheet {
-            held.read = true;
+        if let Sheet::Held(bounds) = &mut self.sheet {
+            bounds.read = true;
         }
     }
 
@@ -659,7 +657,7 @@ impl Mechanism {
     /// check made before a move to a chart point. With no ceiling set nothing is refused
     /// here (the guards then refuse every forward move).
     #[must_use]
-    pub fn y_beyond_ceiling_after_move(&self, y: YTicks) -> bool {
+    pub(crate) fn y_beyond_ceiling_after_move(&self, y: YTicks) -> bool {
         self.y_ceiling().is_some_and(|ceiling| {
             i64::from(y.get()) > i64::from(ceiling.get()) - i64::from(MOVE_UNCERTAINTY_TICKS)
         })
@@ -668,7 +666,7 @@ impl Mechanism {
     /// The longest reverse feed of one move: [`MAX_REVERSE_FEED_MM`] in whole ticks (189
     /// with the unit's scale).
     #[must_use]
-    pub fn max_reverse_feed(&self) -> YTicks {
+    pub(crate) fn max_reverse_feed(&self) -> YTicks {
         let ticks = whole_ticks((MAX_REVERSE_FEED_MM / self.scale.y_mm_per_tick()).floor());
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
     }
@@ -677,8 +675,8 @@ impl Mechanism {
     /// rotated by [`MAX_SKEW_DEG`], rounded up, plus [`DIAGONAL_ROUNDING_TICKS`]. A row
     /// the alignment accepts is never refused.
     #[must_use]
-    pub fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
-        let skew_rad = MAX_SKEW_DEG * std::f64::consts::PI / DEGREES_PER_HALF_TURN;
+    fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
+        let skew_rad = MAX_SKEW_DEG.to_radians();
         let travel_ticks =
             f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * skew_rad.tan()
                 / self.scale.y_mm_per_tick();
@@ -976,7 +974,7 @@ impl Mechanism {
                 self.location = None;
                 self.sheet = match self.sheet {
                     _ if answered => Sheet::Out,
-                    Sheet::Held(_) => Sheet::Held(HeldSheet::default()),
+                    Sheet::Held(_) => Sheet::Held(SheetBounds::default()),
                     other @ (Sheet::Out | Sheet::EjectFailed) => other,
                 };
             }
@@ -1045,10 +1043,10 @@ impl Mechanism {
 
     fn record_position(&mut self, position: Position) {
         self.position = HeadPosition::Known { x: position.x, y: position.y, uncertainty: 0 };
-        if let Sheet::Held(held) = &mut self.sheet
-            && held.floor == YFloor::Pending
+        if let Sheet::Held(bounds) = &mut self.sheet
+            && bounds.floor == YFloor::Pending
         {
-            held.floor = YFloor::At(position.y);
+            bounds.floor = YFloor::At(position.y);
         }
     }
 
@@ -1057,17 +1055,17 @@ impl Mechanism {
     /// that may have gripped one (`may_have_gripped`).
     fn apply_grip(&mut self, answered: bool, may_have_gripped: bool) {
         self.position = HeadPosition::Unknown;
-        if let Sheet::Held(held) = &mut self.sheet {
-            if let YFloor::At(_) = held.floor {
-                held.floor = YFloor::Unknown;
+        if let Sheet::Held(bounds) = &mut self.sheet {
+            if let YFloor::At(_) = bounds.floor {
+                bounds.floor = YFloor::Unknown;
             }
-            held.read = false;
+            bounds.read = false;
         }
         if answered {
             let ceiling = self.y_ceiling();
-            self.sheet = Sheet::Held(HeldSheet { floor: YFloor::Pending, ceiling, read: false });
+            self.sheet = Sheet::Held(SheetBounds { floor: YFloor::Pending, ceiling, read: false });
         } else if may_have_gripped && self.sheet == Sheet::Out {
-            self.sheet = Sheet::Held(HeldSheet::default());
+            self.sheet = Sheet::Held(SheetBounds::default());
         }
     }
 
@@ -1341,7 +1339,7 @@ mod tests {
         mechanism.apply_reply(&request(GripSheet), OK, false);
         assert_eq!(
             mechanism.sheet(),
-            Sheet::Held(HeldSheet { floor: YFloor::Pending, ceiling: None, read: false })
+            Sheet::Held(SheetBounds { floor: YFloor::Pending, ceiling: None, read: false })
         );
         assert_eq!(mechanism.position(), HeadPosition::Unknown);
         read_position(&mut mechanism, 0, 274);
@@ -1355,7 +1353,7 @@ mod tests {
         mechanism.apply_reply(&request(GripSheet), OK, false);
         assert_eq!(
             mechanism.sheet(),
-            Sheet::Held(HeldSheet {
+            Sheet::Held(SheetBounds {
                 floor: YFloor::Pending,
                 ceiling: Some(YTicks::new(2000)),
                 read: false
@@ -1365,7 +1363,7 @@ mod tests {
         mechanism.apply_reply(&request(GripSheet), FAILED, false);
         assert_eq!(
             mechanism.sheet(),
-            Sheet::Held(HeldSheet {
+            Sheet::Held(SheetBounds {
                 floor: YFloor::Pending,
                 ceiling: Some(YTicks::new(2000)),
                 read: false
@@ -1374,7 +1372,7 @@ mod tests {
         // A failed EP forgets the sheet's bounds but not the sheet.
         read_position(&mut mechanism, 0, 274);
         mechanism.apply_reply(&request(EjectSheet), FAILED, false);
-        assert_eq!(mechanism.sheet(), Sheet::Held(HeldSheet::default()));
+        assert_eq!(mechanism.sheet(), Sheet::Held(SheetBounds::default()));
         assert_eq!(mechanism.position(), HeadPosition::Unknown);
         mechanism.mark_eject_failed();
         assert_eq!(mechanism.sheet(), Sheet::EjectFailed);
@@ -1385,7 +1383,10 @@ mod tests {
         mechanism.apply_reply(&request(GripSheet), FAILED, false);
         assert_eq!(mechanism.sheet(), Sheet::EjectFailed);
         mechanism.apply_reply(&request(GripSheet), OK, false);
-        assert!(matches!(mechanism.sheet(), Sheet::Held(HeldSheet { floor: YFloor::Pending, .. })));
+        assert!(matches!(
+            mechanism.sheet(),
+            Sheet::Held(SheetBounds { floor: YFloor::Pending, .. })
+        ));
         mechanism.apply_reply(&request(EjectSheet), OK, false);
         assert_eq!(mechanism.sheet(), Sheet::Out);
         assert_eq!(mechanism.y_ceiling(), None);
@@ -1398,7 +1399,7 @@ mod tests {
         // A GP failure other than 0x14, with no hold seen, records a sheet as held.
         let mut mechanism = Mechanism::new(SheetAtStart::NotGripped);
         mechanism.apply_reply(&request(GripSheet), FAILED, false);
-        assert_eq!(mechanism.sheet(), Sheet::Held(HeldSheet::default()));
+        assert_eq!(mechanism.sheet(), Sheet::Held(SheetBounds::default()));
         // Status 0x14, or a hold seen: the firmware ejected by itself.
         let mut mechanism = Mechanism::new(SheetAtStart::NotGripped);
         mechanism.apply_reply(&request(GripSheet), ABORTED, false);

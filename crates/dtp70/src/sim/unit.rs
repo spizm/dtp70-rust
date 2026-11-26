@@ -44,9 +44,9 @@ const TOKEN_AFTER_REPLY: u8 = 6;
 
 /// Half the side of the measuring aperture's sampling grid, in steps: points at
 /// (i x 1.7 / 6, j x 1.7 / 6) mm from the centre, -6 <= i, j <= 6, within a circle of 6
-/// steps (a 3.4 mm aperture). The offsets are computed as `i * 1.7 / 6.0`, in that order,
-/// so that the counts match the golden answers of `tests/fixtures/letter-replay.txt` to
-/// the last bit.
+/// steps (a 3.4 mm aperture). The offsets are computed as `i * 1.7 / 6.0`, in that order:
+/// another order moves counts by a last bit, and with them the snapshot
+/// `tests/fixtures/letter-replay.txt`.
 const APERTURE_STEPS: i32 = 6;
 
 /// Lamp timer counts per second (5 ms units).

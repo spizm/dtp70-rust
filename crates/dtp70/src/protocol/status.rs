@@ -16,15 +16,15 @@
 use std::fmt;
 
 /// Status byte of a successful reply.
-pub const STATUS_OK: u8 = 0x00;
+pub(crate) const STATUS_OK: u8 = 0x00;
 
 /// Status byte of an event frame: the documented marker of a token or event.
-pub const STATUS_EVENT: u8 = 0x7F;
+pub(crate) const STATUS_EVENT: u8 = 0x7F;
 
 /// Lowest status byte with bit 7 set. Status codes are seven-bit values; bit 7 is documented as set
 /// when the error stack holds errors. No status of 0x80 or above has ever been seen from the
 /// instrument, and one is classified as [`WireStatus::Unexpected`].
-pub const FIRST_HOST_CODE: u8 = 0x80;
+const FIRST_HOST_CODE: u8 = 0x80;
 
 /// Who raises a status code, as far as is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

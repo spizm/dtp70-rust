@@ -1,7 +1,7 @@
 //! The command line: what `dtp70 --help` shows and what the arguments mean.
 //!
 //! [`Cli`] is only the parsed arguments; it touches no file and no
-//! instrument. [`DriverArgs::options`] and [`ReadArgs`] turn them into the
+//! instrument. `DriverArgs::options` and [`ReadArgs`] turn them into the
 //! driver's [`Options`] and the plan of a read, where the values the driver
 //! refuses become usage errors.
 
@@ -115,7 +115,7 @@ pub struct Cli {
     /// read of any chart works. For demonstrations and tests.
     #[cfg(feature = "simulate")]
     #[arg(long, global = true, hide = true)]
-    pub simulate: bool,
+    pub(crate) simulate: bool,
 
     /// What to do
     #[command(subcommand)]
@@ -215,7 +215,7 @@ impl Command {
     /// it when the program is interrupted; one that does not may be stopped
     /// at once.
     #[must_use]
-    pub const fn opens_instrument(&self) -> bool {
+    pub(crate) const fn opens_instrument(&self) -> bool {
         match self {
             Self::Read(_) | Self::Info(_) | Self::Eject(_) | Self::Head(_) => true,
             Self::Chart(_) | Self::List(_) => false,
@@ -283,15 +283,15 @@ impl HeadAction {
 pub struct DeviceArgs {
     /// Use the DTP70 with this serial number
     #[arg(long, value_name = "SERIAL", conflicts_with_all = ["bus", "address"], help_heading = "Instrument")]
-    pub serial: Option<String>,
+    pub(crate) serial: Option<String>,
 
     /// Use the DTP70 on this USB bus (as `dtp70 list` shows it); needs --address
     #[arg(long, value_name = "BUS", requires = "address", help_heading = "Instrument")]
-    pub bus: Option<String>,
+    pub(crate) bus: Option<String>,
 
     /// Use the DTP70 at this address on the bus; needs --bus
     #[arg(long, value_name = "N", requires = "bus", help_heading = "Instrument")]
-    pub address: Option<u8>,
+    pub(crate) address: Option<u8>,
 }
 
 impl DeviceArgs {
@@ -315,7 +315,7 @@ pub struct ToleranceSetting {
     /// Which tolerance.
     pub tolerance: Tolerance,
     /// Its value, checked against the tolerance's range.
-    pub value: f64,
+    pub(crate) value: f64,
 }
 
 /// Parses `NAME=VALUE`, such as `PatchOffset=8`.
@@ -344,15 +344,15 @@ pub struct DriverArgs {
     /// The default is 659. 1000 gives 1 or 2 readings per 10 mm patch
     /// instead of 3, and about twice the scatter.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(50..=1000), help_heading = "Driver")]
-    pub max_head_speed: Option<u16>,
+    pub(crate) max_head_speed: Option<u16>,
 
     /// Readings per patch the head speed allows for (tolerance ExpectedReads, 1 to 50)
     #[arg(long, value_name = "N", help_heading = "Driver")]
-    pub expected_reads: Option<f64>,
+    pub(crate) expected_reads: Option<f64>,
 
     /// Fewest readings a patch may be averaged from (tolerance MinReads, 1 to 50)
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=50), help_heading = "Driver")]
-    pub min_reads: Option<u32>,
+    pub(crate) min_reads: Option<u32>,
 
     /// Set one of the vendor's navigation tolerances; may be repeated
     ///
@@ -364,11 +364,11 @@ pub struct DriverArgs {
 
     /// Do not scan a row again when a patch got no readings
     #[arg(long, help_heading = "Driver")]
-    pub no_rescan: bool,
+    pub(crate) no_rescan: bool,
 
     /// Never set the instrument's LED (the button still works)
     #[arg(long, help_heading = "Driver")]
-    pub no_led: bool,
+    pub(crate) no_led: bool,
 
     /// No eject at start-up: assume no sheet is in the instrument
     ///
@@ -376,7 +376,7 @@ pub struct DriverArgs {
     /// gripped would get the first sheet's grip on top of it, which has
     /// never been tried on the instrument.
     #[arg(long, help_heading = "Driver")]
-    pub no_init_eject: bool,
+    pub(crate) no_init_eject: bool,
 }
 
 impl DriverArgs {
@@ -385,7 +385,7 @@ impl DriverArgs {
     /// # Errors
     ///
     /// [`CliError::Usage`] naming the option, for a value the driver refuses.
-    pub fn options(&self, trigger: TriggerMode) -> Result<Options, CliError> {
+    pub(crate) fn options(&self, trigger: TriggerMode) -> Result<Options, CliError> {
         let usage =
             |option: &str, error: dtp70::OptionError| CliError::Usage(format!("{option}: {error}"));
         let mut options = Options { trigger, ..Options::default() };
@@ -526,7 +526,7 @@ pub struct ReadArgs {
     /// The file is deleted once the chart and OUTPUT have been checked, before
     /// the instrument is opened.
     #[arg(long, conflicts_with = "resume", help_heading = "Sheets")]
-    pub discard_partial: bool,
+    pub(crate) discard_partial: bool,
 
     /// How the driver is set.
     #[command(flatten)]
@@ -619,11 +619,11 @@ pub struct InfoArgs {
 
     /// How the driver is set.
     #[command(flatten)]
-    pub driver: DriverArgs,
+    pub(crate) driver: DriverArgs,
 
     /// Which instrument.
     #[command(flatten)]
-    pub device: DeviceArgs,
+    pub(crate) device: DeviceArgs,
 }
 
 /// `dtp70 list`.
@@ -631,7 +631,7 @@ pub struct InfoArgs {
 pub struct ListArgs {
     /// Print JSON instead of text
     #[arg(long)]
-    pub json: bool,
+    pub(crate) json: bool,
 }
 
 /// `dtp70 eject`.
@@ -639,7 +639,7 @@ pub struct ListArgs {
 pub struct EjectArgs {
     /// Never set the instrument's LED
     #[arg(long)]
-    pub no_led: bool,
+    pub(crate) no_led: bool,
 
     /// Which instrument.
     #[command(flatten)]
@@ -661,7 +661,7 @@ pub struct HeadMoveArgs {
 /// The format of an output file: the one asked for, else the one its
 /// extension names, else `.ti3`.
 #[must_use]
-pub fn output_format(requested: Option<FormatArg>, output: &Path) -> OutputFormat {
+pub(crate) fn output_format(requested: Option<FormatArg>, output: &Path) -> OutputFormat {
     if let Some(format) = requested {
         return format.into();
     }

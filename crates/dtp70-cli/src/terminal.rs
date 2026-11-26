@@ -61,7 +61,7 @@ static SHARED_TERMINAL: LazyLock<bool> =
 
 /// The end of a line for output right now: `"\r\n"` in raw mode.
 #[must_use]
-pub fn line_ending() -> &'static str {
+pub(crate) fn line_ending() -> &'static str {
     if RAW_MODE.load(Ordering::Relaxed) { "\r\n" } else { "\n" }
 }
 
@@ -69,7 +69,7 @@ pub fn line_ending() -> &'static str {
 /// output, on the same terminal, has been left in the middle of a line (a
 /// prompt), so that the line does not run on after the prompt.
 #[must_use]
-pub fn log_line_start() -> &'static str {
+pub(crate) fn log_line_start() -> &'static str {
     if MID_LINE.swap(false, Ordering::Relaxed) && *SHARED_TERMINAL { line_ending() } else { "" }
 }
 
@@ -85,7 +85,7 @@ fn restore_terminal() {
 /// unwinding that follows drops what is in use: a held sheet's guard switches
 /// the lamp off and ejects the sheet (see [`dtp70::HeldSheet`]); the session
 /// is not closed, so the LED is not set idle. Call once, early in `main`.
-pub fn install_panic_hook() {
+pub(crate) fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         restore_terminal();
@@ -191,7 +191,7 @@ impl PipedKeys {
 
 /// Standard input and output as the operator's console.
 #[derive(Debug)]
-pub struct TerminalConsole {
+pub(crate) struct TerminalConsole {
     /// Standard input is a terminal that can be put in raw mode.
     keyboard: bool,
     raw: Option<RawModeGuard>,
@@ -203,7 +203,7 @@ impl TerminalConsole {
     /// The console of this process: a keyboard if standard input is a
     /// terminal. The terminal is not touched until a key is wanted.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { keyboard: io::stdin().is_terminal(), raw: None, piped: None }
     }
 

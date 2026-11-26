@@ -35,11 +35,11 @@ pub enum CalibrationStandard {
 
 impl CalibrationStandard {
     /// The standard the instrument's readings are taken to be in.
-    pub const INSTRUMENT: Self = Self::Xrdi;
+    pub(crate) const INSTRUMENT: Self = Self::Xrdi;
 
     /// The name as a `.ti3` `DEVCALSTD` keyword holds it.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Xrdi => "XRDI",
             Self::Gmdi => "GMDI",

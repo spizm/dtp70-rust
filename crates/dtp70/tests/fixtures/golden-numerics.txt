@@ -1,6 +1,7 @@
 # Golden: the driver's numerics on the streams recorded from the unit,
-# every double exact (C99 %a). Generated once from an earlier implementation
-# and not regenerable here: changing a value is the owner's decision.
+# every double exact (C99 %a). Generated once from an earlier implementation.
+# A regression test: a deliberate change re-baselines it and says so in its
+# commit.
 # The Letter calibration sheet read: the factory constants of frame-05.log
 # and frame-06.log; cal2 as the full calibration and cal3's white as an
 # update after the rows; the six rows of cal-C cut at chart x = carriage x

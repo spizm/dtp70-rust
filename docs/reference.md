@@ -114,7 +114,6 @@ Model:             DTP70
 Firmware version:  X-Rite DTP70 Firmware Version: G718 (2006-07-18)
 Boot version:      X-Rite DTP70 Boot Version: G718 (2006-07-18)
 Serial number:     002367
-Initialised:       yes
 Calibration constants:
   Scale factors (SF):         loaded
   Channel wavelengths (FS):   loaded
@@ -139,7 +138,7 @@ is the date code the version string ends in (`G718` is 18 July 2006), decoded
 as the vendor documents it; it is left out when the string has none. `GG 00`
 is the lamp's on time in seconds. With `--json`:
 `model`, `firmware_version`, `firmware_date`, `boot_version`, `boot_date`,
-`serial_number` (strings or `null`; the dates are ISO 8601), `initialised`, `constants` (`scale_factors`, `channel_wavelengths`,
+`serial_number` (strings or `null`; the dates are ISO 8601), `constants` (`scale_factors`, `channel_wavelengths`,
 `plaque_reflectance`, `cross_talk`, each `{ "loaded": true }` or `{ "loaded":
 false, "reason": "..." }`; `lamp_temperature_c`, `lamp_usage` (the lamp's on time in seconds),
 `lamp_on_hours` (the same in hours)), and `settings`

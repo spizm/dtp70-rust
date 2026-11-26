@@ -26,7 +26,7 @@ use crate::terminal::{line_ending, log_line_start};
 /// | `-vv` | debug | and every command and reply |
 /// | `-vvv` | trace | and every packet |
 #[must_use]
-pub fn level_for(verbose: u8, quiet: bool) -> LevelFilter {
+pub(crate) fn level_for(verbose: u8, quiet: bool) -> LevelFilter {
     if quiet {
         return LevelFilter::Error;
     }
@@ -74,7 +74,7 @@ impl Log for StderrLogger {
 
 /// Installs the logger at the level `-v` and `-q` ask for. Does nothing if a
 /// logger is installed already (a test binary, for one).
-pub fn init(verbose: u8, quiet: bool) {
+pub(crate) fn init(verbose: u8, quiet: bool) {
     static LOGGER: StderrLogger = StderrLogger;
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(level_for(verbose, quiet));

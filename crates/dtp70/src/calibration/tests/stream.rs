@@ -172,12 +172,10 @@ fn a_lamp_that_does_not_cool_gives_up_after_150_seconds() {
 }
 
 #[test]
-fn the_cool_down_limit_reads_the_host_clock_in_whole_milliseconds() {
-    // The time waited is the host clock now less the clock at entry, both truncated to
-    // whole milliseconds. Entered 0.6 ms into the clock's millisecond 0, with 0.3 ms more
-    // spent by the first MT: at the 15th poll 140 000.9 ms have passed, which reads as
-    // 140 000 ms, so another 10 s does not pass 150 s and a 16th poll is made (the time in
-    // nanoseconds, 140 000.3 ms, would have given up there).
+fn the_cool_down_limit_counts_the_time_actually_waited() {
+    // The time waited is the host clock now less the clock at entry. Entered 0.6 ms into
+    // the clock, with 0.3 ms spent by the first MT: at the 15th poll 140 000.3 ms have
+    // passed, so another 10 s would pass 150 s and the wait gives up after 15 polls.
     let (script, mut instrument) = start(SheetAtStart::NotGripped);
     instrument.sleep(Duration::from_micros(600));
     let mut page = page(&mut instrument, &Options::default());
@@ -189,14 +187,14 @@ fn the_cool_down_limit_reads_the_host_clock_in_whole_milliseconds() {
     let mut late = crate::test_support::reply(0, &784_u16.to_be_bytes());
     late.extend(crate::test_support::event(0xFF, 6));
     script.delayed_packet(Duration::from_micros(300), &late);
-    for _ in 1..16 {
+    for _ in 1..15 {
         temperature(&script, 784);
     }
     let error = page
         .scan_stationary(&mut instrument, &mut ScriptedOperator::default(), count(1))
         .unwrap_err();
     assert_eq!(error, Error::Calibration(CalibrationError::CooldownTimeout));
-    assert_eq!(script.sent().iter().filter(|line| *line == "MT").count(), 16);
+    assert_eq!(script.sent().iter().filter(|line| *line == "MT").count(), 15);
 }
 
 #[test]

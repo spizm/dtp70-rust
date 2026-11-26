@@ -33,9 +33,12 @@ mod write;
 
 use std::borrow::Cow;
 
-pub use number::{NotANumber, NotFinite, format_real, parse_numbers};
+pub(crate) use number::format_real;
+pub use number::{NotANumber, NotFinite, parse_numbers};
 pub(crate) use number::{NumberToken, classify_number};
-pub use parse::{ParseError, ParseProblem};
+pub use parse::ParseError;
+#[cfg(test)]
+pub(crate) use parse::ParseProblem;
 use thiserror::Error;
 
 /// A parsed or constructed CGATS file.
@@ -59,7 +62,7 @@ pub struct Keyword {
 
 impl Keyword {
     /// A keyword with a value.
-    pub fn new(name: &str, value: impl Into<String>) -> Self {
+    pub(crate) fn new(name: &str, value: impl Into<String>) -> Self {
         Self { name: name.to_owned(), value: value.into() }
     }
 }
@@ -68,7 +71,7 @@ impl Keyword {
 /// cannot disagree with its own formatting.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
-    /// A real number, written with 6 significant digits ([`format_real`]).
+    /// A real number, written with 6 significant digits (`format_real`).
     Real(f64),
     /// A whole number, written as it is.
     Integer(i64),
@@ -94,7 +97,7 @@ impl Cell {
     /// still reads the cells of it that are numbers. Quoted text is not a
     /// number.
     #[must_use]
-    pub fn to_number(&self) -> Option<f64> {
+    pub(crate) fn to_number(&self) -> Option<f64> {
         match self {
             Self::Text(text) => match classify_number(text)? {
                 NumberToken::Integer(value) => Some(value as f64),
@@ -119,11 +122,11 @@ impl Cell {
 /// A row was pushed onto a table with the wrong number of cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("a row of {found} cells does not fit a table of {expected} fields")]
-pub struct RowLengthError {
+pub(crate) struct RowLengthError {
     /// The number of fields of the table.
-    pub expected: usize,
+    pub(crate) expected: usize,
     /// The number of cells of the row.
-    pub found: usize,
+    pub(crate) found: usize,
 }
 
 /// A keyword or field name that cannot be written to a file.
@@ -131,7 +134,7 @@ pub struct RowLengthError {
 #[error("{name:?} is not a usable CGATS name: it is empty, or holds white space, a quote or #")]
 pub struct NameError {
     /// The refused name.
-    pub name: String,
+    pub(crate) name: String,
 }
 
 /// Refuses a keyword or field name that would make the written file
@@ -145,7 +148,7 @@ fn check_name(name: &str) -> Result<(), NameError> {
 
 /// A table: keywords, field names and rows.
 ///
-/// Every row has one cell per field; [`Table::push_row`] keeps that true.
+/// Every row has one cell per field; `Table::push_row` keeps that true.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     keywords: Vec<Keyword>,
@@ -160,7 +163,7 @@ impl Table {
     ///
     /// [`NameError`] if a keyword or field name is empty or holds white
     /// space, a quote or `#`, which would make the written file unreadable.
-    pub fn new(keywords: Vec<Keyword>, fields: Vec<String>) -> Result<Self, NameError> {
+    pub(crate) fn new(keywords: Vec<Keyword>, fields: Vec<String>) -> Result<Self, NameError> {
         keywords
             .iter()
             .map(|k| k.name.as_str())
@@ -175,7 +178,7 @@ impl Table {
     ///
     /// [`NameError`] if its name is empty or holds white space, a quote or
     /// `#`.
-    pub fn push_keyword(&mut self, keyword: Keyword) -> Result<(), NameError> {
+    pub(crate) fn push_keyword(&mut self, keyword: Keyword) -> Result<(), NameError> {
         check_name(&keyword.name)?;
         self.keywords.push(keyword);
         Ok(())
@@ -186,7 +189,7 @@ impl Table {
     /// # Errors
     ///
     /// [`RowLengthError`] if the row does not have one cell per field.
-    pub fn push_row(&mut self, row: Vec<Cell>) -> Result<(), RowLengthError> {
+    pub(crate) fn push_row(&mut self, row: Vec<Cell>) -> Result<(), RowLengthError> {
         if row.len() != self.fields.len() {
             return Err(RowLengthError { expected: self.fields.len(), found: row.len() });
         }

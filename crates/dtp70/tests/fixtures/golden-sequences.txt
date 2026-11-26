@@ -2,8 +2,9 @@
 # tests/device_sequences.rs runs, each in a fresh session with the simulated
 # instrument's reference configuration (the Letter sheet at carriage X
 # 21.2 mm, Y 1.4 mm unless the scenario says otherwise, the dark reference
-# 0.8 %, virtual clock). Generated once from an earlier implementation and
-# not regenerable here: changing it is the owner's decision.
+# 0.8 %, virtual clock). Generated once from an earlier implementation. A
+# regression test: a deliberate change re-baselines it and says so in its
+# commit.
 # One section per step of a scenario: "## name: ok" or "## name: fails:
 # why", then the step's sequence lines as letter-sequence.txt writes them
 # (commands numbered from the session start, '*' = stream, host waits, and

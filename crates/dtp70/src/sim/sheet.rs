@@ -68,7 +68,7 @@ pub struct Placement {
 impl Placement {
     /// The placement of the reference read (`tests/fixtures/letter-sequence.txt`):
     /// the left edge at carriage 21.2 mm, the leading edge at instrument Y 1.4 mm, square.
-    pub const REFERENCE: Self = Self { x_mm: 21.2, y_mm: 1.4, rotation_deg: 0.0 };
+    const REFERENCE: Self = Self { x_mm: 21.2, y_mm: 1.4, rotation_deg: 0.0 };
 }
 
 impl Default for Placement {
