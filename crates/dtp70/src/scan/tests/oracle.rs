@@ -1,16 +1,17 @@
-//! The patch cut against the C driver's, bit for bit (`tests/fixtures/numeric-oracle.txt`,
-//! made by `numeric_oracle.c`; see [`crate::test_support::oracle`]): the six rows of the
-//! Letter calibration sheet read, converted and cut as `test_dtp70.c` `test_real()` cuts
-//! them, and the windows of the cut for a list of row geometries. The C's windows were
-//! found by bisection on its `find_patch_windows()`; the Rust's are found here the same
-//! way on [`find_runs`], so both sides are the functions themselves.
+//! The patch cut against the C driver's (`tests/fixtures/numeric-oracle.txt`, made by
+//! `numeric_oracle.c`; see [`crate::test_support::oracle`]), bit for bit except the patch
+//! spectra, which go through the 16 x 16 solve and are compared within a few ulp: the six
+//! rows of the Letter calibration sheet read, converted and cut as `test_dtp70.c`
+//! `test_real()` cuts them, and the windows of the cut for a list of row geometries. The
+//! C's windows were found by bisection on its `find_patch_windows()`; the Rust's are found
+//! here the same way on [`find_runs`], so both sides are the functions themselves.
 
 use std::ops::Range;
 
 use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
 use crate::align::{ChartMapping, InstrumentPoint};
 use crate::chart::ChartPoint;
-use crate::test_support::oracle::{ORACLE, assert_bits, saved_letter};
+use crate::test_support::oracle::{ORACLE, assert_bits, assert_close, saved_letter};
 use crate::units::{Band, ScaleFactors};
 
 /// A row geometry of the oracle: the windows (with the forward offset of a left to right
@@ -205,7 +206,7 @@ fn the_letter_rows_cut_as_the_c_driver_cuts_them() {
         for (column, patch) in patches.iter().enumerate() {
             let name = format!("letter.row{row}.patch.{column}");
             let spectrum = patch.map_or([0.0; Band::COUNT], |patch| *patch.spectrum.as_array());
-            assert_bits(&name, &spectrum, &ORACLE.values(&name));
+            assert_close(&name, &spectrum, &ORACLE.values(&name));
         }
         let used: Vec<i64> =
             patches.iter().map(|patch| patch.map_or(0, |patch| i64::from(patch.used))).collect();

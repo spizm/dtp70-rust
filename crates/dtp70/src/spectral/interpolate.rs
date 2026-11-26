@@ -1,7 +1,10 @@
 //! Lagrange resampling and the 16 x 16 linear solve of the conversion.
 //!
-//! The operand order of both is that of the vendor chain: the reflectance depends on it
-//! to several decimals.
+//! The resampling picks its points and orders its operands as the vendor chain does: the
+//! reflectance depends on the choice of points to several decimals. The solve is
+//! `nalgebra`'s LU decomposition, whose rounding differs from the C driver's by a few ulp.
+
+use nalgebra::{SMatrix, SVector};
 
 use crate::units::Band;
 
@@ -68,62 +71,21 @@ pub(crate) fn interpolate(x: &Row, y: &Row, xv: f64) -> f64 {
     if value < 0.0 { 0.0 } else { value }
 }
 
-/// Solves `matrix . solution = rhs` by Gaussian elimination with partial pivoting.
+/// Solves `matrix . solution = rhs` by LU decomposition with partial pivoting
+/// (`nalgebra`).
 ///
-/// Returns `None` if a pivot is below 1e-12 in magnitude (a singular matrix).
+/// Returns `None` if a pivot (a diagonal entry of U) is below 1e-12 in magnitude (a
+/// singular matrix). The result agrees with the C driver's Gaussian elimination to a few
+/// ulp: the two add the same products in a different order.
 pub(crate) fn solve(matrix: &Matrix, rhs: &Row) -> Option<Row> {
-    // [matrix | rhs]
-    let mut augmented = matrix.map(|row| {
-        let mut extended = [0.0; Band::COUNT + 1];
-        for (slot, value) in extended.iter_mut().zip(row) {
-            *slot = value;
-        }
-        extended
-    });
-    for (row, &value) in augmented.iter_mut().zip(rhs) {
-        if let Some(slot) = row.last_mut() {
-            *slot = value;
-        }
+    let lu = SMatrix::<f64, { Band::COUNT }, { Band::COUNT }>::from_row_iterator(
+        matrix.iter().flatten().copied(),
+    )
+    .lu();
+    if lu.u().diagonal().iter().any(|pivot| pivot.abs() < MIN_PIVOT) {
+        return None;
     }
-
-    // Forward elimination
-    for k in 0..Band::COUNT {
-        let mut pivot_row = k;
-        let mut pivot_magnitude = augmented.get(k)?.get(k)?.abs();
-        for (i, row) in augmented.iter().enumerate().skip(k + 1) {
-            let magnitude = row.get(k)?.abs();
-            if magnitude > pivot_magnitude {
-                pivot_row = i;
-                pivot_magnitude = magnitude;
-            }
-        }
-        if pivot_magnitude < MIN_PIVOT {
-            return None;
-        }
-        augmented.swap(k, pivot_row);
-
-        let (done, remaining) = augmented.split_at_mut(k + 1);
-        let pivot_values = done.last()?;
-        let pivot = *pivot_values.get(k)?;
-        for row in remaining {
-            let factor = *row.get(k)? / pivot;
-            for (target, source) in row.iter_mut().zip(pivot_values).skip(k) {
-                *target -= factor * source;
-            }
-        }
-    }
-
-    // Back substitution
-    let mut solution = [0.0; Band::COUNT];
-    for (i, row) in augmented.iter().enumerate().rev() {
-        let mut sum = *row.last()?;
-        for (coefficient, unknown) in row.iter().zip(&solution).skip(i + 1) {
-            sum -= coefficient * unknown;
-        }
-        let diagonal = *row.get(i)?;
-        *solution.get_mut(i)? = sum / diagonal;
-    }
-    Some(solution)
+    lu.solve(&SVector::from(*rhs)).map(Into::into)
 }
 
 #[cfg(test)]

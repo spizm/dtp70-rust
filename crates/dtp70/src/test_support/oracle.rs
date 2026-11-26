@@ -1,4 +1,5 @@
-//! The C driver's numerics on the streams saved from the unit, for bit-exact comparison.
+//! The C driver's numerics on the streams saved from the unit, for comparison bit for bit
+//! or, after the 16 x 16 solve, within [`SOLVE_ULPS`].
 //!
 //! `tests/fixtures/numeric-oracle.txt` is the output of `tests/fixtures/numeric_oracle.c`
 //! (its header says how to build and run it): the C driver's sources run, device-free, on
@@ -11,6 +12,12 @@
 //! The C is built with `-ffp-contract=off`: every operation rounded as the source writes
 //! it, as Rust computes. With clang's default on arm64 (`a * b + c` contracted to a fused
 //! multiply-add) the C's own results move by up to 6 ulp.
+//!
+//! The one place the Rust rounds differently on purpose is the solve of the conversion
+//! (`spectral::interpolate::solve`, `nalgebra`'s LU decomposition): its result, the plaque
+//! reference `acw`, and every reflectance made with it are compared with
+//! [`assert_close`]. On these streams they move by at most 4 ulp. Everything before the
+//! solve, and the geometry of the cut, is still compared with [`assert_bits`].
 
 #![allow(
     clippy::unwrap_used,
@@ -128,6 +135,26 @@ pub(crate) fn ulps(a: f64, b: f64) -> u64 {
         if bits < 0 { i64::MIN - bits } else { bits }
     };
     ordered(a).abs_diff(ordered(b))
+}
+
+/// How far, in ulp, a value computed through the solve may be from the C's: four times
+/// the most seen on the saved streams.
+pub(crate) const SOLVE_ULPS: u64 = 16;
+
+/// Asserts that every value of `rust` is within [`SOLVE_ULPS`] of the C's, listing every
+/// one that is not.
+pub(crate) fn assert_close(name: &str, rust: &[f64], c: &[f64]) {
+    assert_eq!(rust.len(), c.len(), "{name}: {} values against the C's {}", rust.len(), c.len());
+    let mut report = String::new();
+    for (index, (&r, &c)) in rust.iter().zip(c).enumerate() {
+        if ulps(r, c) > SOLVE_ULPS {
+            let _ = writeln!(report, "  [{index}] rust {r:e} c {c:e}: {} ulp", ulps(r, c));
+        }
+    }
+    assert!(
+        report.is_empty(),
+        "{name} differs from the C by more than {SOLVE_ULPS} ulp:\n{report}"
+    );
 }
 
 /// Asserts that `rust` has the bits of `c`, value by value, listing every difference.
