@@ -185,11 +185,9 @@ pub(crate) fn fit_row_runup(
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
         let start =
-            mapping.to_instrument(ChartPoint { x: row.start_x - runin, y: row.centre_y })?;
-        let (row_dx, _) = mapping.chart_offset_to_instrument(ChartOffset {
-            x: row.length + runin + runout,
-            y: Millimetres::new(0.0),
-        })?;
+            mapping.to_instrument(ChartPoint::from_xy(row.start_x - runin, row.centre_y))?;
+        let row_length = ChartOffset::from_xy(row.length + runin + runout, Millimetres::new(0.0));
+        let row_dx = mapping.chart_offset_to_instrument(row_length)?.x;
         let start_x = start.x;
         let end_x = start_x.saturating_add(row_dx);
         if !x_outside_travel_after_move(start_x) && !x_outside_travel_after_move(end_x) {

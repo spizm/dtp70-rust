@@ -94,7 +94,7 @@ impl TopEdgeSearch<'_> {
             for multiple in TOP_EDGE_PROBE_MULTIPLES {
                 let probe_x = centre_x + probe_step * multiple;
                 let window = EdgeWindow {
-                    centre: ChartPoint { x: probe_x, y: self.top_y },
+                    centre: ChartPoint::from_xy(probe_x, self.top_y),
                     dx: Millimetres::new(0.0),
                     dy: self.window,
                     forward_offset_pair: false,
@@ -260,8 +260,8 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     // 2. The fit and the rotation limit.
     let mut mapping = ChartMapping::fit(
         nominal.scale(),
-        ChartPoint { x: left_centre, y: top_y },
-        ChartPoint { x: right_centre, y: top_y },
+        ChartPoint::from_xy(left_centre, top_y),
+        ChartPoint::from_xy(right_centre, top_y),
         left,
         right,
     )
@@ -286,7 +286,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
 
     // 4. The outer edge of the left mark: the X origin and the forward offset.
     let window = EdgeWindow {
-        centre: ChartPoint { x: left_mark_x, y: top_y + chart.pitch_y() / 2.0 },
+        centre: ChartPoint::from_xy(left_mark_x, top_y + chart.pitch_y() / 2.0),
         dx: tolerances.patch_offset() * -2.0,
         dy: Millimetres::new(0.0),
         forward_offset_pair: true,
@@ -304,7 +304,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         WindowScan::OutsideLimits(error) => return Err(error.into()),
     };
     let edge = mapping.to_chart(edge.trunc()?);
-    mapping = mapping.shifted(ChartOffset { x: left_mark_x - edge.x, y: Millimetres::new(0.0) });
+    mapping = mapping.shifted(ChartOffset::from_xy(left_mark_x - edge.x, Millimetres::new(0.0)));
     debug!(
         "left mark outer edge at {:.3} mm, expected {:.3}: dX {:.3}",
         edge.x.get(),

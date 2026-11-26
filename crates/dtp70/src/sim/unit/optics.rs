@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crate::geometry::{InstrumentFrame, Offset, Point};
 use crate::protocol::command::Location;
 use crate::sim::sheet::{Reflectance, Sheet};
 use crate::sim::wire::TOKEN_LAMP_OFF;
@@ -82,36 +83,36 @@ impl Unit {
     /// The mean reflectance under the aperture centred at head (`x`, `y`) ticks.
     pub(super) fn aperture(&self, x: i32, y: i32) -> Reflectance {
         let view = self.gripped_sheet().map(Sheet::view);
-        let centre_x = f64::from(x) * self.mechanics.x_mm_per_tick;
-        let centre_y = f64::from(y) * self.mechanics.y_mm_per_tick;
+        let centre = Point::<InstrumentFrame>::new(
+            f64::from(x) * self.mechanics.x_mm_per_tick,
+            f64::from(y) * self.mechanics.y_mm_per_tick,
+        );
         let beyond = self.optics.beyond_sheet;
-        // What each sample point sees: a surface of the sheet, none without a sheet.
-        let mut surfaces = Vec::new();
+        // Each band's sum is taken over the sample points in this order, from 0.
+        let mut sums = PerBand::new([0.0; Band::COUNT]);
+        let mut points = 0_u32;
         for i in -APERTURE_STEPS..=APERTURE_STEPS {
             for j in -APERTURE_STEPS..=APERTURE_STEPS {
                 if i * i + j * j > APERTURE_STEPS * APERTURE_STEPS {
                     continue;
                 }
-                surfaces.push(view.map(|view| {
-                    let (paper_x, paper_y) = view.paper_point(
-                        centre_x + f64::from(i) * 1.7 / 6.0,
-                        centre_y + f64::from(j) * 1.7 / 6.0,
-                    );
-                    view.surface(paper_x, paper_y)
-                }));
+                points += 1;
+                // What the sample point sees: a surface of the sheet, none without a sheet.
+                let seen = view.map(|view| {
+                    let sample =
+                        centre + Offset::new(f64::from(i) * 1.7 / 6.0, f64::from(j) * 1.7 / 6.0);
+                    (view, view.surface(view.paper_point(sample)))
+                });
+                for band in Band::ALL {
+                    sums[band] += match seen {
+                        Some((view, surface)) => view.reflectance(surface, band, beyond),
+                        None => beyond,
+                    };
+                }
             }
         }
-        let points = surfaces.len() as f64;
-        // Each band's sum is taken over the points in the order above, from 0.
-        PerBand::from_fn(|band| {
-            let sum = surfaces.iter().fold(0.0, |sum, surface| {
-                sum + match (&view, surface) {
-                    (Some(view), Some(surface)) => view.reflectance(*surface, band, beyond),
-                    _ => beyond,
-                }
-            });
-            sum / points
-        })
+        let points = f64::from(points);
+        PerBand::from_fn(|band| sums[band] / points)
     }
 
     /// The reflectance a reading sees in every band at head (`x`, `y`): a fixed location's

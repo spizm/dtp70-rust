@@ -21,8 +21,8 @@ use dtp70::sim::{
     Trigger, UserAbortPeriod,
 };
 use dtp70::{
-    Error, HeadSpeed, InstrumentStatus, IoError, ProtocolError, Refusal, TransportError, XTicks,
-    YTicks,
+    Error, HeadSpeed, InstrumentStatus, IoError, Millimetres, ProtocolError, Refusal,
+    TransportError, XTicks, YTicks,
 };
 
 fn row(dx: i32) -> RowScan {
@@ -317,12 +317,12 @@ fn the_lamp_goes_off_by_itself() {
 fn the_paper_slips_after_a_row() {
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
-    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { mm: 4.0 });
+    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { by: Millimetres::new(4.0) });
     instrument.scan_moving(row(300)).unwrap();
-    assert!((sim.gripped_sheet().unwrap().placement().y_mm - 1.4).abs() < 1e-12);
+    assert!((sim.gripped_sheet().unwrap().placement().corner.y.get() - 1.4).abs() < 1e-12);
     instrument.head_position().unwrap();
     instrument.scan_moving(row(-300)).unwrap();
-    assert!((sim.gripped_sheet().unwrap().placement().y_mm - 5.4).abs() < 1e-12);
+    assert!((sim.gripped_sheet().unwrap().placement().corner.y.get() - 5.4).abs() < 1e-12);
 }
 
 #[test]
@@ -370,10 +370,10 @@ fn readings_skipped_over_part_of_a_row() {
     let sim = SimulatedInstrument::new();
     let mut instrument = gripped(&sim);
     // From X 0 the head passes chart x -100.8 to 50 mm; a 14 mm hole.
-    let (from_mm, to_mm) = (-50.0, -36.0);
+    let (from, to) = (Millimetres::new(-50.0), Millimetres::new(-36.0));
     sim.inject(
         Trigger::next(Mnemonic::Ms),
-        Injection::DropReadings { from_mm, to_mm, min_head_speed: None },
+        Injection::DropReadings { from, to, min_head_speed: None },
     );
     let with_gap = instrument.scan_moving(row(600)).unwrap();
     // 14 mm at 2.5 mm a reading: 5 or 6 readings missing of 61.
@@ -381,7 +381,7 @@ fn readings_skipped_over_part_of_a_row() {
     // Only at a speed of 1000 or more: the slower scan is whole.
     sim.inject(
         Trigger::next(Mnemonic::Ms),
-        Injection::DropReadings { from_mm, to_mm, min_head_speed: Some(1001) },
+        Injection::DropReadings { from, to, min_head_speed: Some(1001) },
     );
     instrument.head_position().unwrap();
     assert_eq!(instrument.scan_moving(row(-600)).unwrap().len(), 62);

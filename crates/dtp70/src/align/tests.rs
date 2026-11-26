@@ -13,6 +13,7 @@ use super::window::{
 use super::*;
 use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE_MM};
 use crate::error::{AbortSource, AlignmentAxis, AlignmentError, CalibrationError, Error};
+use crate::geometry::Point;
 use crate::instrument::Instrument;
 use crate::mechanism::{Refusal, SheetAtStart};
 use crate::operator::{NoOperator, Operator};
@@ -31,7 +32,10 @@ type SimInstrument = Instrument<SimulatedInstrument, SimulatedInstrument>;
 
 /// The Letter calibration sheet placed at carriage (`x_mm`, `y_mm`), rotated.
 fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
-    Sheet::letter_calibration().placed(Placement { x_mm, y_mm, rotation_deg })
+    Sheet::letter_calibration().placed(Placement {
+        corner: Point::new(x_mm, y_mm),
+        rotation: Angle::from_degrees(rotation_deg),
+    })
 }
 
 /// A page as the read prepares it: the sheet gripped, the scale and the chart's Y
@@ -102,12 +106,11 @@ fn move_head_to_x(instrument: &mut SimInstrument, x: i32) {
 /// The true mapping offset of a placed sheet: the chart point at instrument (0, 0), x
 /// from the sheet's centre line, for a sheet rotated about the grid's centre.
 fn true_offset(placement: Placement, sheet_width_mm: f64, chart_left_mm: f64) -> (f64, f64) {
-    let rotation = placement.rotation_deg.to_radians();
-    let (sin, cos) = rotation.sin_cos();
+    let (sin, cos) = placement.rotation.radians().sin_cos();
     // The rotation's centre: the grid's centre, mm from the sheet's left and top edges.
     let centre_x = sheet_width_mm / 2.0 + chart_left_mm + 14.0 * 10.0 / 2.0;
     let centre_y = 160.0 + 6.0 * 10.0 / 2.0;
-    let (ox, oy) = (placement.x_mm + centre_x, placement.y_mm + centre_y);
+    let (ox, oy) = (placement.corner.x.get() + centre_x, placement.corner.y.get() + centre_y);
     (centre_x - (cos * ox - sin * oy) - sheet_width_mm / 2.0, centre_y - (sin * ox + cos * oy))
 }
 
@@ -178,7 +181,10 @@ fn a_rotated_sheet() {
     // 0.5 degrees, X +1.5 mm, Y +0.7 mm; also with a diagonal MH that ends one X tick
     // short.
     for diagonal_moves in [DiagonalMoves::Exact, DiagonalMoves::XOneShort] {
-        let placement = Placement { x_mm: 21.2 + 1.5, y_mm: 1.4 + 0.7, rotation_deg: 0.5 };
+        let placement = Placement {
+            corner: Point::new(21.2 + 1.5, 1.4 + 0.7),
+            rotation: Angle::from_degrees(0.5),
+        };
         let sim = SimulatedInstrument::builder()
             .sheet(Sheet::letter_calibration().placed(placement))
             .mechanics(Mechanics { diagonal_moves, ..Mechanics::default() })
@@ -191,8 +197,8 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
-        assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
+        let row = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
+        assert!(row.x.get() > 0 && row.y.get() < 0 && row.y.get() >= -20);
     }
 }
 
@@ -310,9 +316,9 @@ fn no_outer_edge_is_a_mark_not_found() {
 fn the_run_out_is_shortened_at_the_x_limit() {
     // On a 225 mm sheet, the left bar's edge 110 mm left of the centre line, the sheet
     // 8 mm left of nominal.
-    let placement = Placement { x_mm: 8.65, y_mm: 1.4, rotation_deg: 0.0 };
-    let sheet = Sheet::new(225.0, 279.4)
-        .with_chart(PrintedChart::letter_calibration().top_left_mm(-100.0, 160.0))
+    let placement = Placement { corner: Point::new(8.65, 1.4), rotation: Angle::ZERO };
+    let sheet = Sheet::new(Millimetres::new(225.0), Millimetres::new(279.4))
+        .with_chart(PrintedChart::letter_calibration().top_left_at(ChartPoint::new(-100.0, 160.0)))
         .placed(placement);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut grid = letter_grid();
@@ -398,7 +404,7 @@ fn a_slipped_sheet_exceeds_the_row_offset() {
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
     move_head_to_x(&mut instrument, 875);
-    assert!(sim.update_gripped_sheet(|sheet| sheet.slip(4.0)));
+    assert!(sim.update_gripped_sheet(|sheet| sheet.slip(Millimetres::new(4.0))));
     let mut mapping = location.mapping;
     let alignment = align_before_row(
         &mut instrument,

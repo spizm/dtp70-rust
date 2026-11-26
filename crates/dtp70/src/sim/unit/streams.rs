@@ -4,11 +4,12 @@
 
 use std::time::Duration;
 
+use crate::geometry::Point;
 use crate::sim::config::AlignmentStamps;
 use crate::sim::fault::StreamTweaks;
 use crate::sim::sheet::Sheet;
 use crate::sim::wire::{TOKEN_STREAM_END, TOKEN_STREAM_START, event, frame};
-use crate::units::Band;
+use crate::units::{Band, Millimetres};
 
 use super::firmware::{Answer, STATUS_USER_ABORT};
 use super::{Unit, count_u16, i16_bytes, round_i32, seconds};
@@ -85,9 +86,9 @@ impl Unit {
                 ),
             ),
         ];
-        if let Some((count, bytes)) = tweaks.oversized {
-            let payload = vec![0_u8; usize::try_from(bytes).unwrap_or(0)];
-            for _ in 0..count {
+        if let Some(oversized) = tweaks.oversized {
+            let payload = vec![0_u8; usize::try_from(oversized.frame_bytes).unwrap_or(0)];
+            for _ in 0..oversized.frames {
                 frames.push((start, frame(reply_id, 0, &payload)));
             }
         }
@@ -134,7 +135,7 @@ impl Unit {
                 ),
             ),
         ];
-        let view_width = self.gripped_sheet().map(Sheet::width_mm);
+        let view_width = self.gripped_sheet().map(Sheet::width);
         let mut aborted_at = None;
         for index in 0..count {
             let travelled = (f64::from(index) * speed / rate).min(distance);
@@ -169,16 +170,24 @@ impl Unit {
     }
 
     /// Whether an injected gap drops the reading at head (`x`, `y`).
-    fn reading_dropped(&self, x: i32, y: i32, width: Option<f64>, tweaks: &StreamTweaks) -> bool {
+    fn reading_dropped(
+        &self,
+        x: i32,
+        y: i32,
+        width: Option<Millimetres>,
+        tweaks: &StreamTweaks,
+    ) -> bool {
         let (Some(sheet), Some(width)) = (self.gripped_sheet(), width) else { return false };
         let view = sheet.view();
-        let (paper_x, _) = view.paper_point(
+        let paper = view.paper_point(Point::new(
             f64::from(x) * self.mechanics.x_mm_per_tick,
             f64::from(y) * self.mechanics.y_mm_per_tick,
-        );
-        let chart_x = paper_x - width / 2.0;
-        tweaks.drop_readings.iter().any(|&(from, to, min_speed)| {
-            chart_x > from && chart_x < to && min_speed.is_none_or(|min| self.head_speed >= min)
+        ));
+        let chart_x = paper.x - width / 2.0;
+        tweaks.drop_readings.iter().any(|gap| {
+            chart_x > gap.from
+                && chart_x < gap.to
+                && gap.min_head_speed.is_none_or(|min| self.head_speed >= min)
         })
     }
 

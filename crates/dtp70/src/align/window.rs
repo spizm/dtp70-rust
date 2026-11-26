@@ -5,16 +5,16 @@ use log::{debug, info};
 
 use super::RUNUP_TICKS;
 use super::edge::{AlignmentDivisor, EdgeKind};
-use super::mapping::{ChartMapping, InstrumentPoint};
+use super::mapping::{ChartMapping, InstrumentPoint, TickOffset};
 use super::moves::move_to_chart_point_plus_x;
-use super::scan::{scan_direction, scan_for_edge, step_of};
+use super::scan::{scan_direction, scan_for_edge, scan_travel};
 use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{
     HeadPosition, Mechanism, Refusal, x_outside_travel_after_move, x_travel_after_move,
 };
-use crate::protocol::command::{AlignmentScan, Mnemonic, ScanDirection};
+use crate::protocol::command::{AlignmentScan, Mnemonic, Position, ScanDirection};
 use crate::transport::{Clock, Transport};
 use crate::units::{Millimetres, ScaleFactors, XTicks, YSubTicks, YTicks};
 
@@ -98,12 +98,12 @@ pub(super) fn plan_window(
         return WindowPlan::NoEdge;
     }
 
-    let Ok((dx, dy)) = mapping.chart_length_to_ticks(ChartOffset { x: dx, y: end_y - start_y })
-    else {
+    let lengths = ChartOffset::from_xy(dx, end_y - start_y);
+    let Ok(window) = TickOffset::scaled_per_axis(lengths, &mapping.scale()) else {
         debug!("edge window maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
-    let Some((direction, steps)) = scan_direction(dx, dy) else {
+    let Some((direction, steps)) = scan_direction(window) else {
         return WindowPlan::NoEdge;
     };
     let forward_offset_pair = forward_offset_pair && direction == ScanDirection::Left;
@@ -116,22 +116,24 @@ pub(super) fn plan_window(
         }
     };
 
-    let start = ChartPoint { x: start_x, y: start_y };
+    let start = ChartPoint::from_xy(start_x, start_y);
     let Ok(start_ticks) = mapping.to_instrument(start) else {
         debug!("edge window start maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
-    let (start_x, start_y) = (start_ticks.x.get(), start_ticks.y.get());
-    let steps_i32 = i32::from(steps);
+    let Position { x: start_x, y: start_y } = start_ticks;
     let (low_x, high_x, end_y) = if forward_offset_pair {
-        (start_x.saturating_sub(steps_i32), start_x.saturating_add(RUNUP_TICKS), start_y)
+        let pair_steps = XTicks::new(i32::from(steps));
+        (
+            start_x.saturating_sub(pair_steps),
+            start_x.saturating_add(XTicks::new(RUNUP_TICKS)),
+            start_y,
+        )
     } else {
-        let (step_x, step_y) = step_of(direction);
-        let end_x = start_x.saturating_add(step_x * steps_i32);
-        (start_x.min(end_x), start_x.max(end_x), start_y.saturating_add(step_y * steps_i32))
+        let travel = scan_travel(direction, steps);
+        let end_x = start_x.saturating_add(travel.x);
+        (start_x.min(end_x), start_x.max(end_x), start_y.saturating_add(travel.y))
     };
-    let (low_x, high_x) = (XTicks::new(low_x), XTicks::new(high_x));
-    let (start_y, end_y) = (YTicks::new(start_y), YTicks::new(end_y));
     if x_outside_travel_after_move(low_x)
         || x_outside_travel_after_move(high_x)
         || mechanism.y_beyond_ceiling_after_move(start_y)

@@ -5,7 +5,7 @@
 //! give it. [`Chart`] is the geometry once it has passed the eleven checks; it can be
 //! made in no other way.
 //!
-//! All lengths are mm in the device frame: the sheet printed side up and fed top edge
+//! All lengths are mm in the chart frame ([`ChartFrame`]): the sheet printed side up and fed top edge
 //! first; x from the sheet's centre line, positive to the right (a chart's left half is
 //! negative); y from the leading (top) edge, positive into the sheet. A pass is a column
 //! of patches along the feed, a step a row across it.
@@ -21,11 +21,10 @@
 //! Pure: no I/O.
 
 use crate::error::ChartError;
+use crate::geometry::{ChartFrame, Offset, Point};
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
 use crate::protocol::command::PLAQUE_NOMINAL_X;
-use std::ops::{Add, Sub};
-
 use crate::units::{AxisY, Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
 
 /// Most rows (steps) of a chart.
@@ -82,56 +81,12 @@ pub(crate) const APERTURE_MM: f64 = 3.4;
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
 pub(crate) const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
 
-/// A point on the chart: mm in the device frame.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ChartPoint {
-    /// Across the feed, from the sheet's centre line, positive to the right.
-    pub x: Millimetres,
-    /// Along the feed, from the leading edge, positive into the sheet.
-    pub y: Millimetres,
-}
+/// A point on the chart: mm in the chart frame, x from the sheet's centre line (positive to
+/// the right), y from the leading edge (positive into the sheet).
+pub type ChartPoint = Point<ChartFrame>;
 
-impl ChartPoint {
-    /// The point (x, y), mm.
-    #[must_use]
-    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
-        Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
-    }
-}
-
-/// A displacement on the chart, from one point to another: mm in the device frame.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ChartOffset {
-    /// Across the feed, positive to the right.
-    pub x: Millimetres,
-    /// Along the feed, positive into the sheet.
-    pub y: Millimetres,
-}
-
-impl ChartOffset {
-    /// The offset (x, y), mm.
-    #[must_use]
-    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
-        Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
-    }
-}
-
-impl Add<ChartOffset> for ChartPoint {
-    type Output = Self;
-
-    fn add(self, offset: ChartOffset) -> Self {
-        Self { x: self.x + offset.x, y: self.y + offset.y }
-    }
-}
-
-/// The offset from `other` to `self`.
-impl Sub for ChartPoint {
-    type Output = ChartOffset;
-
-    fn sub(self, other: Self) -> ChartOffset {
-        ChartOffset { x: self.x - other.x, y: self.y - other.y }
-    }
-}
+/// A displacement on the chart, from one point to another: mm in the chart frame.
+pub type ChartOffset = Offset<ChartFrame>;
 
 /// The chart of a sheet as a caller describes it (the short names the check messages use
 /// in brackets). Nothing is checked until [`Chart::check`].

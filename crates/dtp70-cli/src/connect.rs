@@ -75,6 +75,7 @@ pub use simulated::{SimConnect, printed_sheet};
 
 #[cfg(feature = "simulate")]
 mod simulated {
+    use dtp70::ChartPoint;
     use dtp70::sim::{PrintedChart, Reflectance, Sheet, SimulatedInstrument, synthetic_patch};
 
     use super::{Chart, Connect, DeviceInfo, DeviceSelector, Dtp70, Error, Options, UsbError};
@@ -112,11 +113,11 @@ mod simulated {
         let steps = grid.steps.max(1);
         Some(
             PrintedChart::grid(grid.passes, grid.steps)
-                .pitch_mm(grid.pass_increment.x.get().abs(), grid.step_increment.y.get().abs())
-                .top_left_mm(
-                    grid.origin.x.get() - grid.pass_increment.x.get().abs() / 2.0,
-                    grid.origin.y.get() - grid.step_increment.y.get().abs() / 2.0,
-                )
+                .pitch(grid.pass_increment.x.abs(), grid.step_increment.y.abs())
+                .top_left_at(ChartPoint::from_xy(
+                    grid.origin.x - grid.pass_increment.x.abs() / 2.0,
+                    grid.origin.y - grid.step_increment.y.abs() / 2.0,
+                ))
                 .patch_count(grid.patch_count)
                 .patches_from_fn(move |row, column| {
                     truth

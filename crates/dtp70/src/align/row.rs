@@ -4,7 +4,7 @@
 use log::{debug, info};
 
 use super::edge::{AlignmentDivisor, EdgeKind};
-use super::mapping::ChartMapping;
+use super::mapping::{ChartMapping, TickOffset};
 use super::moves::move_to_chart_point;
 use super::scan::{scan_direction, scan_for_edge};
 use crate::chart::{APERTURE_MM, Chart, ChartOffset, ChartPoint};
@@ -49,7 +49,6 @@ pub(super) enum RowCheck {
 /// [`AlignmentError::NoEdge`]; [`AlignmentError::RowOffsetExceeded`] (the mapping is
 /// unchanged); a scan's or command's error; [`Error::Refused`] for a scan the allow list
 /// does not take (a zero-length one), nothing sent.
-#[expect(clippy::similar_names, reason = "the x and y of one quantity")]
 pub(super) fn correct_row_offset<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     mapping: &mut ChartMapping,
@@ -58,13 +57,12 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
 ) -> Result<Millimetres, Error> {
     instrument.head_position()?;
     let window = match check {
-        RowCheck::Y { length, .. } => ChartOffset { x: Millimetres::new(0.0), y: length },
-        RowCheck::X { length, .. } => ChartOffset { x: -length, y: Millimetres::new(0.0) },
+        RowCheck::Y { length, .. } => ChartOffset::from_xy(Millimetres::new(0.0), length),
+        RowCheck::X { length, .. } => ChartOffset::from_xy(-length, Millimetres::new(0.0)),
     };
-    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(window)?;
+    let window = TickOffset::scaled_per_axis(window, &mapping.scale())?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
-    let (direction, steps) =
-        scan_direction(dx_ticks, dy_ticks).unwrap_or((ScanDirection::Backward, 0));
+    let (direction, steps) = scan_direction(window).unwrap_or((ScanDirection::Backward, 0));
     let scan = AlignmentScan::new(direction, u16::try_from(steps).unwrap_or(u16::MAX))?;
     let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?.ok_or_else(|| {
         debug!(
@@ -103,8 +101,8 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
         return Err(AlignmentError::RowOffsetExceeded { axis, offset, limit }.into());
     }
     *mapping = match axis {
-        AlignmentAxis::Y => mapping.shifted(ChartOffset { x: Millimetres::new(0.0), y: offset }),
-        AlignmentAxis::X => mapping.shifted(ChartOffset { x: offset, y: Millimetres::new(0.0) }),
+        AlignmentAxis::Y => mapping.shifted(ChartOffset::from_xy(Millimetres::new(0.0), offset)),
+        AlignmentAxis::X => mapping.shifted(ChartOffset::from_xy(offset, Millimetres::new(0.0))),
     };
     Ok(offset)
 }

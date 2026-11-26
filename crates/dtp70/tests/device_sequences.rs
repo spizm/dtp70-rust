@@ -12,14 +12,15 @@
 mod common;
 
 use common::{SimDtp70, assert_clean, assert_patches_match, grid, letter, start};
+use dtp70::geometry::Point;
 use dtp70::protocol::command::Mnemonic;
 use dtp70::sim::{
     EventPlacement, Injection, Matcher, Placement, PrintedChart, Rollers, Sheet,
     SimulatedInstrument, Trigger,
 };
 use dtp70::{
-    AbortSource, AlignmentError, Chart, Error, HeadSpeed, MeasurementError, NoOperator, Options,
-    SheetReading,
+    AbortSource, AlignmentError, Angle, Chart, ChartPoint, Error, HeadSpeed, MeasurementError,
+    Millimetres, NoOperator, Options, SheetReading,
 };
 
 const GOLDEN: &str = include_str!("fixtures/golden-sequences.txt");
@@ -116,7 +117,11 @@ fn a_row_with_an_empty_patch_is_scanned_again() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
-        Injection::DropReadings { from_mm: -19.0, to_mm: -11.0, min_head_speed: Some(550) },
+        Injection::DropReadings {
+            from: Millimetres::new(-19.0),
+            to: Millimetres::new(-11.0),
+            min_head_speed: Some(550),
+        },
     );
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -138,8 +143,9 @@ fn a_row_with_an_empty_patch_is_scanned_again() {
 fn a_wide_chart_shortens_the_run_up() {
     // 18 columns centred on a Letter sheet: the left to right rows' run-up would cross
     // X 940 and is shortened (3 rows), and the head stays within X 940.
-    let wide = Sheet::letter_calibration()
-        .with_chart(PrintedChart::grid(18, 6).top_left_mm(-90.0, 160.0).synthetic_patches(0));
+    let wide = Sheet::letter_calibration().with_chart(
+        PrintedChart::grid(18, 6).top_left_at(ChartPoint::new(-90.0, 160.0)).synthetic_patches(0),
+    );
     let sim = SimulatedInstrument::builder().sheet(wide).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_chart(&grid(18, 6, 108, 10.0, -90.0, 160.0)).unwrap();
@@ -174,7 +180,7 @@ fn a_read_failing_mid_page_cleans_up() {
     // the next row alignment with the LED red, the lamp off and the sheet ejected; the
     // release sets the LED ready; the next sheet is held and read as usual.
     let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { mm: 4.0 });
+    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { by: Millimetres::new(4.0) });
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     let mut steps = Steps::after_start(&sim);
@@ -215,11 +221,11 @@ fn a_long_page_updates_the_calibration_mid_page() {
     let a4 = Sheet::a4()
         .with_chart(
             PrintedChart::grid(17, 25)
-                .top_left_mm(-85.0, 32.0)
+                .top_left_at(ChartPoint::new(-85.0, 32.0))
                 .patch_count(17 * 25)
                 .synthetic_patches(0),
         )
-        .placed(Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 });
+        .placed(Placement { corner: Point::new(24.15, 1.4), rotation: Angle::ZERO });
     let sim = SimulatedInstrument::builder().sheet(a4).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_chart(&grid(17, 25, 17 * 25, 10.0, -85.0, 32.0)).unwrap();
@@ -312,7 +318,11 @@ fn readings_skipped_with_rescans_off_fail_the_read() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::nth(Mnemonic::Ms, 4),
-        Injection::DropReadings { from_mm: 9.0, to_mm: 23.0, min_head_speed: None },
+        Injection::DropReadings {
+            from: Millimetres::new(9.0),
+            to: Millimetres::new(23.0),
+            min_head_speed: None,
+        },
     );
     let mut dtp70 = start(&sim, Options { rescan_rows: false, ..Options::default() });
     let chart = letter(&dtp70);

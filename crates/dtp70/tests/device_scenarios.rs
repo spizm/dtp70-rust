@@ -17,6 +17,7 @@ use common::{
     PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, assert_patches_match, count, find, grid,
     letter, letter_grid, patch_error, sent_count, sent_since, start,
 };
+use dtp70::geometry::Point;
 use dtp70::mechanism::{Busy, CleaningPosition};
 use dtp70::protocol::command::{LedState, Location, Mnemonic};
 use dtp70::sim::{
@@ -25,10 +26,10 @@ use dtp70::sim::{
 };
 use dtp70::spectral::HealthWarning;
 use dtp70::{
-    AbortSource, AlignmentError, Backer, CalibrationError, Chart, ChartError, Constant, Dtp70,
-    Error, HeadSpeed, MeasurementError, NoOperator, OptionError, Options, Refusal,
-    RequiredDetection, SheetError, SheetReading, Tolerance, TransportError, TriggerMode,
-    UvRatioIndex,
+    AbortSource, AlignmentError, Angle, Backer, CalibrationError, Chart, ChartError, ChartPoint,
+    Constant, Dtp70, Error, HeadSpeed, MeasurementError, Millimetres, NoOperator, OptionError,
+    Options, Refusal, RequiredDetection, SheetError, SheetReading, Tolerance, TransportError,
+    TriggerMode, UvRatioIndex,
 };
 
 /// A sheet held, read and released with no operator.
@@ -60,7 +61,10 @@ fn a_skewed_and_offset_sheet() {
     for diagonal_moves in
         [DiagonalMoves::Exact, DiagonalMoves::XOneShort, DiagonalMoves::YOneFurther]
     {
-        let placement = Placement { x_mm: 21.2 + 1.5, y_mm: 1.4 + 0.7, rotation_deg: 0.5 };
+        let placement = Placement {
+            corner: Point::new(21.2 + 1.5, 1.4 + 0.7),
+            rotation: Angle::from_degrees(0.5),
+        };
         let sim = SimulatedInstrument::builder()
             .sheet(Sheet::letter_calibration().placed(placement))
             .mechanics(Mechanics { diagonal_moves, ..Mechanics::default() })
@@ -98,9 +102,12 @@ fn the_short_last_page_of_an_a4_chart() {
     // are. Padding cells have no patch.
     let sheet = Sheet::a4()
         .with_chart(
-            PrintedChart::grid(3, 25).top_left_mm(-85.0, 32.0).patch_count(60).synthetic_patches(1),
+            PrintedChart::grid(3, 25)
+                .top_left_at(ChartPoint::new(-85.0, 32.0))
+                .patch_count(60)
+                .synthetic_patches(1),
         )
-        .placed(Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 });
+        .placed(Placement { corner: Point::new(24.15, 1.4), rotation: Angle::ZERO });
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
     let last = dtp70.check_chart(&grid(3, 25, 60, 10.0, -85.0, 32.0)).unwrap();
@@ -122,9 +129,13 @@ fn a_chart_longer_than_a4() {
     // of 10 mm from 32 mm: the last row ends at 362 mm, past an A4 sheet's 297 mm, and the
     // grid bottom plus trailer is 368.5 mm. Sheets this long have not been read on the
     // unit by this driver; this is the simulated instrument only.
-    let placement = Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 };
-    let sheet = Sheet::new(dtp70::sim::A4_WIDTH_MM, 381.0)
-        .with_chart(PrintedChart::grid(6, 33).top_left_mm(-30.0, 32.0).synthetic_patches(0))
+    let placement = Placement { corner: Point::new(24.15, 1.4), rotation: Angle::ZERO };
+    let sheet = Sheet::new(dtp70::sim::A4_WIDTH, Millimetres::new(381.0))
+        .with_chart(
+            PrintedChart::grid(6, 33)
+                .top_left_at(ChartPoint::new(-30.0, 32.0))
+                .synthetic_patches(0),
+        )
         .placed(placement);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
@@ -164,8 +175,11 @@ fn the_head_speed_options() {
     dtp70.close().unwrap();
     assert_clean(&sim);
 
-    let large = Sheet::letter_calibration()
-        .with_chart(PrintedChart::grid(7, 3).pitch_mm(20.0, 20.0).synthetic_patches(0));
+    let large = Sheet::letter_calibration().with_chart(
+        PrintedChart::grid(7, 3)
+            .pitch(Millimetres::new(20.0), Millimetres::new(20.0))
+            .synthetic_patches(0),
+    );
     let sim = SimulatedInstrument::builder().sheet(large).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_chart(&grid(7, 3, 21, 20.0, -70.0, 160.0)).unwrap();
@@ -184,7 +198,11 @@ fn the_head_speed_options() {
 fn readings_the_instrument_skipped() {
     // A 14 mm hole in row 3's scan empties column 9. With rescans (the default) the row
     // is scanned again and the read succeeds.
-    let hole = || Injection::DropReadings { from_mm: 9.0, to_mm: 23.0, min_head_speed: None };
+    let hole = || Injection::DropReadings {
+        from: Millimetres::new(9.0),
+        to: Millimetres::new(23.0),
+        min_head_speed: None,
+    };
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::nth(Mnemonic::Ms, 4), hole());
     let mut dtp70 = start(&sim, Options::default());
@@ -202,7 +220,11 @@ fn readings_the_instrument_skipped() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::nth(Mnemonic::Ms, 4),
-        Injection::DropReadings { from_mm: 9.0, to_mm: 12.4, min_head_speed: None },
+        Injection::DropReadings {
+            from: Millimetres::new(9.0),
+            to: Millimetres::new(12.4),
+            min_head_speed: None,
+        },
     );
     let mut dtp70 = start(&sim, Options::default());
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
@@ -231,7 +253,11 @@ fn min_reads_makes_a_short_patch_an_error() {
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Mnemonic::Ms),
-        Injection::DropReadings { from_mm: -19.0, to_mm: -15.0, min_head_speed: None },
+        Injection::DropReadings {
+            from: Millimetres::new(-19.0),
+            to: Millimetres::new(-15.0),
+            min_head_speed: None,
+        },
     );
     let mut options = Options::default();
     options.tolerances.set(Tolerance::MinReads, 3.0).unwrap();
@@ -914,7 +940,7 @@ fn a_slipped_sheet_and_no_edge_light_the_error_led() {
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     let before = sent_count(&sim);
-    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { mm: 4.0 });
+    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::PaperSlip { by: Millimetres::new(4.0) });
     let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
     let error = sheet.read(&chart, &mut NoOperator).unwrap_err();
     assert!(

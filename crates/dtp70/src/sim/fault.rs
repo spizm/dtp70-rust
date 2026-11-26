@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::protocol::command::{Mnemonic, ScanDirection};
 use crate::protocol::frame::EVENT_ID;
 use crate::transport::TransportError;
+use crate::units::Millimetres;
 
 use super::wire::{TOKEN_BUTTON_PRESSED, TOKEN_LAMP_OFF, event};
 
@@ -190,10 +191,10 @@ pub enum Injection {
     },
     /// The lamp goes off by itself: event 5.
     LampOff(EventPlacement),
-    /// After the command the gripped sheet slips along the feed by this many mm.
+    /// After the command the gripped sheet slips along the feed by `by`.
     PaperSlip {
-        /// The slip, mm (positive: the page is seen further back).
-        mm: f64,
+        /// The slip (positive: the page is seen further back).
+        by: Millimetres,
     },
 
     // ----- Streams (no effect on another command)
@@ -214,14 +215,14 @@ pub enum Injection {
     /// The header record of a `CS` or `MS` stream reports this lamp temperature count
     /// (808 = 50.5 C).
     HeaderTemperature(u16),
-    /// Readings of an `MS` taken over the sheet between these x values (chart frame: mm
-    /// from the sheet's centre line, exclusive) are not sent, as if the instrument skipped
+    /// Readings of an `MS` taken over the sheet between these x values (chart frame: from
+    /// the sheet's centre line, exclusive) are not sent, as if the instrument skipped
     /// them; only at a head speed of `min_head_speed` or more, if given.
     DropReadings {
-        /// Lower x, mm from the centre line.
-        from_mm: f64,
-        /// Upper x, mm from the centre line.
-        to_mm: f64,
+        /// Lower x, from the centre line.
+        from: Millimetres,
+        /// Upper x, from the centre line.
+        to: Millimetres,
         /// Lowest head speed it happens at, ticks/s.
         min_head_speed: Option<u16>,
     },
@@ -300,17 +301,25 @@ pub(crate) struct Effects {
     pub(crate) drop_reply: bool,
     /// [`Injection::DelayReply`]: the first one's delay.
     pub(crate) delay: Option<Duration>,
-    /// [`Injection::Status`]: the first one's status and whether the command is carried
-    /// out.
-    pub(crate) status: Option<(u8, bool)>,
+    /// [`Injection::Status`]: the first one's.
+    pub(crate) status: Option<InjectedStatus>,
     /// [`Injection::Payload`]: the first one's payload.
     pub(crate) payload: Option<Vec<u8>>,
-    /// [`Injection::PaperSlip`]: every slip, mm, in the order armed.
-    pub(crate) paper_slips: Vec<f64>,
+    /// [`Injection::PaperSlip`]: every slip, in the order armed.
+    pub(crate) paper_slips: Vec<Millimetres>,
     /// What goes around the command's own output.
     pub(crate) extras: Extras,
     /// What changes in a stream.
     pub(crate) stream: StreamTweaks,
+}
+
+/// The status an [`Injection::Status`] puts in the reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InjectedStatus {
+    /// The status byte.
+    pub(crate) status: u8,
+    /// Whether the command is carried out first.
+    pub(crate) performed: bool,
 }
 
 /// What injections add around a command's own output.
@@ -352,16 +361,36 @@ impl Extras {
 pub(crate) struct StreamTweaks {
     /// [`Injection::AbortStream`].
     pub(crate) abort: bool,
-    /// [`Injection::OversizedStream`]: the last one's frames and bytes per frame.
-    pub(crate) oversized: Option<(u32, u32)>,
+    /// [`Injection::OversizedStream`]: the last one's.
+    pub(crate) oversized: Option<OversizedFrames>,
     /// [`Injection::HeaderTemperature`]: the last one's count.
     pub(crate) header_temperature: Option<u16>,
-    /// [`Injection::DropReadings`]: every one's from, to (mm) and lowest head speed.
-    pub(crate) drop_readings: Vec<(f64, f64, Option<u16>)>,
+    /// [`Injection::DropReadings`]: every one's.
+    pub(crate) drop_readings: Vec<DroppedReadings>,
     /// [`Injection::FlatAlignmentScan`]: the last one's count.
     pub(crate) flat_alignment: Option<u16>,
     /// [`Injection::ShiftAlignmentScan`]: the shifts added up, ticks.
     pub(crate) alignment_shift: i32,
+}
+
+/// The frames an [`Injection::OversizedStream`] adds after the header record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OversizedFrames {
+    /// How many.
+    pub(crate) frames: u32,
+    /// Payload bytes of each.
+    pub(crate) frame_bytes: u32,
+}
+
+/// The readings an [`Injection::DropReadings`] leaves out of an `MS`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DroppedReadings {
+    /// Lower chart x, exclusive.
+    pub(crate) from: Millimetres,
+    /// Upper chart x, exclusive.
+    pub(crate) to: Millimetres,
+    /// Lowest head speed it happens at, ticks/s.
+    pub(crate) min_head_speed: Option<u16>,
 }
 
 impl From<&[Injection]> for Effects {
@@ -392,7 +421,8 @@ impl Effects {
                 self.delay.get_or_insert(*delay);
             }
             Injection::Status { status, performed } => {
-                self.status.get_or_insert((*status, *performed));
+                self.status
+                    .get_or_insert(InjectedStatus { status: *status, performed: *performed });
             }
             Injection::Payload(payload) => {
                 self.payload.get_or_insert_with(|| payload.clone());
@@ -411,15 +441,20 @@ impl Effects {
                 extras.lamp_off = true;
                 extras.place(*placement, event(EVENT_ID, TOKEN_LAMP_OFF));
             }
-            Injection::PaperSlip { mm } => self.paper_slips.push(*mm),
+            Injection::PaperSlip { by } => self.paper_slips.push(*by),
             Injection::AbortStream => stream.abort = true,
             Injection::StaleStreamFrames => extras.stale_stream_frames = true,
             Injection::OversizedStream { frames, frame_bytes } => {
-                stream.oversized = Some((*frames, *frame_bytes));
+                stream.oversized =
+                    Some(OversizedFrames { frames: *frames, frame_bytes: *frame_bytes });
             }
             Injection::HeaderTemperature(count) => stream.header_temperature = Some(*count),
-            Injection::DropReadings { from_mm, to_mm, min_head_speed } => {
-                stream.drop_readings.push((*from_mm, *to_mm, *min_head_speed));
+            Injection::DropReadings { from, to, min_head_speed } => {
+                stream.drop_readings.push(DroppedReadings {
+                    from: *from,
+                    to: *to,
+                    min_head_speed: *min_head_speed,
+                });
             }
             Injection::FlatAlignmentScan(count) => stream.flat_alignment = Some(*count),
             Injection::ShiftAlignmentScan(ticks) => {
@@ -441,17 +476,17 @@ mod tests {
                 Injection::Status { status: 0x06, performed: true },
                 Injection::ReplaceReply(vec![1]),
                 Injection::ReplaceReply(vec![2]),
-                Injection::PaperSlip { mm: 1.0 },
-                Injection::PaperSlip { mm: 2.0 },
+                Injection::PaperSlip { by: Millimetres::new(1.0) },
+                Injection::PaperSlip { by: Millimetres::new(2.0) },
                 Injection::ShiftAlignmentScan(3),
                 Injection::ShiftAlignmentScan(4),
                 Injection::LampOff(EventPlacement::AfterReply),
             ]
             .as_slice(),
         );
-        assert_eq!(effects.status, Some((0x05, false)));
+        assert_eq!(effects.status, Some(InjectedStatus { status: 0x05, performed: false }));
         assert_eq!(effects.extras.replace, Some(vec![2]));
-        assert_eq!(effects.paper_slips, [1.0, 2.0]);
+        assert_eq!(effects.paper_slips, [Millimetres::new(1.0), Millimetres::new(2.0)]);
         assert_eq!(effects.stream.alignment_shift, 7);
         assert!(effects.extras.lamp_off);
         assert_eq!(effects.extras.after, [event(EVENT_ID, TOKEN_LAMP_OFF)]);

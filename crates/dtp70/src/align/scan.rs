@@ -4,7 +4,7 @@
 use log::debug;
 
 use super::edge::{AlignmentDivisor, AlignmentSample, EdgeKind, decode_records, find_edge};
-use super::mapping::InstrumentPoint;
+use super::mapping::{InstrumentPoint, TickOffset};
 use crate::error::{AlignmentError, CalibrationError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{HeadPosition, Refusal};
@@ -152,7 +152,8 @@ pub(super) fn scan_for_edge<T: Transport, C: Clock>(
 
 /// The direction and step count of a scan over a window with one component zero; X takes
 /// precedence. `None` for an empty window.
-pub(super) fn scan_direction(dx: XTicks, dy: YTicks) -> Option<(ScanDirection, u32)> {
+pub(super) fn scan_direction(window: TickOffset) -> Option<(ScanDirection, u32)> {
+    let TickOffset { x: dx, y: dy } = window;
     let steps = dx.unsigned_abs().max(dy.unsigned_abs());
     let direction = if dx.is_positive() {
         ScanDirection::Right
@@ -168,12 +169,14 @@ pub(super) fn scan_direction(dx: XTicks, dy: YTicks) -> Option<(ScanDirection, u
     Some((direction, steps))
 }
 
-/// The head's travel per step of a scan in `direction`: (X, Y) ticks.
-pub(super) const fn step_of(direction: ScanDirection) -> (i32, i32) {
-    match direction {
-        ScanDirection::Right => (1, 0),
-        ScanDirection::Left => (-1, 0),
-        ScanDirection::Forward => (0, 1),
-        ScanDirection::Backward => (0, -1),
-    }
+/// The head's travel over a scan of `steps` ticks in `direction`.
+pub(super) fn scan_travel(direction: ScanDirection, steps: u16) -> TickOffset {
+    let steps = i32::from(steps);
+    let (x, y) = match direction {
+        ScanDirection::Right => (steps, 0),
+        ScanDirection::Left => (-steps, 0),
+        ScanDirection::Forward => (0, steps),
+        ScanDirection::Backward => (0, -steps),
+    };
+    TickOffset { x: XTicks::new(x), y: YTicks::new(y) }
 }

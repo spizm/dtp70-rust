@@ -88,6 +88,7 @@ internal, and what a user needs of them is re-exported at the crate root.
 | Module | | Contents |
 |---|---|---|
 | `units` | pub | Newtypes for the quantities the driver computes with: ticks per axis, millimetres, head speed, temperature, wavelength/band. Scale factors (mm per tick) and the conversions between them |
+| `geometry` | pub | Frames of reference in mm (instrument, chart, and the simulated sheet's paper) as marker types; `Point<F>` and `Offset<F>` tagged with their frame (`ChartPoint` and `ChartOffset` are the chart's); `Rigid<From, To>`, the rotation and translation between two frames, with its inverse |
 | `error` | pub | The error types (section 5) |
 | `transport` | pub | `Transport` (write one whole frame or fail, a short write included; read one packet) and `Clock` (monotonic now, sleep): the driver's only way to the outside. `SystemClock`. `TransportError`, whose `Io` keeps the host's error (`IoError`) |
 | `usb` (feature `usb`) | pub | `UsbTransport`: `Transport` over nusb. Device discovery by VID:PID 0765:D070 |
@@ -137,7 +138,8 @@ index arithmetic; `[row * cols + col]` appears in one accessor at most.
 
 **Units are types.** A tick count on the X axis, a tick count on the Y axis
 and a length in mm are different types, converted only through the scale
-factors. Durations are `std::time::Duration`. Where a newtype would be
+factors. A point in mm carries its frame (instrument, chart, paper), and
+moves to another frame only through a `Rigid` transform between the two. Durations are `std::time::Duration`. Where a newtype would be
 noise (a local `f64` in a formula), the name carries the unit: `_mm`,
 `_ticks`, `_nm`, `_c` (Celsius), `_deg`, `_rad`, `_counts`.
 

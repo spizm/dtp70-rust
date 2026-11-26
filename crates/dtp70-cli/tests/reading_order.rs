@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 
 use common::flow::{Work, feeder, run_command};
 use dtp70::sim::{PrintedChart, Sheet};
+use dtp70::{ChartPoint, Millimetres};
 use dtp70_cli::cgats::Document;
 use dtp70_cli::console::{Key, ScriptedConsole};
 
@@ -184,8 +185,11 @@ fn printed_pages(order: IndexOrder, rows: &[Row]) -> Vec<Sheet> {
             first_cell += real;
             let cells = by_place.clone();
             let chart = PrintedChart::grid(passes, STEPS)
-                .pitch_mm(PITCH_MM, PITCH_MM)
-                .top_left_mm(ORIGIN_MM.0 - PITCH_MM / 2.0, ORIGIN_MM.1 - PITCH_MM / 2.0)
+                .pitch(Millimetres::new(PITCH_MM), Millimetres::new(PITCH_MM))
+                .top_left_at(ChartPoint::new(
+                    ORIGIN_MM.0 - PITCH_MM / 2.0,
+                    ORIGIN_MM.1 - PITCH_MM / 2.0,
+                ))
                 .patch_count(real)
                 .patches_from_fn(move |step, pass| {
                     [cells.get(&Place { page, pass, step }).copied().unwrap_or(0.9); 16].into()

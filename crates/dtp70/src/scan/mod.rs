@@ -55,7 +55,7 @@ use row::{
 };
 
 use crate::align::{
-    AlignmentDivisor, ChartMapping, InstrumentPoint, align_before_row, locate_chart,
+    AlignmentDivisor, ChartMapping, InstrumentPoint, TickOffset, align_before_row, locate_chart,
     move_to_chart_point, nominal_mapping, read_alignment_divisor,
 };
 use crate::calibration::{
@@ -67,10 +67,10 @@ use crate::instrument::Instrument;
 use crate::mechanism::{HeadPosition, Setting, X_MAX, X_MIN};
 use crate::operator::Operator;
 use crate::options::Options;
-use crate::protocol::command::{LampMode, Location, RowScan};
+use crate::protocol::command::{LampMode, Location, Position, RowScan};
 use crate::session::{abandon_page, check_abort};
 use crate::transport::{Clock, Transport};
-use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks};
 
 /// What a page read needs besides the instrument and the operator.
 #[derive(Debug, Clone, Copy)]
@@ -279,7 +279,7 @@ impl RowState {
 
     /// Where the row's scan starts (its run-up included once it is fitted).
     const fn start(&self) -> ChartPoint {
-        ChartPoint { x: self.start_x, y: self.centre_y }
+        ChartPoint::from_xy(self.start_x, self.centre_y)
     }
 }
 
@@ -437,11 +437,9 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// head is, the check of its samples, the cut into patches, then the gaps in its
     /// readings. **Moves the head** along the row with the lamp on.
     fn scan_and_cut(&mut self, label: &str) -> Result<ScannedRow, Error> {
-        let (dx, dy) = self.mapping.chart_offset_to_instrument(ChartOffset {
-            x: self.row.length,
-            y: Millimetres::new(0.0),
-        })?;
-        let (start_x, start_y) = self.head_position()?;
+        let row_length = ChartOffset::from_xy(self.row.length, Millimetres::new(0.0));
+        let TickOffset { x: dx, y: dy } = self.mapping.chart_offset_to_instrument(row_length)?;
+        let Position { x: start_x, y: start_y } = self.head_position()?;
         let scan_start_y = self.scale.to_mm(start_y);
         self.record_row(|row| row.scan_start_y = Some(scan_start_y));
 
@@ -523,12 +521,11 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     }
 
     /// The head position: the one recorded, or `XY` if it is not known.
-    fn head_position(&mut self) -> Result<(XTicks, YTicks), Error> {
+    fn head_position(&mut self) -> Result<Position, Error> {
         if let HeadPosition::Known { x, y, .. } = self.instrument.mechanism().position() {
-            return Ok((x, y));
+            return Ok(Position { x, y });
         }
-        let position = self.instrument.head_position()?;
-        Ok((position.x, position.y))
+        self.instrument.head_position()
     }
 
     /// The first real patch of the row being read with no reading, which makes the row

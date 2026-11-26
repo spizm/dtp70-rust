@@ -7,7 +7,9 @@ use std::time::Duration;
 use crate::protocol::command::LedState;
 use crate::protocol::frame::EVENT_ID;
 use crate::sim::config::Packets;
-use crate::sim::fault::{Armed, Effects, Extras, Happening, HoldTiming, UserAbortPeriod};
+use crate::sim::fault::{
+    Armed, Effects, Extras, Happening, HoldTiming, InjectedStatus, UserAbortPeriod,
+};
 use crate::sim::recording::{Entry, ReceivedCommand, Violation, ViolationKind};
 use crate::sim::wire::{
     InputFrame, Received, TOKEN_AFTER_REPLY, TOKEN_BUTTON_HELD, TOKEN_BUTTON_PRESSED,
@@ -183,13 +185,15 @@ impl Unit {
         let is_stream = matches!(op, Op::Stationary(_) | Op::Moving { .. } | Op::Alignment { .. });
 
         let mut answer = match effects.status {
-            Some((status, false)) => Answer::reply(ready, status, Vec::new()),
+            Some(InjectedStatus { status, performed: false }) => {
+                Answer::reply(ready, status, Vec::new())
+            }
             _ if !is_stream && self.take_user_abort(arrival) => {
                 Answer::reply(ready, STATUS_USER_ABORT, Vec::new())
             }
             _ => self.run(op, input.reply_id, ready, &effects.stream),
         };
-        if let Some((status, true)) = effects.status {
+        if let Some(InjectedStatus { status, performed: true }) = effects.status {
             answer = Answer::reply(answer.end(), status, Vec::new());
         }
         if let Some(payload) = effects.payload

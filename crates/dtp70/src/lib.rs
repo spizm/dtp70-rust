@@ -56,16 +56,18 @@
 //!
 //! The crate root offers what a program needs. The modules below it are the driver's
 //! layers, public where a program or a test may use them directly: the units, the
-//! transport, the protocol, the instrument with its guards, the reflectance maths, the
-//! simulated instrument (feature `sim`) and the USB transport (feature `usb`). The
-//! session, calibration, alignment and page-read layers are internal; [`Dtp70`] is their
-//! interface. The design is described in `docs/architecture.md` of the repository.
+//! frames of reference, the transport, the protocol, the instrument with its guards, the
+//! reflectance maths, the simulated instrument (feature `sim`) and the USB transport
+//! (feature `usb`). The session, calibration, alignment and page-read layers are
+//! internal; [`Dtp70`] is their interface. The design is described in
+//! `docs/architecture.md` of the repository.
 
 pub(crate) mod align;
 pub(crate) mod calibration;
 pub mod chart;
 pub(crate) mod device;
 pub mod error;
+pub mod geometry;
 pub mod instrument;
 pub(crate) mod link;
 pub mod mechanism;

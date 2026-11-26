@@ -375,12 +375,13 @@ fn the_run_up_fits_or_is_shortened() {
     let fit = fits(line(-95.0, 190.0));
     assert!(fit.shortened && fit.runin == runup && fit.runout < runup);
     let start = mapping.to_instrument(ChartPoint::new(-95.0 - fit.runin.get(), 165.0)).unwrap();
-    let (dx, _) = mapping
+    let dx = mapping
         .chart_offset_to_instrument(ChartOffset::new(
             190.0 + fit.runin.get() + fit.runout.get(),
             0.0,
         ))
-        .unwrap();
+        .unwrap()
+        .x;
     assert!(start.x.get() + dx.get() <= 939);
     // A row longer than the travel does not fit at all.
     let no_fit = fit_row_runup(&mapping, line(-110.0, 240.0)).unwrap();

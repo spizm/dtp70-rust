@@ -66,7 +66,7 @@ pub use fault::{
     EventPlacement, Happening, HoldTiming, Injection, Matcher, Trigger, UserAbortPeriod,
 };
 pub use recording::{Entry, ReceivedCommand, Recording, Violation, ViolationKind};
-pub use sheet::{A4_WIDTH_MM, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};
+pub use sheet::{A4_WIDTH, Placement, PrintedChart, Reflectance, Sheet, synthetic_patch};
 pub use unit::{Extremes, Rollers, UnitState};
 
 use crate::instrument::Instrument;
