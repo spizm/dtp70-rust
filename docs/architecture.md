@@ -22,11 +22,12 @@ Kept, because the instrument sees it or the measurement depends on it:
 - the dead-session rule (after a failure that loses the framing, nothing more
   is sent) and the rule that a frame is built whole and sent with one write;
 - the numerics: calibration, raw counts to reflectance, alignment fit, patch
-  cutting, health checks, in `f64`, in the same order of operations where the
-  result depends on it. The golden tests compare everything bit for bit except
-  what comes out of the 16 x 16 solve of the conversion (`nalgebra`'s LU
-  decomposition), which they compare within a tolerance, since the golden
-  values were computed with a different elimination;
+  cutting, health checks, in `f64`. The golden tests compare them bit for bit,
+  so a change in the order of operations shows, except what comes out of the
+  16 x 16 solve of the conversion (`nalgebra`'s LU decomposition), which they
+  compare within a tolerance, since the golden values were computed with a
+  different elimination. Bit-identical results are not a goal in themselves:
+  what matters is that the instrument still reads as designed;
 - user-visible behaviour of a read as `docs/reference.md` describes it.
 
 Free: everything else. Module boundaries, type design, error representation,
@@ -38,9 +39,9 @@ fields that are valid only when another flag is set, callback tables with a
 Rust answers differently; do not write them.
 
 A change to anything in the first list is a decision for the owner, never a
-side effect of restructuring. A golden fixture is changed only by that
-decision: the fixtures cannot be regenerated, and a failing golden test means
-the behaviour changed.
+side effect of restructuring. The golden fixtures are regression tests: a
+failing one means the behaviour changed, and a deliberate change re-baselines
+it and says so in its commit.
 
 X-Rite's own manuals for the instrument (the RCI command manual, the Target
 Design Guide, the Target Definition Reference and the operator manual) are a

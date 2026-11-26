@@ -2,8 +2,8 @@
 # sheet, in a session with the simulated instrument's reference
 # configuration (sheet at carriage X offset 21.2 mm, Y offset 1.4 mm, no
 # rotation; AF 8, SS 15961 as the unit, GG 4562; virtual clock). Generated
-# once from an earlier implementation and not regenerable here: changing it
-# is the owner's decision.
+# once from an earlier implementation. A regression test: a deliberate change
+# re-baselines it and says so in its commit.
 # Commands are numbered from the session start; '*' = stream (reply id 06).
 # Payloads: AS wl n dir step; MH/MS dx dy (i32 ticks); CS n; others as
 # sent. Lines starting with '#' mark the driver's phases, '(wait)' lines are
