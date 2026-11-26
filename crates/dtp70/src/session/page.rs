@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_page_start_waits_for_its_trigger() {
-        // test_dtp70.c, (c): IS 1, XY x 4 (a press in front of the fourth reply), MT, GP.
+        // IS 1, XY x 4 (a press in front of the fourth reply), MT, GP.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
         for _ in 0..3 {
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn a_failed_grip_is_cleaned_up() {
-        // test_core.c, review fixes: GP answered 0x04 is that error; the clean-up ejects.
+        // GP answered 0x04 is that error; the clean-up ejects.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         script.ok(&[]);
         cool(&script);
@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_failed_ep_is_sent_again() {
-        // test_core.c, review fixes: one failed EP, sent again 500 ms later.
+        // One failed EP, sent again 500 ms later.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         script.status(0x01);
         script.ok(&[]);
@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn three_failed_eps_give_up_and_the_next_page_ejects_first() {
-        // test_core.c, review fixes: three failed EPs, then the hold ejects before it grips.
+        // Three failed EPs, then the hold ejects before it grips.
         let (script, mut instrument) = start(SheetAtStart::MayBeGripped);
         statuses(&script, 0x01, 3);
         assert_eq!(
@@ -671,7 +671,7 @@ mod tests {
 
     #[test]
     fn an_abandoned_page() {
-        // test_dtp70.c, (f): a real error: IS 2, then LP 0 and EP at once.
+        // A real error: IS 2, then LP 0 and EP at once.
         let options = Options::default();
         let (script, mut instrument) = page(&options);
         let sent = script.sent().len();
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn a_page_abandoned_after_a_press() {
-        // test_dtp70.c, (e): no red LED, lamp off and eject at once.
+        // No red LED, lamp off and eject at once.
         let options = Options::default();
         let (script, mut instrument) = page(&options);
         instrument.events_mut().record(Event::ButtonPressed);
@@ -715,8 +715,8 @@ mod tests {
 
     #[test]
     fn a_page_abandoned_after_a_hold() {
-        // test_dtp70.c, (e) and (g): a hold that first failed a check is reported as the
-        // hold; no IS 02, no LP 00, no EP after the polls.
+        // A hold that first failed a check is reported as the hold; no IS 02, no LP 00, no EP after
+        // the polls.
         let options = Options::default();
         let (script, mut instrument) = page(&options);
         hold_reply(&script);
@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn abort_precedence() {
-        // sheet-reading.md 16.1: button hold, then button press, then the operator.
+        // A button hold comes first, then a button press, then the operator.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let mut operator = ScriptedOperator::measuring(Measuring::Abort);
         instrument.events_mut().record(Event::ButtonHeld);

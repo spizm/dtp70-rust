@@ -238,7 +238,7 @@ impl ProtocolError {
 #[non_exhaustive]
 pub enum ChartError {
     /// The chart describes no DTP70 geometry.
-    #[error("The chart file has no DTP70 geometry: make it with printtarg -i 70")]
+    #[error("The chart file has no DTP70 geometry: use a chart made for the DTP70")]
     NoGeometry,
     /// Check 1: a length of the grid is NaN or infinite.
     #[error(

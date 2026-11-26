@@ -29,8 +29,8 @@ use crate::transport::{Clock, Transport};
 /// macOS a read timeout makes the USB layer send a clear-halt to the instrument).
 pub(crate) const TRIGGER_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-/// Interval of the polls while the instrument answers 0x14 after a button hold (the
-/// interval X-Rite's software uses).
+/// Interval of the polls while the instrument answers 0x14 after a button hold. Taken as
+/// given, not varied on the instrument.
 pub(crate) const HOLD_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Longest wait for the 0x14 answers to end, from the first poll; then the wait gives up
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn no_led_sends_no_is() {
-        // test_dtp70.c, (b): the no-LED option drops every IS.
+        // The no-LED option drops every IS.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         for state in [LedState::Idle, LedState::Ready, LedState::Error] {
             set_led(&mut instrument, &no_led(), state).unwrap();
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn a_failed_is_stops_the_led_for_the_session() {
-        // test_dtp70.c, (h): one IS answered with an error, none after it.
+        // One IS answered with an error, none after it.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let options = Options::default();
         script.status(0x01);
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn a_hold_is_waited_out_with_is_01_polls() {
-        // test_dtp70.c, (g): the hold, then IS 01 every 500 ms: 0x14, 0x14, 0x14, OK.
+        // The hold, then IS 01 every 500 ms: 0x14, 0x14, 0x14, OK.
         let options = Options::default();
         let (script, mut instrument) = held_during_a_page(&options);
         assert_eq!(instrument.mechanism().sheet(), Sheet::Out);
@@ -533,7 +533,7 @@ mod tests {
 
     #[test]
     fn a_button_never_released() {
-        // test_dtp70.c, (g): 0x14 for good: 20 s of polls, then the stuck error.
+        // 0x14 for good: 20 s of polls, then the stuck error.
         let options = Options::default();
         let (script, mut instrument) = held_during_a_page(&options);
         let sent = script.sent().len();
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn a_button_press_starts_the_page() {
-        // test_dtp70.c, (c): XY every 250 ms until a press comes in front of the fourth reply.
+        // XY every 250 ms until a press comes in front of the fourth reply.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let mut operator = ScriptedOperator::default();
         // A press left from before the wait is forgotten.
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn the_operator_triggers_in_the_button_mode() {
-        // test_dtp70.c, (d): the operator triggers at its third answer, after three XY.
+        // The operator triggers at its third answer, after three XY.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let mut operator = ScriptedOperator::armed_after(2, Armed::Trigger);
         for _ in 0..3 {
@@ -684,8 +684,8 @@ mod tests {
 
     #[test]
     fn a_hold_while_waiting() {
-        // test_dtp70.c, (d) and A2-05: the XY answered OK with the hold in front, then the
-        // 0x14 period waited out with IS 01: only XY and IS 01 are sent.
+        // The XY answered OK with the hold in front, then the 0x14 period waited out with IS 01:
+        // only XY and IS 01 are sent.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let options = Options::default();
         let mut operator = ScriptedOperator::default();
@@ -711,8 +711,8 @@ mod tests {
 
     #[test]
     fn a_hold_answered_0x14_while_waiting() {
-        // test_dtp70.c, A2-05 "as the unit makes it": the pending XY is answered 0x14 behind
-        // event 4, then three more commands are answered 0x14; four IS 01 polls.
+        // As the unit answers a hold: the pending XY is answered 0x14 behind event 4, then three
+        // more commands are answered 0x14; four IS 01 polls.
         let (script, mut instrument) = start(SheetAtStart::NotGripped);
         let options = Options::default();
         let mut operator = ScriptedOperator::default();

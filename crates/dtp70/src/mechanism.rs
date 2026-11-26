@@ -1137,7 +1137,7 @@ mod tests {
 
     #[test]
     fn a_move_needs_a_known_position() {
-        // test_core.c: MH 10 0 with the position unknown is refused, nothing sent.
+        // MH 10 0 with the position unknown is refused, nothing sent.
         let mechanism = Mechanism::new(SheetAtStart::MayBeGripped);
         assert_eq!(
             refusal(&mechanism, &mh(10, 0)),
@@ -1194,7 +1194,7 @@ mod tests {
 
     #[test]
     fn travel_checks_before_a_move_agree_with_the_guards_after_it() {
-        // test_dtp70.c, test_units: the limits narrowed by the move's uncertainty.
+        // The limits narrowed by the move's uncertainty.
         let mut mechanism = on_sheet(100, 300);
         mechanism.apply_reply(&mh(1, 1), OK, false);
         for x in -15..=945 {
@@ -1250,7 +1250,7 @@ mod tests {
 
     #[test]
     fn y_moves_need_a_held_sheet() {
-        // test_dtp70.c, A1-09: no Y move without a held sheet, whatever the ceiling.
+        // No Y move without a held sheet, whatever the ceiling.
         let mut mechanism = Mechanism::new(SheetAtStart::NotGripped);
         read_position(&mut mechanism, 0, 0);
         mechanism.set_reverse_moves_allowed(true);
@@ -1289,8 +1289,8 @@ mod tests {
             refusal(&mechanism, &ms(800, 37)),
             Refusal::DiagonalScan { dy: YTicks::new(37), max }
         );
-        // test_core.c, review fixes: with SF Y raw 3150 a full-width row at 1 degree needs
-        // |dy| above 40, and the limit allows it, the same in both directions.
+        // With SF Y raw 3150 a full-width row at 1 degree needs |dy| above 40, and the limit allows
+        // it, the same in both directions.
         mechanism.set_scale(ScaleFactors::from_raw(0x2006, 3150).unwrap());
         let scale = mechanism.scale();
         let skew = (MAX_SKEW_DEG * std::f64::consts::PI / 180.0).tan();
@@ -1536,7 +1536,7 @@ mod tests {
 
     #[test]
     fn a_button_hold_resets_the_record() {
-        // test_dtp70.c, A1-01: sheet, lamp, position and Y limits reset; the MH refused.
+        // Sheet, lamp, position and Y limits reset; the MH refused.
         let mut mechanism = on_sheet(300, 600);
         mechanism.apply_reply(&request(SetHeadSpeed(HeadSpeed::BASE)), OK, false);
         mechanism.note_stream_sent(&StreamCommand::Stationary(ReadingCount::new(1).unwrap()));

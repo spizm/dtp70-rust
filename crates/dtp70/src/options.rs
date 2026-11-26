@@ -18,45 +18,31 @@ pub enum TriggerMode {
 }
 
 /// One of the ten chart navigation tolerances, under its customary name. The ranges are
-/// safety limits of the driver. The vendor documents eight of the names (all but
-/// `RecalTime` and `InitRecalTime`); each variant gives the vendor's meaning and what this
-/// driver does with it.
+/// safety limits of the driver; each variant says what the driver does with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tolerance {
-    /// `BarOffset`, mm: the vendor's search distance for finding the offset of a
-    /// horizontal or vertical alignment bar. The driver aligns on patch alignment
-    /// columns only and does not use it.
+    /// `BarOffset`, mm: accepted and not used; the driver aligns on patch alignment
+    /// columns only.
     BarOffset,
-    /// `PatchOffset`, mm: the vendor's search distance for finding the offset of a patch
-    /// alignment bar. In the driver, the outer-edge scan window is twice this.
+    /// `PatchOffset`, mm: half the outer-edge scan window.
     PatchOffset,
-    /// `BarLocation`, mm: the vendor's search distance for finding the location of a bar.
-    /// The driver aligns on patch alignment columns only and does not use it.
+    /// `BarLocation`, mm: accepted and not used; the driver aligns on patch alignment
+    /// columns only.
     BarLocation,
-    /// `PatchLocation`, mm: the vendor's search distance for finding the location of a
-    /// patch alignment bar. In the driver, the top-edge scan window is twice this.
+    /// `PatchLocation`, mm: half the top-edge scan window.
     PatchLocation,
-    /// `PatchExclusion`, mm: the vendor's width of additional area from which readings
-    /// are excluded from the patch average. In the driver it narrows the window a patch's
-    /// readings are taken from by this width in all, and the patch window the row head
-    /// speed is set from.
+    /// `PatchExclusion`, mm: narrows the window a patch's readings are taken from by this
+    /// width in all, and the patch window the row head speed is set from.
     PatchExclusion,
-    /// `MinReads`: the vendor's minimum number of readings required for each patch
-    /// average. In the driver, the fewest readings a real patch may be averaged from (a
-    /// whole number).
+    /// `MinReads`: the fewest readings a real patch may be averaged from (a whole number).
     MinReads,
-    /// `ExpectedReads`: the vendor's desired (not guaranteed) number of readings per
-    /// patch average. In the driver, the readings per patch window the row head speed is
-    /// set for.
+    /// `ExpectedReads`: the readings per patch window the row head speed is set for.
     ExpectedReads,
-    /// `HeadSlowdown`, mm: the vendor's additional distance assumed in computing the head
-    /// speed. In the driver it narrows the patch window the row head speed is set from.
+    /// `HeadSlowdown`, mm: narrows the patch window the row head speed is set from.
     HeadSlowdown,
-    /// `RecalTime`, s: the longest interval between mid-page recalibrations. Not in the
-    /// vendor's documentation.
+    /// `RecalTime`, s: the longest interval between mid-page recalibrations.
     RecalTime,
-    /// `InitRecalTime`, s: the first recalibration interval. Not in the vendor's
-    /// documentation.
+    /// `InitRecalTime`, s: the first recalibration interval.
     InitRecalTime,
 }
 
@@ -336,8 +322,10 @@ pub enum Backer {
 }
 
 /// What the calibration must detect, if anything; a read that detects otherwise fails
-/// after its full calibration, with 0x48 (UV filter) or 0x47 (backer), then lamp off and
-/// `EP`.
+/// after its full calibration with
+/// [`CalibrationError::UvFilterMismatch`](crate::error::CalibrationError::UvFilterMismatch)
+/// or [`CalibrationError::BackerMismatch`](crate::error::CalibrationError::BackerMismatch),
+/// then lamp off and `EP`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RequiredDetection {
     /// The UV filter state required, if any.
@@ -402,7 +390,7 @@ mod tests {
 
     #[test]
     fn names_defaults_and_ranges() {
-        // driver-architecture.md section 7.2 and dtp70_core.c's tolerance table.
+        // The names, defaults and ranges (safety limits of the driver) of the tolerances.
         let expected = [
             ("BarOffset", 10.0, 0.0, 10.0),
             ("PatchOffset", 10.0, 2.0, 10.0),
@@ -445,7 +433,7 @@ mod tests {
             Err(OptionError::ToleranceOutOfRange { .. })
         ));
         assert!(tolerances.set(Tolerance::PatchOffset, f64::NAN).is_err());
-        // MinReads is a count (test_core.c, review fixes).
+        // MinReads is a count.
         assert!(matches!(
             tolerances.set(Tolerance::MinReads, 3.5),
             Err(OptionError::ToleranceNotWhole { .. })

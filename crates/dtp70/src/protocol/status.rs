@@ -9,10 +9,9 @@
 //! the instrument is reported as unexpected, so that it can never pass for the driver's own
 //! finding.
 //!
-//! Bit 7 is documented for the vendor's host protocol as set when earlier errors are
-//! pending. No status with bit 7 set has ever been seen from the instrument; one is
-//! reported as unexpected, with the meaning of its low seven bits in the message
-//! ([`UnexpectedStatusDetail`]).
+//! Bit 7 is documented as set when earlier errors are pending. No status with bit 7 set has ever
+//! been seen from the instrument; one is reported as unexpected, with the meaning of its low seven
+//! bits in the message ([`UnexpectedStatusDetail`]).
 
 use std::fmt;
 
@@ -22,10 +21,9 @@ pub const STATUS_OK: u8 = 0x00;
 /// Status byte of an event frame: the documented marker of a token or event.
 pub const STATUS_EVENT: u8 = 0x7F;
 
-/// Lowest status byte with bit 7 set. Status codes are seven-bit values; for the vendor's
-/// host protocol bit 7 is documented as set when the error stack holds errors. No status
-/// of 0x80 or above has ever been seen from the instrument, and one is classified as
-/// [`WireStatus::Unexpected`].
+/// Lowest status byte with bit 7 set. Status codes are seven-bit values; bit 7 is documented as set
+/// when the error stack holds errors. No status of 0x80 or above has ever been seen from the
+/// instrument, and one is classified as [`WireStatus::Unexpected`].
 pub const FIRST_HOST_CODE: u8 = 0x80;
 
 /// Who raises a status code, as far as is known.
@@ -51,8 +49,8 @@ pub enum InstrumentStatus {
     MissingParameter,
     /// 0x03: the setting was made, but a parameter was adjusted when set.
     ParameterAdjusted,
-    /// 0x04: bad parameters. The unit answers `GG 01` and `GG 02` (the reserved odometers)
-    /// with it, without a payload, and stays in step.
+    /// 0x04: bad parameters. The unit answers `GG 01` and `GG 02` with it, without a
+    /// payload, and stays in step.
     BadParameters,
     /// 0x05: a problem in the BLOB or in the data sent with the total-configuration
     /// command.
@@ -616,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn newly_documented_codes_have_their_meaning() {
+    fn codes_have_their_documented_meaning() {
         use InstrumentStatus as S;
         for (code, status, message) in [
             (0x0E, S::BlobFull, "Instrument user memory (BLOB) full"),
@@ -654,7 +652,7 @@ mod tests {
 
     #[test]
     fn driver_codes_from_the_wire_are_unexpected() {
-        // dtp70_core.h tags these "driver": the instrument must not seem to raise them.
+        // The codes the driver raises itself: the instrument must not seem to raise them.
         let driver_codes = [0x0C, 0x0D, 0x1D, 0x1E, 0x1F, 0x39, 0x3A, 0x3B, 0x3D, 0x47, 0x48, 0x49];
         for code in driver_codes {
             assert_eq!(WireStatus::from_byte(code), WireStatus::Unexpected(code), "{code:#x}");
@@ -692,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn origins_follow_the_core_header() {
+    fn each_code_has_its_origin() {
         use InstrumentStatus as S;
         assert_eq!(S::BadCommand.origin(), StatusOrigin::Instrument);
         assert_eq!(S::UserAbort.origin(), StatusOrigin::Instrument);

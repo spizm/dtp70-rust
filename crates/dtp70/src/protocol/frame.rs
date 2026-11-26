@@ -170,15 +170,15 @@ mod tests {
     }
 
     #[test]
-    fn encodes_the_logged_frames() {
-        // protocol.md section 14, byte-exact from logs/mech-01-gp.log and logs/read-01.log.
+    fn encodes_frames_as_captured_from_the_unit() {
+        // Byte for byte as captured from the unit.
         assert_eq!(bytes(Command::from(ReadHeadPosition)), [0x02, 0, 0, 0, 0, b'X', b'Y', 0x0D]);
         assert_eq!(
             bytes(Command::from(SetSampleRate(SampleRate::PerSecond100))),
             [0x02, 0, 0, 0, 2, b'S', b'R', 0x00, 0x64, 0x0D]
         );
         assert_eq!(bytes(Command::from(GripSheet)), [0x02, 0, 0, 0, 0, 0x47, 0x50, 0x0D]);
-        // AS 540 189 dir 2 step 0 (logs/astest-02.log).
+        // AS 540 189 dir 2 step 0, as captured from the unit.
         let scan = AlignmentScan::new(ScanDirection::Forward, 189).unwrap();
         assert_eq!(
             bytes(StreamCommand::Alignment(scan)),
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn reassembles_several_frames_from_one_packet() {
-        // The first-contact reply: two frames in one packet (protocol.md section 2).
+        // The first-contact reply as captured from the unit: two frames in one packet.
         let mut reassembler = Reassembler::new();
         reassembler.push(&[0xFF, 0, 0, 0, 1, 0x7F, 6, 0x02, 0, 0, 0, 4, 0, 0, 0, 1, 0x12]);
         let event = reassembler.next_frame().unwrap().unwrap();
@@ -262,7 +262,7 @@ mod tests {
         let mut reassembler = Reassembler::new();
         reassembler.push(&[0x02, 0x00, 0x01, 0x00, 0x11, 0x00]);
         assert_eq!(reassembler.next_frame(), Err(FramingLost { declared_length: 0x10011 }));
-        // ASCII taken for a header, as after a stray "GI\r".
+        // ASCII text read as a header declares a size far past the limit.
         let mut reassembler = Reassembler::new();
         reassembler.push(b"GI\rGI\r");
         assert!(reassembler.next_frame().is_err());

@@ -22,7 +22,7 @@
 //! use dtp70::{ChartGrid, ChartPoint, Dtp70, NoOperator, Options};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! // The Letter calibration sheet: 14 x 6 patches of 10 mm, as `printtarg -i 70` lays out.
+//! // The Letter calibration sheet: 14 x 6 patches of 10 mm.
 //! let grid = ChartGrid {
 //!     passes: 14,
 //!     steps: 6,
