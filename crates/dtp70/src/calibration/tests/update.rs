@@ -58,8 +58,7 @@ fn an_update_sends_the_sequence_of_the_letter_read() {
     // The first update retired one full-calibration white and added Wn.
     assert_eq!(calibration.state().whites().count(), 2);
     assert_eq!(calibration.state().lamp_model().indicator(), LampIndicator::SideSensor);
-    // sheet-reading.md section 12: the next interval runs from the end of the update and
-    // grew by 3 s.
+    // The next interval runs from the end of the update and grew by 3 s.
     assert_eq!(calibration.schedule().last_calibration(), script.now());
     assert_eq!(calibration.schedule().interval_s(), 3.0);
     let info = page.info();
@@ -69,8 +68,8 @@ fn an_update_sends_the_sequence_of_the_letter_read() {
 
 #[test]
 fn an_update_that_is_not_due_sends_nothing() {
-    // sheet-reading.md section 12: due only when more than the interval has passed. With
-    // InitRecalTime 3 s, 3 s exactly is not enough.
+    // Due only when more than the interval has passed. With InitRecalTime 3 s, 3 s
+    // exactly is not enough.
     let (script, mut instrument) = start();
     let mut tolerances = crate::options::Tolerances::default();
     tolerances.set(crate::options::Tolerance::InitRecalTime, 3.0).unwrap();
@@ -90,8 +89,7 @@ fn an_update_that_is_not_due_sends_nothing() {
 
 #[test]
 fn the_intervals_grow_by_three_seconds_up_to_recal_time() {
-    // sheet-reading.md section 12: with the defaults the intervals are 0, 3, 6, 9, 12,
-    // 12, ... s.
+    // With the defaults the intervals are 0, 3, 6, 9, 12, 12, ... s.
     let mut schedule = RecalibrationSchedule::start(Duration::ZERO, 0.0, 12.0);
     let mut intervals = vec![schedule.interval_s()];
     for step in 1..=6 {
@@ -114,7 +112,7 @@ fn the_intervals_grow_by_three_seconds_up_to_recal_time() {
 
 #[test]
 fn the_due_test_reads_the_host_clock_in_whole_milliseconds() {
-    // dtp70_scan.c elapsed_seconds(): (msec - timer start msec) / 1000.0, the host clock
+    // The seconds since the timer's start are (now - start) / 1000.0, with the host clock
     // truncated to whole ms. A time less than a millisecond past the interval is not yet
     // more than it; one whole millisecond past is.
     let start = Duration::from_micros(10_900);
@@ -129,7 +127,8 @@ fn the_due_test_reads_the_host_clock_in_whole_milliseconds() {
     let next_end = Duration::from_secs(20) + Duration::from_secs(6);
     assert!(!schedule.is_due(next_end + Duration::from_micros(999)));
     assert!(schedule.is_due(next_end + Duration::from_millis(1)));
-    // The seconds are those of the specification's doubles, to the bit.
+    // The seconds since the last calibration are the difference of the two f64 quotients,
+    // to the bit.
     let schedule = RecalibrationSchedule::start(Duration::from_millis(7), 0.0, 12.0);
     let since = schedule.since_last_s(Duration::from_millis(3_107));
     assert_eq!(since.to_bits(), (3_100.0_f64 / 1000.0 - 0.0 / 1000.0).to_bits());
@@ -137,7 +136,7 @@ fn the_due_test_reads_the_host_clock_in_whole_milliseconds() {
 
 #[test]
 fn the_check_follows_every_second_row_but_not_the_last() {
-    // sheet-reading.md section 12: after the 2nd, 4th, ... row; not after the last.
+    // After the 2nd, 4th, ... row; not after the last.
     let checked: Vec<usize> =
         (1..=6).filter(|&rows| RecalibrationSchedule::checks_after_row(rows, 6)).collect();
     assert_eq!(checked, [2, 4]);
@@ -148,9 +147,8 @@ fn the_check_follows_every_second_row_but_not_the_last() {
 
 #[test]
 fn a_dark_reference_above_two_percent_fails_the_update_and_keeps_the_calibration() {
-    // measurement.md section 6 step 4: the check runs on the new dark with the calibration
-    // in force. The white is not read; the calibration and its schedule are left as they
-    // were.
+    // The check runs on the new dark with the calibration in force. The white is not
+    // read; the calibration and its schedule are left as they were.
     let (script, mut instrument, mut page, mut calibration) = calibrated();
     let before = calibration.clone();
     instrument.sleep(Duration::from_secs(4));

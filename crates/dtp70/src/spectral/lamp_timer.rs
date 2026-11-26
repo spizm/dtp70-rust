@@ -149,13 +149,12 @@ mod tests {
         raws.iter().map(|&raw| timer.stamp(reading_at(raw)).lamp_time.units()).collect()
     }
 
-    // The lamp timer rules are hand-made cases of measurement.md section 4.3 (the C
-    // tests exercise them only through the replay of saved streams).
+    // Hand-made cases of the lamp timer rules.
 
     #[test]
     fn rising_timer_passes_through() {
         let mut timer = LampTimer::new();
-        // data-formats.md section 2: it rises by 2 per record at 100 readings/s.
+        // It rises by 2 per record at 100 readings/s.
         assert_eq!(times(&mut timer, &[61, 63, 65, 108]), [61.0, 63.0, 65.0, 108.0]);
         assert_eq!(timer.unexpected_restarts(), 0);
     }

@@ -1,8 +1,9 @@
 //! Lagrange resampling and the 16 x 16 linear solve of the conversion.
 //!
-//! The resampling picks its points and orders its operands as the vendor chain does: the
+//! The resampling picks its points and orders its operands as the golden numerics do: the
 //! reflectance depends on the choice of points to several decimals. The solve is
-//! `nalgebra`'s LU decomposition, which rounds differently from the C driver's.
+//! `nalgebra`'s LU decomposition, which rounds differently from the elimination the golden
+//! values were computed with.
 
 use nalgebra::{SMatrix, SVector};
 
@@ -99,8 +100,8 @@ pub(crate) fn solve(matrix: &Matrix, rhs: &Row) -> Option<Row> {
 mod tests {
     use super::*;
 
-    /// The abscissae of `test_dtp70.c` "LagrangeRefl": 400 + 20 i - 0.5, y quadratic.
-    fn c_test_points() -> (Row, Row) {
+    /// Abscissae 400 + 20 i - 0.5, y quadratic in x.
+    fn quadratic_points() -> (Row, Row) {
         let x: Row = std::array::from_fn(|i| 400.0 + 20.0 * i as f64 - 0.5);
         let y: Row = x.map(|x| 0.1 + 0.001 * x + 1e-6 * x * x);
         (x, y)
@@ -108,8 +109,7 @@ mod tests {
 
     #[test]
     fn interpolation_is_exact_at_the_nodes() {
-        // test_dtp70.c, "lagrange at %d".
-        let (x, y) = c_test_points();
+        let (x, y) = quadratic_points();
         for i in 0..16 {
             assert!((interpolate(&x, &y, x[i]) - y[i]).abs() < 1e-12, "node {i}");
         }
@@ -117,8 +117,7 @@ mod tests {
 
     #[test]
     fn interpolation_is_cubic_inside_and_linear_beyond_the_ends() {
-        // test_dtp70.c, "lagrange cubic" and "lagrange linear end".
-        let (x, y) = c_test_points();
+        let (x, y) = quadratic_points();
         assert!((interpolate(&x, &y, 510.0) - (0.1 + 0.51 + 0.2601)).abs() < 1e-9);
         let beyond = y[15] + (y[15] - y[14]) / 20.0 * 0.5;
         assert!((interpolate(&x, &y, 700.0) - beyond).abs() < 1e-12);
@@ -126,8 +125,7 @@ mod tests {
 
     #[test]
     fn interpolation_is_clamped_at_zero() {
-        // test_dtp70.c, "lagrange clamp".
-        let (x, mut y) = c_test_points();
+        let (x, mut y) = quadratic_points();
         y[0] = -0.5;
         assert_eq!(interpolate(&x, &y, 380.0), 0.0);
     }
@@ -146,7 +144,7 @@ mod tests {
 
     #[test]
     fn a_nan_abscissa_does_not_panic() {
-        let (x, y) = c_test_points();
+        let (x, y) = quadratic_points();
         assert!(interpolate(&x, &y, f64::NAN).is_nan());
     }
 

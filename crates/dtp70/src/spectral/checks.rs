@@ -11,8 +11,8 @@ use crate::spectral::constants::{SpectralConstants, UvReferences};
 use crate::spectral::lamp_timer::Sample;
 use crate::units::Band;
 
-/// A 560 nm white below this fraction of the factory white fails the calibration (the
-/// vendor's rule).
+/// A 560 nm white below this fraction of the factory white fails the calibration. Taken
+/// as given, not varied on the instrument.
 pub const LAMP_DIM_FAIL_FRACTION: f64 = 0.65;
 
 /// A 560 nm white below this fraction of the factory white is a warning.
@@ -126,10 +126,9 @@ impl DarkReference {
     /// # Errors
     ///
     /// [`CalibrationError::NoWhiteCalibration`] if there are no samples. Deliberately not
-    /// [`CalibrationError::DarkReferenceHigh`], which the specification returns there:
-    /// no reading was judged, so "reads above 2 %" would be false. The case cannot arise
-    /// in a calibration (a stream without a reading is refused as too short, and the
-    /// average of the same stream fails first), so nothing the instrument sees differs.
+    /// [`CalibrationError::DarkReferenceHigh`]: no reading was judged, so "reads above
+    /// 2 %" would be false. The case cannot arise in a calibration (a stream without a
+    /// reading is refused as too short, and the average of the same stream fails first).
     pub fn measure(
         calibration: &ScanCalibration,
         constants: &SpectralConstants,
@@ -249,14 +248,9 @@ mod tests {
         PerBand::from_fn(|band| if band == Band::WHITE_BASELINE { counts } else { 14_000.0 })
     }
 
-    // The health, backer and dark-reference expectations come from test_dtp70.c's mock
-    // instrument tests and measurement.md section 10; the C tests drive them through whole
-    // page reads, so the cases here apply the same figures to the functions.
-
     #[test]
     fn a_dim_lamp_fails() {
-        // test_dtp70.c "Health check failure: SS so high that 560 nm < 0.65 SS": SS 25000
-        // with a white of about 13500 counts at 560 nm.
+        // SS 25000, so high that a white of about 13500 counts at 560 nm is under 0.65 SS.
         assert_eq!(
             check_health(&white_with_560(13_515.0), 25_000, 4_562),
             Err(CalibrationError::LampDim)
@@ -265,8 +259,8 @@ mod tests {
 
     #[test]
     fn the_brightness_limits_are_exact() {
-        // measurement.md section 10.1: SS 15961 fails below 10375 counts and warns below
-        // 11173 (0.65 x 15961 = 10374.65, 0.70 x 15961 = 11172.7).
+        // SS 15961 fails below 10375 counts and warns below 11173 (0.65 x 15961 =
+        // 10374.65, 0.70 x 15961 = 11172.7).
         assert_eq!(
             check_health(&white_with_560(10_374.0), 15_961, 0),
             Err(CalibrationError::LampDim)
@@ -299,13 +293,13 @@ mod tests {
 
     #[test]
     fn a_warning_does_not_fail_and_lamp_dim_wins_over_lamp_life() {
-        // test_dtp70.c: "SS 20000, GG > 360 h": 0.65 SS = 13000 <= white (13515..13653) <
-        // 0.70 SS = 14000, GG = 360 * 3600 + 1: both warnings, 0x1D (lamp dim) recorded.
+        // SS 20000 and GG over 360 h: 0.65 SS = 13000 <= white (13515..13653) < 0.70 SS =
+        // 14000, GG = 360 * 3600 + 1: both warnings apply, and LampDim is the one given.
         assert_eq!(
             check_health(&white_with_560(13_515.0), 20_000, 360 * 3_600 + 1),
             Ok(Some(HealthWarning::LampDim))
         );
-        // test_dtp70.c: "SS 15961, only the lamp life warning" with GG > 360 h.
+        // SS 15961 with GG over 360 h: only the lamp life warning.
         assert_eq!(
             check_health(&white_with_560(13_515.0), 15_961, 360 * 3_600 + 1),
             Ok(Some(HealthWarning::LampLife))
@@ -314,7 +308,7 @@ mod tests {
 
     #[test]
     fn lamp_life_is_above_360_hours_exactly() {
-        // measurement.md section 10.1: GG / 3600.0 > 360.0 (GG counted 4562 on the unit).
+        // GG / 3600.0 > 360.0 (GG counted 4562 on the unit).
         let white = white_with_560(13_515.0);
         assert_eq!(check_health(&white, 15_961, 360 * 3_600), Ok(None));
         assert_eq!(
@@ -326,8 +320,8 @@ mod tests {
 
     #[test]
     fn a_low_channel_fails_after_the_brightness_check() {
-        // measurement.md section 10.1: any channel < 500.0 counts; the failure is 0x0D if
-        // brightness fails, else 0x1E.
+        // Any channel < 500.0 counts fails: with LampDim if the brightness fails too, else
+        // with SensorChannelLow.
         let mut white = white_with_560(13_515.0).into_array();
         white[0] = 499.9;
         let white = PerBand::new(white);
@@ -369,7 +363,7 @@ mod tests {
     #[test]
     fn dark_reference_is_the_largest_band_mean_in_percent() {
         // Hand-computed: 100 counts read 0.9 * 100 / 10000 = 0.9 %, within the 2 % limit
-        // (measurement.md section 10.2: the unit reads 0.82 %).
+        // (the unit reads 0.82 %).
         let samples = [flat_sample(100, 53_400, 0.0), flat_sample(100, 53_400, 0.0)];
         let level =
             DarkReference::measure(&dark_calibration(), &flat_constants(), &samples).unwrap();
@@ -395,8 +389,8 @@ mod tests {
 
     #[test]
     fn dark_reference_above_two_percent_fails() {
-        // test_dtp70.c "Dark reference reads 3 %": the mock's 0.03 reflectance fails the
-        // read. 334 counts read 0.9 * 334 / 10000 = 3.006 %.
+        // A dark reference of about 3 % fails: 334 counts read 0.9 * 334 / 10000 =
+        // 3.006 %.
         let samples = [flat_sample(334, 53_400, 0.0)];
         let level =
             DarkReference::measure(&dark_calibration(), &flat_constants(), &samples).unwrap();
@@ -415,7 +409,7 @@ mod tests {
 
     #[test]
     fn dark_reference_without_samples_is_an_error() {
-        // The C driver reports 0x1F; here it is the failed calibration read.
+        // No reading to judge: the driver reports NoWhiteCalibration.
         assert_eq!(
             DarkReference::measure(&dark_calibration(), &flat_constants(), &[]),
             Err(CalibrationError::NoWhiteCalibration)
@@ -432,8 +426,8 @@ mod tests {
 
     #[test]
     fn uv_detection_picks_the_nearer_reference() {
-        // measurement.md section 10.3: UR 0.3616 and 0.2220 (UR 00 and UR 01); the unit
-        // measured 0.127 to 0.132 and detected index 1 (test_core.c: UV 1 for the mock).
+        // The unit's UR 00 and UR 01 are 0.3616 and 0.2220; its white measured 0.127 to
+        // 0.132, which is index 1.
         let references = UvReferences::from_raw(3_616_069, 2_219_724);
         let detection = UvDetection::of_white(&white_with_ratio(0.13), &references);
         assert!((detection.ratio - 0.13).abs() < 1e-12);
@@ -448,7 +442,7 @@ mod tests {
 
     #[test]
     fn uv_detection_with_a_dark_700_nm_channel_has_ratio_zero() {
-        // measurement.md section 10.3: R is 0 if the 700 nm value is 0; 0 is nearer UR 01
+        // R is 0 if the 700 nm value is 0; 0 is nearer UR 01
         // (0.2220) than UR 00 (0.3616), so the index is 1.
         let references = UvReferences::from_raw(3_616_069, 2_219_724);
         let white = PerBand::from_fn(|band| if band.index() == 15 { 0.0 } else { 9_000.0 });
@@ -459,11 +453,9 @@ mod tests {
 
     #[test]
     fn backer_is_white_from_half_the_plaque_count() {
-        // measurement.md section 10.4: the unit read 17840 at the plaque and 16347 at
-        // ML 03: white.
+        // The unit read 17840 at the plaque and 16347 at ML 03: white.
         assert_eq!(detect_backer(17_840, 16_347), Backer::White);
-        // test_dtp70.c "backer 0.8" is white and "backer 0.05" black (the mock's reflectance
-        // of the backer area against the plaque).
+        // A backer area reading 0.05 of the plaque is black.
         assert_eq!(detect_backer(17_840, 800), Backer::Black);
         // Hand-made: b >= w - b, equality is white.
         assert_eq!(detect_backer(100, 50), Backer::White);
@@ -481,8 +473,8 @@ mod tests {
 
     #[test]
     fn required_detections_are_verified_uv_first() {
-        // measurement.md section 10.5: a mismatch fails with the UV error (0x48) before the
-        // backer error (0x47); test_dtp70.c: "black backer required" fails the read.
+        // A mismatch fails with UvFilterMismatch before BackerMismatch; a required black
+        // backer that is not detected fails.
         let none = RequiredDetection::default();
         assert_eq!(verify_required(&none, UvIndex::One, Backer::White), Ok(()));
         let backer_black = RequiredDetection { uv_index: None, backer: Some(Backer::Black) };

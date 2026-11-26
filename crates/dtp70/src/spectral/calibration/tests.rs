@@ -20,9 +20,9 @@ fn reflectance_in(calibration: &ScanCalibration, sample: &Sample, index: usize) 
     calibration.reflectance(&flat_constants(), sample).get(band(index))
 }
 
-/// The two whites of `test_dtp70.c` "The lamp model passes through both whites", dark
-/// subtracted 10000 and 9900 counts with the dark offset 50, side sensor 53400 and 53300.
-fn c_test_calibration() -> ScanCalibration {
+/// A full calibration with two whites, dark subtracted 10000 and 9900 counts with the dark
+/// offset 50, side sensor 53400 and 53300.
+fn two_white_calibration() -> ScanCalibration {
     ScanCalibration::from_full_calibration(
         &flat_average(50.0, 490.0, 0.0),
         &flat_average(60.0, 53_000.0, 0.0),
@@ -47,15 +47,14 @@ fn average_of_samples() {
 
 #[test]
 fn average_of_no_samples_is_an_error() {
-    // test: dtp70_average_scan returns nonzero below two records (header plus one reading).
+    // No reading to average.
     assert_eq!(ScanAverage::of_samples(&[]), Err(CalibrationError::NoWhiteCalibration));
 }
 
 #[test]
 fn lamp_model_through_both_whites_on_the_side_sensor() {
-    // test_dtp70.c: "lamp model through B": the newest white converts to the plaque
-    // reflectance 0.9 (within 1e-9).
-    let calibration = c_test_calibration();
+    // The newest white converts to the plaque reflectance 0.9 (within 1e-9).
+    let calibration = two_white_calibration();
     assert_eq!(calibration.lamp_model().indicator(), LampIndicator::SideSensor);
     let newest = flat_sample(50 + 9_900, 53_300, 0.0);
     assert!((reflectance_in(&calibration, &newest, 5) - 0.9).abs() < 1e-9);
@@ -81,7 +80,7 @@ fn timer_model_calibration() -> ScanCalibration {
 
 #[test]
 fn lamp_model_through_both_whites_on_the_timer() {
-    // test_dtp70.c: "timer model through B" and "timer model through F".
+    // Both whites convert to the plaque reflectance with the model on the timer.
     let calibration = timer_model_calibration();
     assert_eq!(calibration.lamp_model().ratio(), 9_000.0 / 8_000.0);
     let newest = flat_sample(50 + 9_900, 0, 9_000.0);
@@ -92,7 +91,7 @@ fn lamp_model_through_both_whites_on_the_timer() {
 
 #[test]
 fn no_change_between_the_whites_gives_no_lamp_correction() {
-    // test_dtp70.c: "q = 1: LC 0 instead of inf".
+    // q = 1 gives LC 0, not an infinity.
     let oldest = flat_average(10_000.0, 53_400.0, 8_000.0);
     let newest = flat_average(9_900.0, 53_400.0, 8_000.0);
     for indicator in [LampIndicator::SideSensor, LampIndicator::Timer] {
@@ -104,7 +103,7 @@ fn no_change_between_the_whites_gives_no_lamp_correction() {
 
 #[test]
 fn lamp_model_guards() {
-    // measurement.md section 7.2: q is 1 if F's indicator is 0; LC is 0 if F.counts is 0.
+    // q is 1 if F's indicator is 0; LC is 0 if F.counts is 0.
     let zero_indicator = flat_average(10_000.0, 0.0, 0.0);
     let newest = flat_average(9_900.0, 53_300.0, 9_000.0);
     let model = LampModel::fit(LampIndicator::SideSensor, &zero_indicator, &newest);
@@ -125,7 +124,7 @@ fn lamp_model_guards() {
 
 #[test]
 fn dark_offset_update_with_nothing_changed_keeps_the_lamp_off_dark() {
-    // measurement.md section 7.1: if nothing has changed, b1.F equals the lamp-off dark.
+    // If nothing has changed, b1.F equals the lamp-off dark.
     let lamp_off = PerBand::new([10.0; 16]);
     let lamp_on = PerBand::new([30.0; 16]);
     let white = PerBand::new([1_010.0; 16]);
@@ -138,8 +137,8 @@ fn dark_offset_update_with_nothing_changed_keeps_the_lamp_off_dark() {
 
 #[test]
 fn dark_offset_update_scales_by_the_change_of_the_lamp_span() {
-    // Hand-computed from measurement.md section 7.1: the span WR - BR grows from 980 to
-    // 989.8 (s = 1.01); BA' = 20.2, WA' = 1010, F' = 0.5 ((30 - 20.2) + (1019.8 - 1010)) = 9.8.
+    // Hand-computed: the span WR - BR grows from 980 to 989.8 (s = 1.01); BA' = 20.2,
+    // WA' = 1010, F' = 0.5 ((30 - 20.2) + (1019.8 - 1010)) = 9.8.
     let b0 = DarkAndWhiteMeans::from_full_calibration(
         &PerBand::new([10.0; 16]),
         &PerBand::new([30.0; 16]),
@@ -155,8 +154,8 @@ fn dark_offset_update_scales_by_the_change_of_the_lamp_span() {
 
 #[test]
 fn dark_offset_update_without_a_span_uses_a_ratio_of_one() {
-    // measurement.md section 7.1: s = 1 if |den| < 1e-9. Hand-computed: WR = BR = 30 in the
-    // full calibration, so BA = 20 and WA = 20 stay; F' = 0.5 ((35 - 20) + (45 - 20)) = 20.
+    // s = 1 if |den| < 1e-9. Hand-computed: WR = BR = 30 in the full calibration, so
+    // BA = 20 and WA = 20 stay; F' = 0.5 ((35 - 20) + (45 - 20)) = 20.
     let b0 = DarkAndWhiteMeans::from_full_calibration(
         &PerBand::new([10.0; 16]),
         &PerBand::new([30.0; 16]),
@@ -168,8 +167,7 @@ fn dark_offset_update_without_a_span_uses_a_ratio_of_one() {
 
 #[test]
 fn a_full_calibration_stores_dark_subtracted_whites_and_both_dark_sets() {
-    // measurement.md section 5.1.
-    let calibration = c_test_calibration();
+    let calibration = two_white_calibration();
     assert_eq!(calibration.full_means(), calibration.current_means());
     assert_eq!(calibration.dark_offset().into_array(), [50.0; 16]);
     assert_eq!(calibration.full_means().white_raw().into_array(), [10_050.0; 16]);
@@ -198,7 +196,7 @@ fn update_at(calibration: &mut ScanCalibration, lamp_time: f64) {
 
 #[test]
 fn the_first_two_updates_retire_the_full_calibration_whites() {
-    // measurement.md section 6 step 2 (hand-made sequence).
+    // Hand-made sequence.
     let mut calibration = deque_calibration();
     calibration.retire_full_calibration_white();
     assert_eq!(calibration.whites().count(), 1);
@@ -216,7 +214,7 @@ fn the_first_two_updates_retire_the_full_calibration_whites() {
 
 #[test]
 fn whites_older_than_thirty_seconds_are_dropped_but_two_stay() {
-    // measurement.md section 6 step 6 (hand-made): 30 s = 6000 units of 5 ms.
+    // Hand-made: 30 s = 6000 units of 5 ms.
     let mut calibration = deque_calibration();
     update_at(&mut calibration, 3_000.0); // span (3000 - 100) * 5 = 14.5 s: keep
     assert_eq!(calibration.whites().count(), 3);
@@ -239,7 +237,7 @@ fn exactly_thirty_seconds_stays() {
 
 #[test]
 fn the_deque_holds_at_most_32_whites() {
-    // measurement.md section 6: if the deque is full the oldest white is dropped.
+    // If the deque is full the oldest white is dropped.
     let mut calibration = deque_calibration();
     for step in 0..40 {
         update_at(&mut calibration, 401.0 + f64::from(step));
@@ -253,8 +251,8 @@ fn the_deque_holds_at_most_32_whites() {
 
 #[test]
 fn an_update_chooses_the_lamp_indicator_by_lamp_on_time() {
-    // measurement.md section 7.2: side sensor while Wn was read less than 40 s after the
-    // lamp came on (8000 units), else the timer.
+    // The side sensor while Wn was read less than 40 s after the lamp came on (8000
+    // units), else the timer.
     let mut calibration = deque_calibration();
     update_at(&mut calibration, 7_999.0);
     assert_eq!(calibration.lamp_model().indicator(), LampIndicator::SideSensor);
@@ -304,8 +302,8 @@ fn a_flat_plaque_reading_returns_the_plaque() {
 
 #[test]
 fn a_white_channel_reading_zero_gives_zero() {
-    // measurement.md section 9 step 3: r is 0 if the white's count is 0.
-    let mut calibration = c_test_calibration();
+    // r is 0 if the white's count is 0.
+    let mut calibration = two_white_calibration();
     calibration.whites.oldest.counts = PerBand::new([0.0; 16]);
     let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(9_950, 53_300, 0.0));
     assert_eq!(spectrum.into_array(), [0.0; 16]);
@@ -313,9 +311,9 @@ fn a_white_channel_reading_zero_gives_zero() {
 
 #[test]
 fn a_lamp_divisor_near_zero_leaves_the_counts_alone() {
-    // measurement.md section 9 step 2. Hand-made: LC 1 and a sample indicator of 0 make the
-    // divisor 1 - 1 * (1 - 0) = 0, so the counts are not divided.
-    let mut calibration = c_test_calibration();
+    // Hand-made: LC 1 and a sample indicator of 0 make the divisor 1 - 1 * (1 - 0) = 0,
+    // so the counts are not divided.
+    let mut calibration = two_white_calibration();
     calibration.lamp.compensation = PerBand::new([1.0; 16]);
     let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(5_050, 0, 0.0));
     // d = 5000, r = 5000 * 0.9 / 10000 = 0.45
@@ -324,8 +322,8 @@ fn a_lamp_divisor_near_zero_leaves_the_counts_alone() {
 
 #[test]
 fn a_zero_reference_indicator_gives_no_lamp_correction() {
-    // measurement.md section 9 step 2: the divisor is 1 if ref is 0.
-    let mut calibration = c_test_calibration();
+    // The divisor is 1 if ref is 0.
+    let mut calibration = two_white_calibration();
     calibration.whites.oldest.side_sensor = 0.0;
     calibration.lamp.compensation = PerBand::new([3.0; 16]);
     let spectrum = calibration.reflectance(&flat_constants(), &flat_sample(5_050, 53_300, 0.0));
@@ -334,11 +332,10 @@ fn a_zero_reference_indicator_gives_no_lamp_correction() {
 
 #[test]
 fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
-    // measurement.md section 8: "the forward chain applied to a plaque measurement returns
-    // LW, up to resampling error". Hand-made constants shaped like the unit's: FS 399.5 to
-    // 698.5 with the 660 nm channel at 657.3, a smooth plaque 0.78 to 0.91, and a
-    // cross-talk matrix with 0.975 on the diagonal and the rest of the row spread over the
-    // two neighbours.
+    // The forward chain applied to a plaque measurement returns LW, up to resampling
+    // error. Hand-made constants shaped like the unit's: FS 399.5 to 698.5 with the 660 nm
+    // channel at 657.3, a smooth plaque 0.78 to 0.91, and a cross-talk matrix with 0.975 on
+    // the diagonal and the rest of the row spread over the two neighbours.
     let mut fs = [0_u32; 16];
     for (i, slot) in fs.iter_mut().enumerate() {
         *slot = 39_950 + 2_000 * u32::try_from(i).unwrap();
@@ -385,9 +382,8 @@ fn a_plaque_measurement_returns_the_factory_plaque_up_to_resampling_error() {
 }
 
 #[test]
-fn warm_up_readings_follow_the_vendor_formula() {
-    // measurement.md section 5: nw = (5000 - 5 t2 - max(0, 5 t1 - 1000)) / 10 (hand-made
-    // cases; the unit's first full read gave 130 with timers not recorded).
+fn warm_up_readings_follow_the_lamp_time_formula() {
+    // nw = (5000 - 5 t2 - max(0, 5 t1 - 1000)) / 10, on hand-made cases.
     let count = |t1, t2| warmup_reading_count(t1, t2).map(ReadingCount::get);
     assert_eq!(count(0, 0), Some(500)); // the maximum, the largest CS count
     assert_eq!(count(100, 0), Some(500)); // 5 t1 = 500 ms: inside the free first second

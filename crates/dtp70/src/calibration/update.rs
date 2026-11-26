@@ -33,8 +33,8 @@ const MS_PER_S: f64 = 1000.0;
 /// 3 s, up to the cap. With the defaults the intervals are 0, 3, 6, 9, 12, 12, ... s.
 ///
 /// The host clock is read in whole milliseconds (truncated), and the times since the
-/// full calibration are compared in seconds as `f64`, so that every decision near the
-/// boundary is the same as the specification's.
+/// full calibration are computed in seconds as differences of `f64`, so that a decision
+/// near the boundary is reproducible from the clock readings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RecalibrationSchedule {
     /// The host clock at the end of the full calibration, whole ms: the timer's origin.

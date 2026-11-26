@@ -65,8 +65,8 @@ fn uv_references() -> UvReferences {
     UvReferences::from_raw(u32::try_from(raw[0]).unwrap(), u32::try_from(raw[1]).unwrap())
 }
 
-/// Compares the samples the golden numerics have under `prefix.<index>`, every band; returns how
-/// many it had.
+/// Compares the samples the golden numerics have under `prefix.<index>`, every band, and
+/// checks how many it had.
 fn check_samples(prefix: &str, samples: &[Sample], reflectance: impl Fn(&Sample) -> Spectrum) {
     let mut compared = 0;
     for (index, sample) in samples.iter().enumerate() {
@@ -124,7 +124,8 @@ fn the_factory_constants_are_golden() {
 
 #[test]
 fn the_letter_calibration_is_golden() {
-    // The averages of the cal2 dark and white and the cal3 white, the calibration fitted across the rows, its dark reference and UV checks.
+    // The averages of the cal2 dark and white and the cal3 white, the calibration fitted
+    // across the rows, its dark reference and UV checks.
     let read = saved_letter();
     let spectral = GOLDEN.spectral_constants();
     assert_eq!(

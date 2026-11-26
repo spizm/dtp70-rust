@@ -171,8 +171,8 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_on_the_c_tests_records() {
-        // test_dtp70.c, test_units: paper 1000 -> bar 100 after record 10, X = 4 x index.
+    fn the_rule_on_constructed_records() {
+        // Paper 1000 -> bar 100 after record 10, X = 4 x index.
         let mut records = samples((0..40).map(|i| if i <= 10 { 1000 } else { 100 }));
         let edge = find_edge(&records[..20], EdgeKind::Any).unwrap();
         assert_eq!(edge.threshold, 550);
@@ -188,7 +188,7 @@ mod tests {
         let mut last_dark = records;
         last_dark[19].counts = 100;
         assert_eq!(find_edge(&last_dark, EdgeKind::Any), None);
-        // RISING skips a leading bright run, FALLING a leading dark one.
+        // EdgeKind::Rising skips a leading bright run, EdgeKind::Falling a leading dark one.
         let records = samples((0..30).map(|i| if (5..20).contains(&i) { 100 } else { 1000 }));
         assert!((find_edge(&records, EdgeKind::Rising).unwrap().x - 4.0 * 19.5).abs() < 1e-9);
         assert!((find_edge(&records, EdgeKind::Falling).unwrap().x - 4.0 * 4.5).abs() < 1e-9);
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(AlignmentDivisor::new(0), None);
     }
 
-    /// A saved real scan: the records of `logs/<name>` on the unit.
+    /// A scan recorded on the unit: the records of its fixture in `tests/fixtures/`.
     fn real(name: &str) -> Vec<AlignmentSample> {
         let bytes = match name {
             "as-s2-tb" => include_bytes!("../../tests/fixtures/as-s2-tb.bin").as_slice(),
@@ -257,10 +257,10 @@ mod tests {
 
     #[test]
     fn the_rule_on_real_scans() {
-        // NOTES.md "First edge scan AS" (2026-11-20): the vendor rule on the saved scans
-        // of the unit, AF 8. Top to bottom from Y 360 over a 4 mm bar: threshold 8270,
-        // falling edge at Y 418.5 ticks; the same after a 20 mm reverse feed 0.2 step
-        // later; backwards from Y 549 the first edge (the bar's lower one) at 456.18.
+        // The rule on the scans recorded on the unit, AF 8, against the edges measured on
+        // them. Top to bottom from Y 360 over a 4 mm bar: threshold 8270, falling edge at
+        // Y 418.5 ticks; the same after a 20 mm reverse feed 0.2 step later; backwards from
+        // Y 549 the first edge (the bar's lower one) at 456.18.
         let divisor = AlignmentDivisor::new(8).unwrap();
         let s2 = real("as-s2-tb");
         assert_eq!(s2.len(), 189);

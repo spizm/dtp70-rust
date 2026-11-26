@@ -109,7 +109,7 @@ fn move_head_to_x(instrument: &mut SimInstrument, x: i32) {
 }
 
 /// The true mapping offset of a placed sheet: the chart point at instrument (0, 0), x
-/// from the centre line (the specification mock's formula).
+/// from the sheet's centre line, for a sheet rotated about the grid's centre.
 fn true_offset(placement: Placement, sheet_width_mm: f64, chart_left_mm: f64) -> (f64, f64) {
     let rotation = placement.rotation_deg.to_radians();
     let (sin, cos) = rotation.sin_cos();
@@ -121,7 +121,7 @@ fn true_offset(placement: Placement, sheet_width_mm: f64, chart_left_mm: f64) ->
 }
 
 #[test]
-fn the_letter_page_sends_the_sequence_of_the_c_driver() {
+fn the_letter_page_sends_the_letter_sequence() {
     // letter-sequence.txt, lines 67-84: the grip, the nominal origin, AF and the page
     // alignment of the calibration sheet at carriage X offset 21.2 mm, Y 1.4 mm.
     let sim = SimulatedInstrument::new();
@@ -130,7 +130,8 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
     let location = search.location.unwrap();
     assert_eq!(sent(&sim), letter_sequence(67, 84));
 
-    // test_dtp70.c, the Letter read: the true dX is -(21.2 + 215.9 / 2), dY -1.4.
+    // With the sheet at carriage X 21.2 mm, Y 1.4 mm the true dX is -(21.2 + 215.9 / 2),
+    // dY -1.4.
     let mapping = location.mapping;
     assert!((mapping.offset().x.get() + 21.2 + 215.9 / 2.0).abs() < 0.3, "{mapping:?}");
     assert!((mapping.offset().y.get() + 1.4).abs() < 0.2, "{mapping:?}");
@@ -184,8 +185,8 @@ fn the_letter_page_sends_the_sequence_of_the_c_driver() {
 
 #[test]
 fn a_rotated_sheet() {
-    // test_dtp70.c, test_vendor_skew: 0.5 degrees, X +1.5 mm, Y +0.7 mm.
-    // test_dtp70.c, test_diag_miss: a diagonal MH ends one X tick short.
+    // 0.5 degrees, X +1.5 mm, Y +0.7 mm; also with a diagonal MH that ends one X tick
+    // short.
     for diagonal_moves in [DiagonalMoves::Exact, DiagonalMoves::XOneShort] {
         let placement = Placement { x_mm: 21.2 + 1.5, y_mm: 1.4 + 0.7, rotation_deg: 0.5 };
         let sim = SimulatedInstrument::builder()
@@ -223,8 +224,8 @@ fn a_sheet_rotated_beyond_the_limit_is_refused() {
 
 #[test]
 fn the_search_tries_further_probes() {
-    // test_dtp70.c, test_vendor_paths: no top edge at the first 3 positions of the left
-    // mark: 4 + 1 scans, at chart x -75, -70, -80, -65 mm from y 150 mm.
+    // No top edge at the first 3 positions of the left mark: 4 + 1 scans, at chart x -75,
+    // -70, -80, -65 mm from y 150 mm.
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Matcher::AlignmentAlongFeed).times(3),
@@ -249,14 +250,14 @@ fn the_search_tries_further_probes() {
 
 #[test]
 fn no_top_edge_anywhere() {
-    // test_dtp70.c, test_vendor_paths: 8 + 8 scans, the second 8 with a 40 mm window
-    // (reverse feeds split into 20 mm moves), then "no edge".
+    // 8 + 8 scans, the second 8 with a 40 mm window (reverse feeds split into 20 mm
+    // moves), then "no edge".
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::every(Matcher::AlignmentAlongFeed), Injection::FlatAlignmentScan(9000));
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let search = search(&mut instrument, &chart, &mut NoOperator);
     assert_eq!(search.location.unwrap_err(), Error::Alignment(AlignmentError::NoEdge));
-    // test_dtp70.c: after "no edge" the read info counts the 16 scans of the left mark.
+    // After "no edge" the progress counts the 16 scans of the left mark.
     assert_eq!(
         search.progress,
         AlignmentProgress { top_edge_scans: [16, 0], ..Default::default() }
@@ -290,7 +291,7 @@ fn an_abort_is_noticed_between_probes() {
 
 #[test]
 fn an_implausible_forward_offset_fails() {
-    // test_dtp70.c, A3-02: the left to right scan sees the chart 3 mm to the right.
+    // The left to right scan sees the chart 3 mm to the right.
     let sim = SimulatedInstrument::new();
     sim.inject(
         Trigger::every(Matcher::Alignment(ScanDirection::Right)),
@@ -326,8 +327,8 @@ fn no_outer_edge_is_a_mark_not_found() {
 
 #[test]
 fn the_run_out_is_shortened_at_the_x_limit() {
-    // test_dtp70.c, A3-01: on a 225 mm sheet, the left bar's edge 110 mm left of the
-    // centre line, the sheet 8 mm left of nominal.
+    // On a 225 mm sheet, the left bar's edge 110 mm left of the centre line, the sheet
+    // 8 mm left of nominal.
     let placement = Placement { x_mm: 8.65, y_mm: 1.4, rotation_deg: 0.0 };
     let sheet = Sheet::new(225.0, 279.4)
         .with_chart(PrintedChart::letter_calibration().top_left_mm(-100.0, 160.0))
@@ -407,7 +408,7 @@ fn records_must_fit_the_scan() {
 
 #[test]
 fn a_slipped_sheet_exceeds_the_row_offset() {
-    // test_dtp70.c, test_vendor_paths: the paper slips 4 mm after row 0 (limit 3.3 mm).
+    // The paper slips 4 mm after row 0 (limit 3.3 mm).
     let sim = SimulatedInstrument::new();
     let (mut instrument, chart) = page(&sim, &letter_grid());
     let location = locate(&mut instrument, &chart, &mut NoOperator).unwrap();
@@ -480,8 +481,8 @@ fn held_at(x: i32, y: i32, floor: Option<i32>) -> (SimulatedInstrument, SimInstr
 
 #[test]
 fn windows_outside_the_limits_send_nothing() {
-    // test_dtp70.c, A3-05: an edge window beyond the limits is refused before anything is
-    // sent, and a search of only such windows fails with the refusal.
+    // An edge window beyond the limits is refused before anything is sent, and a search
+    // of only such windows fails with the refusal.
     let (sim, mut instrument) = held_at(100, 500, None);
     let mapping = ChartMapping::new(ChartPoint::new(-130.0, 0.0), 0.0, scale());
     let before = sent(&sim).len();
@@ -527,7 +528,7 @@ fn windows_outside_the_limits_send_nothing() {
 
 #[test]
 fn a_window_raised_past_its_end_sends_nothing() {
-    // test_dtp70.c, A3-06: a top to bottom window 38..42 mm under a floor at about 77 mm.
+    // A top to bottom window 38..42 mm under a floor at about 77 mm.
     let (sim, mut instrument) = held_at(400, 1000, Some(1000));
     assert_eq!(instrument.mechanism().y_floor(), Some(YTicks::new(1000)));
     let mapping = ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), scale());

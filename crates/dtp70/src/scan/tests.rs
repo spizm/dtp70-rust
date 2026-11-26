@@ -1,7 +1,7 @@
 //! The pure parts of the page read: patch cutting as a function of samples and geometry
-//! (checked as properties over generated rows, against the windows the C driver's cut
-//! computes for the same geometries), the head speed rule, the run-up fit, the row sample
-//! check and the gap finder.
+//! (checked as properties over generated rows, against the golden windows for the same
+//! geometries), the head speed rule, the run-up fit, the row sample check and the gap
+//! finder.
 
 mod golden;
 
@@ -319,9 +319,9 @@ fn a_head_speed_outside_the_allowed_range_is_refused_not_replaced() {
 
 #[test]
 fn the_head_speed_rule() {
-    // test_dtp70.c: 10 mm patches at HS 599; ExpectedReads 5: HS 412; with the cap at
-    // 300: 300; ExpectedReads 6 under a cap of 400: 356; 20 mm patches capped at 659,
-    // faster with the cap at 1000.
+    // 10 mm patches at HS 599; ExpectedReads 5: HS 412; with the cap at 300: 300;
+    // ExpectedReads 6 under a cap of 400: 356; 20 mm patches capped at 659, faster with
+    // the cap at 1000.
     let mut tolerances = Tolerances::default();
     let speed_of = |t: &Tolerances, pitch, expected, cap| {
         truncated_speed(speed(t, pitch, expected, cap).unwrap())
@@ -362,7 +362,7 @@ fn the_run_up_fits_or_is_shortened() {
     let fit = fit_row_runup(&mapping, letter).unwrap().unwrap();
     let runup_mm = f64::from(RUNUP_TICKS) * scale().x_mm_per_tick();
     assert_eq!((fit.runin_mm, fit.runout_mm, fit.shortened), (runup_mm, runup_mm, false));
-    // test_dtp70.c, 18 columns centred on the sheet: the run-out is shortened to fit X 939.
+    // 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let wide = RowLine { start_x_mm: -95.0, centre_y_mm: 165.0, length_mm: 190.0 };
     let fit = fit_row_runup(&mapping, wide).unwrap().unwrap();
     assert!(fit.shortened && fit.runin_mm == runup_mm && fit.runout_mm < runup_mm);

@@ -10,8 +10,8 @@ use crate::protocol::command::{HeadMove, Location};
 use crate::transport::{Clock, Transport};
 use crate::units::{HeadSpeed, XTicks, YTicks};
 
-/// The head X the head is moved to before an `ML` for a calibration reading. Why the
-/// approach goes through it is not known; it is the vendor's sequence.
+/// The head X the head is moved to before an `ML` for a calibration reading. The approach
+/// through it is taken as given, not varied on the instrument; why it is needed is not known.
 pub(crate) const CALIBRATION_PRE_MOVE_X: XTicks = XTicks::new(50);
 
 /// Pause after the `ML` of a calibration reading: the readings settle within about 30 ms

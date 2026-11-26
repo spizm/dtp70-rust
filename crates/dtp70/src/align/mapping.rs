@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn the_y_inverse_is_exact() {
-        // test_dtp70.c, A3-06: the inverse of chart_to_instrument's Y, at 0.5 degrees.
+        // The inverse of chart_to_instrument's Y, at 0.5 degrees.
         let mapping =
             ChartMapping::new(ChartPoint::new(-100.0, -28.0), 0.5_f64.to_radians(), unit_scale());
         for x in [-100.0, -50.0, 0.0, 50.0, 100.0] {
