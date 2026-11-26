@@ -344,7 +344,7 @@ What it does, in order:
    wrong-sheet check (below), and the sheet is ejected.
 4. After the last sheet, "Please remove the last sheet from the instrument", the
    session is closed (lamp off, LED idle) and `OUTPUT` is written, to a new
-   temporary file next to it first (`OUTPUT.PID-N.tmp`, flushed to the disk)
+   temporary file next to it first (`OUTPUT.XXXXXX.tmp`, flushed to the disk)
    and then renamed, so it is never half a file. If `OUTPUT` cannot be written
    then, the readings are kept in `OUTPUT.partial` (a later `--resume` writes
    `OUTPUT` without reading anything), or, if that cannot be written either,
