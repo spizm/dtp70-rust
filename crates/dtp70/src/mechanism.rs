@@ -41,9 +41,6 @@ pub const MAX_REVERSE_FEED_MM: f64 = 20.0;
 /// and the alignment's.
 pub const MAX_SKEW_DEG: f64 = 1.0;
 
-/// Degrees in a half turn, for degrees to radians as `deg * PI / 180`.
-const DEGREES_PER_HALF_TURN: f64 = 180.0;
-
 /// Ticks added to a diagonal row scan's Y travel for the truncation of each axis to
 /// ticks.
 pub const DIAGONAL_ROUNDING_TICKS: i64 = 2;
@@ -678,7 +675,7 @@ impl Mechanism {
     /// the alignment accepts is never refused.
     #[must_use]
     pub fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
-        let skew_rad = MAX_SKEW_DEG * std::f64::consts::PI / DEGREES_PER_HALF_TURN;
+        let skew_rad = MAX_SKEW_DEG.to_radians();
         let travel_ticks =
             f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * skew_rad.tan()
                 / self.scale.y_mm_per_tick();
