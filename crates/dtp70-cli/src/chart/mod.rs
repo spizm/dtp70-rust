@@ -23,7 +23,7 @@ mod pattern;
 mod sheets;
 
 pub(crate) use check::SheetCheck;
-use dtp70::{ChartGrid, ChartPoint};
+use dtp70::{ChartGrid, ChartOffset, ChartPoint};
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
 pub use sheets::Sheet;
 use thiserror::Error;
@@ -474,12 +474,12 @@ fn derive_sheets(
                 steps,
                 patch_count: sheet_patches,
                 origin: ChartPoint::new(geometry.origin.x_mm, geometry.origin.y_mm),
-                pass_increment: ChartPoint::new(
+                pass_increment: ChartOffset::new(
                     geometry.pass_increment.x_mm,
                     geometry.pass_increment.y_mm,
                 ),
-                pass_offset: ChartPoint::new(0.0, 0.0),
-                step_increment: ChartPoint::new(
+                pass_offset: ChartOffset::new(0.0, 0.0),
+                step_increment: ChartOffset::new(
                     geometry.step_increment.x_mm,
                     geometry.step_increment.y_mm,
                 ),

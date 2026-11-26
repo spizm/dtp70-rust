@@ -6,7 +6,7 @@ use log::{debug, info};
 use super::edge::AlignmentDivisor;
 use super::mapping::{ChartMapping, InstrumentPoint};
 use super::window::{EdgeWindow, WindowScan, scan_edge_window};
-use crate::chart::{Chart, ChartPoint};
+use crate::chart::{Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::MAX_SKEW;
@@ -303,8 +303,8 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         }
         WindowScan::OutsideLimits(error) => return Err(error.into()),
     };
-    let edge = mapping.instrument_to_chart(edge.trunc());
-    mapping = mapping.shifted(left_mark_x - edge.x, Millimetres::new(0.0));
+    let edge = mapping.to_chart(edge.trunc()?);
+    mapping = mapping.shifted(ChartOffset { x: left_mark_x - edge.x, y: Millimetres::new(0.0) });
     debug!(
         "left mark outer edge at {:.3} mm, expected {:.3}: dX {:.3}",
         edge.x.get(),

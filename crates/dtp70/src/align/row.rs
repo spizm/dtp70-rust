@@ -7,7 +7,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
 use super::scan::{scan_direction, scan_for_edge};
-use crate::chart::{APERTURE_MM, Chart, ChartPoint};
+use crate::chart::{APERTURE_MM, Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::protocol::command::{AlignmentScan, ScanDirection};
@@ -57,11 +57,11 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
     check: RowCheck,
 ) -> Result<Millimetres, Error> {
     instrument.head_position()?;
-    let (dx, dy) = match check {
-        RowCheck::Y { length, .. } => (Millimetres::new(0.0), length),
-        RowCheck::X { length, .. } => (-length, Millimetres::new(0.0)),
+    let window = match check {
+        RowCheck::Y { length, .. } => ChartOffset { x: Millimetres::new(0.0), y: length },
+        RowCheck::X { length, .. } => ChartOffset { x: -length, y: Millimetres::new(0.0) },
     };
-    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(dx, dy)?;
+    let (dx_ticks, dy_ticks) = mapping.chart_length_to_ticks(window)?;
     // A zero-length window becomes an AS of 0 steps, which the allow list refuses.
     let (direction, steps) =
         scan_direction(dx_ticks, dy_ticks).unwrap_or((ScanDirection::Backward, 0));
@@ -76,7 +76,7 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
         );
         Error::from(AlignmentError::NoEdge)
     })?;
-    let edge = mapping.instrument_to_chart(edge.trunc());
+    let edge = mapping.to_chart(edge.trunc()?);
 
     let aperture = Millimetres::new(APERTURE_MM);
     let (axis, offset, limit, measured, expected) = match check {
@@ -103,8 +103,8 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
         return Err(AlignmentError::RowOffsetExceeded { axis, offset, limit }.into());
     }
     *mapping = match axis {
-        AlignmentAxis::Y => mapping.shifted(Millimetres::new(0.0), offset),
-        AlignmentAxis::X => mapping.shifted(offset, Millimetres::new(0.0)),
+        AlignmentAxis::Y => mapping.shifted(ChartOffset { x: Millimetres::new(0.0), y: offset }),
+        AlignmentAxis::X => mapping.shifted(ChartOffset { x: offset, y: Millimetres::new(0.0) }),
     };
     Ok(offset)
 }

@@ -34,7 +34,7 @@ impl AlignmentDivisor {
     /// axis, from the scan's start `start` there. Not truncated.
     #[must_use]
     pub(crate) fn to_ticks<A: Axis>(self, start: Ticks<A>, record_position: f64) -> SubTicks<A> {
-        SubTicks::new(f64::from(start.get()) + record_position / f64::from(self.get()))
+        SubTicks::from(start) + SubTicks::new(record_position / f64::from(self.get()))
     }
 }
 

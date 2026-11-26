@@ -38,7 +38,7 @@ pub(super) fn move_to_chart_point_plus_x<T: Transport, C: Clock>(
 ) -> Result<(), Error> {
     let max_reverse = i64::from(instrument.mechanism().max_reverse_feed().get());
     let head = instrument.head_position()?;
-    let target = mapping.chart_to_instrument(point)?;
+    let target = mapping.to_instrument(point)?;
     let mut dx = i64::from(target.x.get()) + i64::from(extra_x) - i64::from(head.x.get());
     let mut dy = i64::from(target.y.get()) - i64::from(head.y.get());
     while dy < -max_reverse {

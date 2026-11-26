@@ -19,7 +19,7 @@
 //!
 //! ```no_run
 //! use dtp70::usb::DeviceSelector;
-//! use dtp70::{ChartGrid, ChartPoint, Dtp70, NoOperator, Options};
+//! use dtp70::{ChartGrid, ChartOffset, ChartPoint, Dtp70, NoOperator, Options};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! // The Letter calibration sheet: 14 x 6 patches of 10 mm.
@@ -28,9 +28,9 @@
 //!     steps: 6,
 //!     patch_count: 84,
 //!     origin: ChartPoint::new(-65.0, 165.0),
-//!     pass_increment: ChartPoint::new(10.0, 0.0),
-//!     pass_offset: ChartPoint::new(0.0, 0.0),
-//!     step_increment: ChartPoint::new(0.0, 10.0),
+//!     pass_increment: ChartOffset::new(10.0, 0.0),
+//!     pass_offset: ChartOffset::new(0.0, 0.0),
+//!     step_increment: ChartOffset::new(0.0, 10.0),
 //! };
 //!
 //! let mut dtp70 = Dtp70::open_usb(&DeviceSelector::Only, Options::default())?;
@@ -88,7 +88,7 @@ mod test_support;
 pub use calibration::{
     BackerCheck, CalibrationConstants, CalibrationInfo, HealthCheck, LoadedConstants, UvFilterCheck,
 };
-pub use chart::{Chart, ChartGrid, ChartPoint, PatchGrid};
+pub use chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PatchGrid};
 pub use device::{Dtp70, HeldSheet};
 pub use error::{
     AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, Constant, Error,

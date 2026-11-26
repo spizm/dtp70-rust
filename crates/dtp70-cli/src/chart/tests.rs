@@ -42,9 +42,9 @@ fn small_chart_is_sorted_and_split_into_sheets() {
             steps: 2,
             patch_count: 1,
             origin: ChartPoint::new(-65.0, 165.0),
-            pass_increment: ChartPoint::new(10.0, 0.0),
-            pass_offset: ChartPoint::new(0.0, 0.0),
-            step_increment: ChartPoint::new(0.0, 10.0),
+            pass_increment: ChartOffset::new(10.0, 0.0),
+            pass_offset: ChartOffset::new(0.0, 0.0),
+            step_increment: ChartOffset::new(0.0, 10.0),
         }
     );
     let locations: Vec<&str> = chart.sheet_patches(0).map(|p| p.location.as_str()).collect();

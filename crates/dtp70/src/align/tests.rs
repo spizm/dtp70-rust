@@ -11,7 +11,7 @@ use super::window::{
     EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
 };
 use super::*;
-use crate::chart::{Chart, ChartGrid, ChartPoint, PLAQUE_TO_CENTRE_MM};
+use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE_MM};
 use crate::error::{AbortSource, AlignmentAxis, AlignmentError, CalibrationError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{Refusal, SheetAtStart};
@@ -191,9 +191,7 @@ fn a_rotated_sheet() {
         assert!((mapping.offset().x.get() - true_x).abs() < 0.3, "{mapping:?} {true_x}");
         assert!((mapping.offset().y.get() - true_y).abs() < 0.2, "{mapping:?} {true_y}");
         // A row toward +X then needs a feed back: dy = -dx sin(dA).
-        let (dx, dy) = mapping
-            .chart_offset_to_instrument(Millimetres::new(150.0), Millimetres::new(0.0))
-            .unwrap();
+        let (dx, dy) = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
         assert!(dx.get() > 0 && dy.get() < 0 && dy.get() >= -20);
     }
 }
@@ -235,7 +233,7 @@ fn the_search_tries_further_probes() {
         .map(|command| (command.x.get(), command.y.get()))
         .collect();
     for (start, x) in starts.iter().zip([-75.0, -70.0, -80.0, -65.0]) {
-        let expected = nominal.chart_to_instrument(ChartPoint::new(x, 150.0)).unwrap();
+        let expected = nominal.to_instrument(ChartPoint::new(x, 150.0)).unwrap();
         assert_eq!(*start, (expected.x.get(), expected.y.get()), "{x}");
     }
 }
@@ -616,7 +614,7 @@ fn long_reverse_feeds_are_split() {
     let (sim, mut instrument) = held_at(100, 1500, None);
     let nominal = ChartMapping::nominal(XTicks::new(32), unit_scale());
     let target = ChartPoint::new(0.0, 100.0);
-    let ticks = nominal.chart_to_instrument(target).unwrap();
+    let ticks = nominal.to_instrument(target).unwrap();
     let before = sent(&sim).len();
     move_to_chart_point(&mut instrument, &nominal, target).unwrap();
     let dx = ticks.x.get() - 100;
@@ -628,7 +626,7 @@ fn long_reverse_feeds_are_split() {
     assert_eq!(sim.breaches_of_guards(), Vec::<String>::new());
     // No move is sent when none is needed.
     let before = sent(&sim).len();
-    let here = nominal.instrument_to_chart(InstrumentPoint {
+    let here = nominal.to_chart(InstrumentPoint {
         x: XSubTicks::new(f64::from(ticks.x.get()) + 0.5),
         y: YSubTicks::new(f64::from(ticks.y.get()) + 0.5),
     });

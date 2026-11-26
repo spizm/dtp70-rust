@@ -3,7 +3,7 @@
 mod common;
 
 use common::FIXTURES;
-use dtp70::{ChartGrid, ChartPoint};
+use dtp70::{ChartGrid, ChartOffset, ChartPoint};
 use dtp70_cli::chart::Chart;
 
 #[test]
@@ -36,9 +36,9 @@ fn the_calibration_sheet_is_one_sheet_in_location_order() {
             steps: 6,
             patch_count: 84,
             origin: ChartPoint::new(-65.0, 165.0),
-            pass_increment: ChartPoint::new(10.0, 0.0),
-            pass_offset: ChartPoint::new(0.0, 0.0),
-            step_increment: ChartPoint::new(0.0, 10.0),
+            pass_increment: ChartOffset::new(10.0, 0.0),
+            pass_offset: ChartOffset::new(0.0, 0.0),
+            step_increment: ChartOffset::new(0.0, 10.0),
         }
     );
     // Pass A step 1 first, then A2 ... A6, then B1.

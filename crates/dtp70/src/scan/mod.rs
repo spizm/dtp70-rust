@@ -51,7 +51,7 @@ use log::{debug, info};
 use cut::{CutPatch, RowSample, RowWindows, cut_row};
 use row::{
     RowLine, RowTravel, RunUp, RunUpFit, check_row_samples, find_row_gaps, fit_row_runup,
-    row_head_speed, settable_head_speed, truncated_speed,
+    reading_step, row_head_speed, settable_head_speed, truncated_speed,
 };
 
 use crate::align::{
@@ -61,7 +61,7 @@ use crate::align::{
 use crate::calibration::{
     Calibration, CalibrationConstants, PageCalibration, RecalibrationSchedule,
 };
-use crate::chart::{Chart, ChartPoint, PatchGrid};
+use crate::chart::{Chart, ChartOffset, ChartPoint, PatchGrid};
 use crate::error::{ChartError, Error, MeasurementError};
 use crate::instrument::Instrument;
 use crate::mechanism::{HeadPosition, Setting, X_MAX, X_MIN};
@@ -437,8 +437,10 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
     /// head is, the check of its samples, the cut into patches, then the gaps in its
     /// readings. **Moves the head** along the row with the lamp on.
     fn scan_and_cut(&mut self, label: &str) -> Result<ScannedRow, Error> {
-        let (dx, dy) =
-            self.mapping.chart_offset_to_instrument(self.row.length, Millimetres::new(0.0))?;
+        let (dx, dy) = self.mapping.chart_offset_to_instrument(ChartOffset {
+            x: self.row.length,
+            y: Millimetres::new(0.0),
+        })?;
         let (start_x, start_y) = self.head_position()?;
         let scan_start_y = self.scale.to_mm(start_y);
         self.record_row(|row| row.scan_start_y = Some(scan_start_y));
@@ -463,11 +465,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
         self.row.head_speed = head_speed;
         self.row.sample_rate = sample_rate;
         self.info.head_speed = HeadSpeed::new(head_speed).ok();
-        let reading_step = Millimetres::new(if sample_rate > 0 {
-            self.scale.x_mm_per_tick() * f64::from(head_speed) / f64::from(sample_rate)
-        } else {
-            0.0
-        });
+        let reading_step = reading_step(&self.scale, head_speed, sample_rate);
         let windows = RowWindows {
             grid_left: self.chart.left_x(),
             pitch: self.chart.pitch_x(),
@@ -483,7 +481,7 @@ impl<T: Transport, C: Clock, O: Operator> Page<'_, T, C, O> {
             .iter()
             .map(|sample| RowSample {
                 x: mapping
-                    .instrument_to_chart(InstrumentPoint {
+                    .to_chart(InstrumentPoint {
                         x: sample.reading.head_x.into(),
                         y: sample.reading.head_y.into(),
                     })

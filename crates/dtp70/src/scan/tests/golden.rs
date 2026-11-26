@@ -10,6 +10,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use super::super::cut::{RowSample, RowWindows, Run, cut_row, find_runs};
+use super::super::row::reading_step;
 use crate::align::{ChartMapping, InstrumentPoint};
 use crate::chart::ChartPoint;
 use crate::test_support::golden::{GOLDEN, assert_bits, assert_close, saved_letter};
@@ -226,9 +227,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
         grid_left: Millimetres::new(215.9 / 2.0 - 70.0),
         pitch: Millimetres::new(10.0),
         columns: 14,
-        reading_step: Millimetres::new(
-            scale.x_mm_per_tick() * f64::from(200_u16) / f64::from(100_u8),
-        ),
+        reading_step: reading_step(&scale, 200, 100),
         patch_exclusion: Millimetres::new(0.0),
         forward_offset: Millimetres::new(0.0),
     };
@@ -238,7 +237,7 @@ fn the_letter_rows_cut_to_the_golden_values() {
             .iter()
             .map(|sample| RowSample {
                 x: mapping
-                    .instrument_to_chart(InstrumentPoint {
+                    .to_chart(InstrumentPoint {
                         x: sample.reading.head_x.into(),
                         y: sample.reading.head_y.into(),
                     })

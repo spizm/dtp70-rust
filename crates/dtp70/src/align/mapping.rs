@@ -13,7 +13,7 @@
 //! the chart. There is no scale term: `SF` is the only scale. Every conversion to ticks
 //! truncates toward zero.
 
-use crate::chart::{ChartPoint, nominal_centre_line_x};
+use crate::chart::{ChartOffset, ChartPoint, nominal_centre_line_x};
 use crate::error::{AlignmentError, Error};
 use crate::protocol::command::Position;
 use crate::units::{
@@ -34,9 +34,18 @@ pub(crate) struct InstrumentPoint {
 
 impl InstrumentPoint {
     /// The point with both coordinates truncated toward zero, to whole ticks.
-    #[must_use]
-    pub(crate) fn trunc(self) -> Self {
-        Self { x: self.x.trunc(), y: self.y.trunc() }
+    ///
+    /// # Errors
+    ///
+    /// [`NotFiniteTicks`] if a coordinate is not a finite number of ticks.
+    pub(crate) fn trunc(self) -> Result<Position, NotFiniteTicks> {
+        Ok(Position { x: truncate(self.x)?, y: truncate(self.y)? })
+    }
+}
+
+impl From<Position> for InstrumentPoint {
+    fn from(position: Position) -> Self {
+        Self { x: position.x.into(), y: position.y.into() }
     }
 }
 
@@ -115,18 +124,18 @@ impl ChartMapping {
         self.scale
     }
 
-    /// The same mapping with the offset moved by (`dx`, `dy`): a correction.
+    /// The same mapping with the offset moved by `by`: a correction.
     #[must_use]
-    pub(crate) fn shifted(&self, dx: Millimetres, dy: Millimetres) -> Self {
-        let offset = ChartPoint { x: self.offset.x + dx, y: self.offset.y + dy };
-        Self::new(offset, self.rotation, self.scale)
+    pub(crate) fn shifted(&self, by: ChartOffset) -> Self {
+        Self::new(self.offset + by, self.rotation, self.scale)
     }
 
     /// An instrument position to chart coordinates.
     #[must_use]
-    pub(crate) fn instrument_to_chart(&self, point: InstrumentPoint) -> ChartPoint {
-        let instrument_x = self.scale.sub_ticks_to_mm(point.x);
-        let instrument_y = self.scale.sub_ticks_to_mm(point.y);
+    pub(crate) fn to_chart(self, point: impl Into<InstrumentPoint>) -> ChartPoint {
+        let point = point.into();
+        let instrument_x = self.scale.to_mm(point.x);
+        let instrument_y = self.scale.to_mm(point.y);
         ChartPoint {
             x: instrument_x * self.cos_rotation - instrument_y * self.sin_rotation + self.offset.x,
             y: instrument_x * self.sin_rotation + instrument_y * self.cos_rotation + self.offset.y,
@@ -139,12 +148,8 @@ impl ChartMapping {
     /// # Errors
     ///
     /// [`NotFiniteTicks`] if a coordinate is not a finite number of ticks.
-    pub(crate) fn chart_to_instrument(
-        &self,
-        point: ChartPoint,
-    ) -> Result<Position, NotFiniteTicks> {
-        let (x, y) =
-            self.chart_offset_to_instrument(point.x - self.offset.x, point.y - self.offset.y)?;
+    pub(crate) fn to_instrument(self, point: ChartPoint) -> Result<Position, NotFiniteTicks> {
+        let (x, y) = self.chart_offset_to_instrument(point - self.offset)?;
         Ok(Position { x, y })
     }
 
@@ -156,15 +161,12 @@ impl ChartMapping {
     /// [`NotFiniteTicks`] if a coordinate is not a finite number of ticks.
     pub(crate) fn chart_offset_to_instrument(
         &self,
-        dx: Millimetres,
-        dy: Millimetres,
+        offset: ChartOffset,
     ) -> Result<(XTicks, YTicks), NotFiniteTicks> {
+        let ChartOffset { x: dx, y: dy } = offset;
         let along_x = dx * self.cos_rotation + dy * self.sin_rotation;
         let along_y = dx * -self.sin_rotation + dy * self.cos_rotation;
-        Ok((
-            truncate(self.scale.to_sub_ticks(along_x))?,
-            truncate(self.scale.to_sub_ticks(along_y))?,
-        ))
+        Ok((truncate(self.scale.to_ticks(along_x))?, truncate(self.scale.to_ticks(along_y))?))
     }
 
     /// Chart lengths to ticks per axis: not rotated or translated, truncated toward zero.
@@ -174,20 +176,17 @@ impl ChartMapping {
     /// [`NotFiniteTicks`] if a length is not a finite number of ticks.
     pub(crate) fn chart_length_to_ticks(
         &self,
-        dx: Millimetres,
-        dy: Millimetres,
+        lengths: ChartOffset,
     ) -> Result<(XTicks, YTicks), NotFiniteTicks> {
-        Ok((truncate(self.scale.to_sub_ticks(dx))?, truncate(self.scale.to_sub_ticks(dy))?))
+        Ok((truncate(self.scale.to_ticks(lengths.x))?, truncate(self.scale.to_ticks(lengths.y))?))
     }
 
     /// The chart y, at chart x `x`, of the points the head reaches at instrument Y `y`:
-    /// the inverse of [`Self::chart_to_instrument`]'s Y for a fixed chart x, not
-    /// truncated.
+    /// the inverse of [`Self::to_instrument`]'s Y for a fixed chart x, not truncated.
     #[must_use]
     pub(crate) fn chart_y_at_instrument_y(&self, x: Millimetres, y: YSubTicks) -> Millimetres {
         self.offset.y
-            + (self.scale.sub_ticks_to_mm(y) + (x - self.offset.x) * self.sin_rotation)
-                / self.cos_rotation
+            + (self.scale.to_mm(y) + (x - self.offset.x) * self.sin_rotation) / self.cos_rotation
     }
 
     /// The rigid fit (rotation and translation, no scale) that maps the instrument
@@ -206,8 +205,8 @@ impl ChartMapping {
     ) -> Option<Self> {
         let chart_dx_mm = (p2.x - p1.x).get();
         let chart_dy_mm = (p2.y - p1.y).get();
-        let instrument_dx_mm = scale.sub_ticks_to_mm(q2.x - q1.x).get();
-        let instrument_dy_mm = scale.sub_ticks_to_mm(q2.y - q1.y).get();
+        let instrument_dx_mm = scale.to_mm(q2.x - q1.x).get();
+        let instrument_dy_mm = scale.to_mm(q2.y - q1.y).get();
         let chart_length_mm = (chart_dx_mm * chart_dx_mm + chart_dy_mm * chart_dy_mm).sqrt();
         let instrument_length_mm =
             (instrument_dx_mm * instrument_dx_mm + instrument_dy_mm * instrument_dy_mm).sqrt();
@@ -221,8 +220,8 @@ impl ChartMapping {
         let rotation = Angle::from_radians(sin_angle.asin());
         let (cos, sin) = (rotation.cos(), rotation.sin());
 
-        let instrument_x1 = scale.sub_ticks_to_mm(q1.x);
-        let instrument_y1 = scale.sub_ticks_to_mm(q1.y);
+        let instrument_x1 = scale.to_mm(q1.x);
+        let instrument_y1 = scale.to_mm(q1.y);
         let offset = ChartPoint {
             x: p1.x - (instrument_x1 * cos - instrument_y1 * sin),
             y: p1.y - (instrument_x1 * sin + instrument_y1 * cos),
@@ -245,17 +244,9 @@ mod tests {
         // NaN truncated to 0 would pass the move guards as a short move: it is an error.
         let mapping = ChartMapping::new(ChartPoint::new(0.0, 0.0), Angle::ZERO, unit_scale());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(mapping.chart_to_instrument(ChartPoint::new(bad, 10.0)).is_err());
-            assert!(
-                mapping
-                    .chart_offset_to_instrument(Millimetres::new(1.0), Millimetres::new(bad))
-                    .is_err()
-            );
-            assert!(
-                mapping
-                    .chart_length_to_ticks(Millimetres::new(bad), Millimetres::new(1.0))
-                    .is_err()
-            );
+            assert!(mapping.to_instrument(ChartPoint::new(bad, 10.0)).is_err());
+            assert!(mapping.chart_offset_to_instrument(ChartOffset::new(1.0, bad)).is_err());
+            assert!(mapping.chart_length_to_ticks(ChartOffset::new(bad, 1.0)).is_err());
         }
         let broken = ChartMapping::new(
             ChartPoint::new(0.0, 0.0),
@@ -263,12 +254,11 @@ mod tests {
             unit_scale(),
         );
         assert_eq!(
-            Error::from(broken.chart_to_instrument(ChartPoint::new(1.0, 1.0)).unwrap_err()),
+            Error::from(broken.to_instrument(ChartPoint::new(1.0, 1.0)).unwrap_err()),
             Error::Alignment(AlignmentError::PositionNotFinite)
         );
         // A finite value beyond the i32 range saturates, for the magnitude limit to refuse.
-        let (dx, _) =
-            mapping.chart_length_to_ticks(Millimetres::new(1e12), Millimetres::new(0.0)).unwrap();
+        let (dx, _) = mapping.chart_length_to_ticks(ChartOffset::new(1e12, 0.0)).unwrap();
         assert_eq!(dx, XTicks::new(i32::MAX));
     }
 
@@ -278,17 +268,15 @@ mod tests {
         // left mark of the calibration sheet starts at chart (-75, 150): MH 187 1146.
         let mapping = ChartMapping::nominal(XTicks::new(32), unit_scale());
         assert!((mapping.offset().x.get() + 130.006).abs() < 0.001);
-        let start = mapping.chart_to_instrument(ChartPoint::new(-75.0, 150.0)).unwrap();
+        let start = mapping.to_instrument(ChartPoint::new(-75.0, 150.0)).unwrap();
         assert_eq!((start.x.get() - 32, start.y.get() - 274), (187, 1146));
-        let right = mapping.chart_to_instrument(ChartPoint::new(75.0, 150.0)).unwrap();
+        let right = mapping.to_instrument(ChartPoint::new(75.0, 150.0)).unwrap();
         assert_eq!(right.x, XTicks::new(819));
         // The window: 20 mm of Y is 189 ticks.
-        let (dx, dy) =
-            mapping.chart_length_to_ticks(Millimetres::new(0.0), Millimetres::new(20.0)).unwrap();
+        let (dx, dy) = mapping.chart_length_to_ticks(ChartOffset::new(0.0, 20.0)).unwrap();
         assert_eq!((dx, dy), (XTicks::ZERO, YTicks::new(189)));
         // Truncation is toward zero on both sides.
-        let (dx, _) =
-            mapping.chart_length_to_ticks(Millimetres::new(-20.0), Millimetres::new(0.0)).unwrap();
+        let (dx, _) = mapping.chart_length_to_ticks(ChartOffset::new(-20.0, 0.0)).unwrap();
         assert_eq!(dx, XTicks::new(-79));
     }
 
@@ -298,11 +286,9 @@ mod tests {
         let mapping =
             ChartMapping::new(ChartPoint::new(-129.2, -1.4), Angle::from_degrees(0.4), scale);
         for (x, y) in [(500.0, 1400.0), (32.0, 274.0), (-9.0, 2800.0)] {
-            let chart = mapping.instrument_to_chart(InstrumentPoint {
-                x: XSubTicks::new(x),
-                y: YSubTicks::new(y),
-            });
-            let back = mapping.chart_to_instrument(chart).unwrap();
+            let chart =
+                mapping.to_chart(InstrumentPoint { x: XSubTicks::new(x), y: YSubTicks::new(y) });
+            let back = mapping.to_instrument(chart).unwrap();
             // Truncation of a value a rounding error below the whole tick may give one
             // less.
             assert!((f64::from(back.x.get()) - x).abs() <= 1.0, "{back:?}");
@@ -310,23 +296,28 @@ mod tests {
             // The Y inverse at a fixed chart x.
             let y_mm = mapping.chart_y_at_instrument_y(chart.x, YSubTicks::new(y));
             let (_, yt) = mapping
-                .chart_offset_to_instrument(
-                    Millimetres::new(chart.x.get() - mapping.offset().x.get()),
-                    Millimetres::new(y_mm.get() - mapping.offset().y.get()),
-                )
+                .chart_offset_to_instrument(ChartPoint { x: chart.x, y: y_mm } - mapping.offset())
                 .unwrap();
             assert!((f64::from(yt.get()) - y).abs() <= 1.0);
         }
         // A row toward +X on a positively rotated sheet feeds back: dy = -dx sin a.
-        let (dx, dy) = mapping
-            .chart_offset_to_instrument(Millimetres::new(150.0), Millimetres::new(0.0))
-            .unwrap();
+        let (dx, dy) = mapping.chart_offset_to_instrument(ChartOffset::new(150.0, 0.0)).unwrap();
         assert!(dx.get() > 0 && dy.get() < 0);
     }
 
     #[test]
+    fn instrument_points_truncate_toward_zero_to_positions() {
+        let position = point(418.54, -0.5).trunc().unwrap();
+        assert_eq!(position, Position { x: XTicks::new(418), y: YTicks::new(0) });
+        assert_eq!(InstrumentPoint::from(position), point(418.0, 0.0));
+        assert_eq!(point(-9.9, 274.0).trunc().unwrap().x, XTicks::new(-9));
+        assert!(point(f64::NAN, 0.0).trunc().is_err());
+        assert!(point(0.0, f64::INFINITY).trunc().is_err());
+    }
+
+    #[test]
     fn the_y_inverse_is_exact() {
-        // The inverse of chart_to_instrument's Y, at 0.5 degrees.
+        // The inverse of to_instrument's Y, at 0.5 degrees.
         let mapping = ChartMapping::new(
             ChartPoint::new(-100.0, -28.0),
             Angle::from_degrees(0.5),
@@ -350,21 +341,21 @@ mod tests {
         // Two instrument points and where the truth maps them.
         let q1 = point(219.4, 1531.2);
         let q2 = point(819.9, 1505.7);
-        let p1 = truth.instrument_to_chart(q1);
-        let p2 = truth.instrument_to_chart(q2);
+        let p1 = truth.to_chart(q1);
+        let p2 = truth.to_chart(q2);
         let fitted = ChartMapping::fit(scale, p1, p2, q1, q2).unwrap();
         assert!((fitted.rotation().degrees() - 0.5).abs() < 1e-9);
         assert!((fitted.offset().x.get() + 128.7).abs() < 1e-9);
         assert!((fitted.offset().y.get() + 2.1).abs() < 1e-9);
         // q1 lands exactly on p1.
-        let back = fitted.instrument_to_chart(q1);
+        let back = fitted.to_chart(q1);
         assert!((back.x.get() - p1.x.get()).abs() < 1e-12);
         assert!((back.y.get() - p1.y.get()).abs() < 1e-12);
         // A zero-length vector fails.
         assert_eq!(ChartMapping::fit(scale, p1, p1, q1, q2), None);
         assert_eq!(ChartMapping::fit(scale, p1, p2, q1, q1), None);
         // Shifts add to the offset and keep the rotation.
-        let shifted = fitted.shifted(Millimetres::new(0.25), Millimetres::new(-0.5));
+        let shifted = fitted.shifted(ChartOffset::new(0.25, -0.5));
         assert!((shifted.offset().x.get() - fitted.offset().x.get() - 0.25).abs() < 1e-12);
         assert_eq!(shifted.rotation(), fitted.rotation());
     }

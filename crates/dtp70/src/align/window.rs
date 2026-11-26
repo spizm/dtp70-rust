@@ -8,7 +8,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::{ChartMapping, InstrumentPoint};
 use super::moves::move_to_chart_point_plus_x;
 use super::scan::{scan_direction, scan_for_edge, step_of};
-use crate::chart::ChartPoint;
+use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::{
@@ -98,7 +98,8 @@ pub(super) fn plan_window(
         return WindowPlan::NoEdge;
     }
 
-    let Ok((dx, dy)) = mapping.chart_length_to_ticks(dx, end_y - start_y) else {
+    let Ok((dx, dy)) = mapping.chart_length_to_ticks(ChartOffset { x: dx, y: end_y - start_y })
+    else {
         debug!("edge window maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
@@ -116,7 +117,7 @@ pub(super) fn plan_window(
     };
 
     let start = ChartPoint { x: start_x, y: start_y };
-    let Ok(start_ticks) = mapping.chart_to_instrument(start) else {
+    let Ok(start_ticks) = mapping.to_instrument(start) else {
         debug!("edge window start maps to no finite ticks, not scanned");
         return WindowPlan::OutsideLimits(AlignmentError::PositionNotFinite);
     };
@@ -252,7 +253,7 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
         return Ok(None);
     };
 
-    let offset = scale.sub_ticks_to_mm(left_to_right.x - right_to_left.x);
+    let offset = scale.to_mm(left_to_right.x - right_to_left.x);
     if offset.abs() > MAX_FORWARD_OFFSET {
         debug!(
             "forward offset {:.3} mm (R->L edge {:.2}, L->R edge {:.2} ticks) is more than \

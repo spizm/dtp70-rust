@@ -24,7 +24,9 @@ use crate::error::ChartError;
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
 use crate::protocol::command::PLAQUE_NOMINAL_X;
-use crate::units::{Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
+use std::ops::{Add, Sub};
+
+use crate::units::{AxisY, Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
 
 /// Most rows (steps) of a chart.
 pub const MAX_ROWS: usize = 300;
@@ -80,7 +82,7 @@ pub(crate) const APERTURE_MM: f64 = 3.4;
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
 pub(crate) const PLAQUE_TO_CENTRE_MM: f64 = 122.0;
 
-/// A point, or a displacement, on the chart: mm in the device frame.
+/// A point on the chart: mm in the device frame.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ChartPoint {
     /// Across the feed, from the sheet's centre line, positive to the right.
@@ -94,6 +96,40 @@ impl ChartPoint {
     #[must_use]
     pub const fn new(x_mm: f64, y_mm: f64) -> Self {
         Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
+    }
+}
+
+/// A displacement on the chart, from one point to another: mm in the device frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ChartOffset {
+    /// Across the feed, positive to the right.
+    pub x: Millimetres,
+    /// Along the feed, positive into the sheet.
+    pub y: Millimetres,
+}
+
+impl ChartOffset {
+    /// The offset (x, y), mm.
+    #[must_use]
+    pub const fn new(x_mm: f64, y_mm: f64) -> Self {
+        Self { x: Millimetres::new(x_mm), y: Millimetres::new(y_mm) }
+    }
+}
+
+impl Add<ChartOffset> for ChartPoint {
+    type Output = Self;
+
+    fn add(self, offset: ChartOffset) -> Self {
+        Self { x: self.x + offset.x, y: self.y + offset.y }
+    }
+}
+
+/// The offset from `other` to `self`.
+impl Sub for ChartPoint {
+    type Output = ChartOffset;
+
+    fn sub(self, other: Self) -> ChartOffset {
+        ChartOffset { x: self.x - other.x, y: self.y - other.y }
     }
 }
 
@@ -112,11 +148,11 @@ pub struct ChartGrid {
     /// Centre of the first patch, pass 0 and step 0 (`ox`, `oy`).
     pub origin: ChartPoint,
     /// From one pass to the next: (the patch width, 6 to 20 mm; 0) (`ax`, `ay`).
-    pub pass_increment: ChartPoint,
+    pub pass_increment: ChartOffset,
     /// Offset of odd patches of a staggered grid: must be (0, 0) (`aax`, `aay`).
-    pub pass_offset: ChartPoint,
+    pub pass_offset: ChartOffset,
     /// From one step to the next: (0; the patch height, 6 to 20 mm) (`px`, `py`).
-    pub step_increment: ChartPoint,
+    pub step_increment: ChartOffset,
 }
 
 impl ChartGrid {
@@ -156,7 +192,7 @@ pub(crate) const fn no_patch_window(patch_width: Millimetres, window: Millimetre
 /// plus [`PLAQUE_TO_CENTRE_MM`].
 #[must_use]
 pub(crate) fn nominal_centre_line_x(plaque_x: XTicks, scale: &ScaleFactors) -> Millimetres {
-    Millimetres::new(f64::from(plaque_x.get()) * scale.x_mm_per_tick() + PLAQUE_TO_CENTRE_MM)
+    scale.to_mm(plaque_x) + Millimetres::new(PLAQUE_TO_CENTRE_MM)
 }
 
 /// The cells of a chart's grid and which of them are real patches: `rows` x `cols`
@@ -371,8 +407,8 @@ impl Chart {
         // X plus 122 mm, the plaque at its nominal X), within the head's X range.
         if let Some(scale) = scale {
             let centre_line = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale);
-            let left: XSubTicks = scale.to_sub_ticks(self.left_bar_outer_x_from(centre_line));
-            let right: XSubTicks = scale.to_sub_ticks(self.right_bar_outer_x_from(centre_line));
+            let left: XSubTicks = scale.to_ticks(self.left_bar_outer_x_from(centre_line));
+            let right: XSubTicks = scale.to_ticks(self.right_bar_outer_x_from(centre_line));
             if left < XSubTicks::from(X_MIN) || right > XSubTicks::from(X_MAX) {
                 return Err(ChartError::OutsideHeadTravel {
                     left,
@@ -494,7 +530,7 @@ impl Chart {
     /// ticks with the unit's scale, and at most 7216 with the smallest accepted.
     #[must_use]
     pub fn y_ceiling(&self, scale: &ScaleFactors) -> YTicks {
-        let ticks = (self.bottom_with_trailer().get() / scale.y_mm_per_tick()).floor();
+        let ticks = scale.to_ticks::<AxisY>(self.bottom_with_trailer()).get().floor();
         // Check 8 keeps the sum at most 381 mm, and the smallest accepted Y scale is raw
         // 1730 (1730 / 32768 mm per tick, the first whole raw value at or above half the
         // nominal 0.10556), so the count is at most 381 * 32768 / 1730 = 7216.6, floored
@@ -534,9 +570,9 @@ mod tests {
             steps,
             patch_count,
             origin: ChartPoint::new(ox, oy),
-            pass_increment: ChartPoint::new(ax, ay),
-            pass_offset: ChartPoint::new(aax, aay),
-            step_increment: ChartPoint::new(px, py),
+            pass_increment: ChartOffset::new(ax, ay),
+            pass_offset: ChartOffset::new(aax, aay),
+            step_increment: ChartOffset::new(px, py),
         }
     }
 
@@ -604,6 +640,14 @@ mod tests {
         assert!((chart.left_bar_outer_x().get() + 97.95).abs() < 1e-9);
         assert!((chart.right_bar_inner_x().get() - 82.05).abs() < 1e-9);
         assert!((chart.right_bar_outer_x_from(Millimetres::new(0.0)).get() - 92.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn offsets_move_points() {
+        let from = ChartPoint::new(-75.0, 160.0);
+        let to = ChartPoint::new(75.0, 159.5);
+        assert_eq!(to - from, ChartOffset::new(150.0, -0.5));
+        assert_eq!(from + (to - from), to);
     }
 
     #[test]

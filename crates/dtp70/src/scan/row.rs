@@ -4,13 +4,13 @@
 use log::debug;
 
 use crate::align::{ChartMapping, NotFiniteTicks, RUNUP_TICKS};
-use crate::chart::{ChartPoint, no_patch_window, patch_window};
+use crate::chart::{ChartOffset, ChartPoint, no_patch_window, patch_window};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::mechanism::{x_outside_travel_after_move, x_travel_after_move};
 use crate::options::Tolerances;
 use crate::protocol::command::FormError;
 use crate::spectral::Sample;
-use crate::units::{HeadSpeed, Millimetres, ScaleFactors, XTicks, YTicks};
+use crate::units::{AxisX, HeadSpeed, Millimetres, ScaleFactors, XSubTicks, XTicks, YTicks};
 
 /// Extra reading steps across the patch window, beyond `ExpectedReads + 1`. The patch
 /// cutting window is the speed rule's window less one reading step, so without the margin
@@ -62,8 +62,12 @@ pub(crate) fn row_head_speed(
         );
         return Err(no_patch_window(patch_width, window));
     }
-    let speed = window.get() / (expected_reads + 1.0 + READ_MARGIN_STEPS) * f64::from(sample_rate)
-        / scale.x_mm_per_tick();
+    // What the head covers in one second, in X ticks: the speed in ticks/s.
+    let speed = scale
+        .to_ticks::<AxisX>(
+            window / (expected_reads + 1.0 + READ_MARGIN_STEPS) * f64::from(sample_rate),
+        )
+        .get();
     debug!(
         "head speed for {:.1} mm patches, {expected_reads} readings: {speed:.1} ticks/s \
          (cap {max_head_speed})",
@@ -76,6 +80,17 @@ pub(crate) fn row_head_speed(
     }
     // The floor is never above the cap: a HeadSpeed is at least HeadSpeed::MIN.
     Ok(speed.clamp(floor, cap))
+}
+
+/// The head travel from one reading of a row scan to the next: `head_speed /
+/// sample_rate` X ticks, in mm; 0 at a sample rate of 0.
+#[must_use]
+pub(crate) fn reading_step(scale: &ScaleFactors, head_speed: u16, sample_rate: u16) -> Millimetres {
+    if sample_rate > 0 {
+        scale.to_mm(XSubTicks::new(f64::from(head_speed))) / f64::from(sample_rate)
+    } else {
+        Millimetres::new(0.0)
+    }
 }
 
 /// A rule speed truncated toward zero to whole ticks/s, as it is sent (saturating; NaN
@@ -161,35 +176,32 @@ pub(crate) fn fit_row_runup(
     mapping: &ChartMapping,
     row: RowLine,
 ) -> Result<RunUpFit, NotFiniteTicks> {
-    let x_mm_per_tick = mapping.scale().x_mm_per_tick();
-    let runup = Millimetres::new(f64::from(RUNUP_TICKS) * x_mm_per_tick);
+    let scale = mapping.scale();
+    let runup = scale.to_mm(XTicks::new(RUNUP_TICKS));
     let (mut runin, mut runout) = (runup, runup);
     let travel = x_travel_after_move();
-    let (x_min_after_move, x_max_after_move) = (travel.start().get(), travel.end().get());
+    let (x_min_after_move, x_max_after_move) = (*travel.start(), *travel.end());
     let mut shortened = false;
     let mut round = 0;
     let (fits, start_x, end_x) = loop {
         let start =
-            mapping.chart_to_instrument(ChartPoint { x: row.start_x - runin, y: row.centre_y })?;
-        let (row_dx, _) = mapping
-            .chart_offset_to_instrument(row.length + runin + runout, Millimetres::new(0.0))?;
-        let start_x = start.x.get();
-        let end_x = start_x.saturating_add(row_dx.get());
-        if !x_outside_travel_after_move(XTicks::new(start_x))
-            && !x_outside_travel_after_move(XTicks::new(end_x))
-        {
+            mapping.to_instrument(ChartPoint { x: row.start_x - runin, y: row.centre_y })?;
+        let (row_dx, _) = mapping.chart_offset_to_instrument(ChartOffset {
+            x: row.length + runin + runout,
+            y: Millimetres::new(0.0),
+        })?;
+        let start_x = start.x;
+        let end_x = start_x.saturating_add(row_dx);
+        if !x_outside_travel_after_move(start_x) && !x_outside_travel_after_move(end_x) {
             break (true, start_x, end_x);
         }
         if round >= RUNUP_FIT_ROUNDS {
             break (false, start_x, end_x);
         }
         if start_x < x_min_after_move {
-            runin -= Millimetres::new(
-                f64::from(x_min_after_move.saturating_sub(start_x)) * x_mm_per_tick,
-            );
+            runin -= scale.to_mm(x_min_after_move.saturating_sub(start_x));
         } else {
-            runout -=
-                Millimetres::new(f64::from(end_x.saturating_sub(x_max_after_move)) * x_mm_per_tick);
+            runout -= scale.to_mm(end_x.saturating_sub(x_max_after_move));
         }
         shortened = true;
         round += 1;
@@ -198,7 +210,7 @@ pub(crate) fn fit_row_runup(
     Ok(if fits && runin >= zero && runout >= zero {
         RunUpFit::Fits(RunUp { runin, runout, shortened })
     } else {
-        RunUpFit::Outside { shortened, start_x: XTicks::new(start_x), end_x: XTicks::new(end_x) }
+        RunUpFit::Outside { shortened, start_x, end_x }
     })
 }
 

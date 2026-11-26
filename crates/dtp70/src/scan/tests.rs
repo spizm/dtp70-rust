@@ -15,7 +15,7 @@ use super::row::{
     settable_head_speed, truncated_speed,
 };
 use crate::align::{ChartMapping, RUNUP_TICKS};
-use crate::chart::ChartPoint;
+use crate::chart::{ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, CalibrationError, ChartError, Error};
 use crate::options::{Tolerance, Tolerances};
 use crate::protocol::command::FormError;
@@ -370,18 +370,17 @@ fn the_run_up_fits_or_is_shortened() {
         outside @ RunUpFit::Outside { .. } => panic!("{outside:?}"),
     };
     let fit = fits(line(-75.0, 150.0));
-    let runup = Millimetres::new(f64::from(RUNUP_TICKS) * unit_scale().x_mm_per_tick());
+    let runup = unit_scale().to_mm(XTicks::new(RUNUP_TICKS));
     assert_eq!((fit.runin, fit.runout, fit.shortened), (runup, runup, false));
     // 18 columns centred on the sheet: the run-out is shortened to fit X 939.
     let fit = fits(line(-95.0, 190.0));
     assert!(fit.shortened && fit.runin == runup && fit.runout < runup);
-    let start =
-        mapping.chart_to_instrument(ChartPoint::new(-95.0 - fit.runin.get(), 165.0)).unwrap();
+    let start = mapping.to_instrument(ChartPoint::new(-95.0 - fit.runin.get(), 165.0)).unwrap();
     let (dx, _) = mapping
-        .chart_offset_to_instrument(
-            Millimetres::new(190.0 + fit.runin.get() + fit.runout.get()),
-            Millimetres::new(0.0),
-        )
+        .chart_offset_to_instrument(ChartOffset::new(
+            190.0 + fit.runin.get() + fit.runout.get(),
+            0.0,
+        ))
         .unwrap();
     assert!(start.x.get() + dx.get() <= 939);
     // A row longer than the travel does not fit at all.

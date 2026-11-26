@@ -224,6 +224,14 @@ impl<A: Axis> From<Ticks<A>> for SubTicks<A> {
     }
 }
 
+impl<A: Axis> Add for SubTicks<A> {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::new(self.ticks + other.ticks)
+    }
+}
+
 impl<A: Axis> Sub for SubTicks<A> {
     type Output = Self;
 
@@ -444,21 +452,16 @@ impl ScaleFactors {
         self.y_mm_per_tick
     }
 
-    /// A tick count on axis `A` in millimetres.
+    /// A position or distance on axis `A`, whole ticks or not, in millimetres: ticks x mm
+    /// per tick.
     #[must_use]
-    pub fn to_mm<A: Axis>(&self, ticks: Ticks<A>) -> Millimetres {
-        Millimetres::new(f64::from(ticks.get()) * A::mm_per_tick(self))
+    pub fn to_mm<A: Axis>(&self, ticks: impl Into<SubTicks<A>>) -> Millimetres {
+        Millimetres::new(ticks.into().get() * A::mm_per_tick(self))
     }
 
-    /// A sub-tick position on axis `A` in millimetres.
+    /// A length in millimetres as ticks on axis `A`, not truncated: mm / mm per tick.
     #[must_use]
-    pub fn sub_ticks_to_mm<A: Axis>(&self, ticks: SubTicks<A>) -> Millimetres {
-        Millimetres::new(ticks.get() * A::mm_per_tick(self))
-    }
-
-    /// A length in millimetres as ticks on axis `A`, not truncated.
-    #[must_use]
-    pub fn to_sub_ticks<A: Axis>(&self, length: Millimetres) -> SubTicks<A> {
+    pub fn to_ticks<A: Axis>(&self, length: Millimetres) -> SubTicks<A> {
         SubTicks::new(length.get() / A::mm_per_tick(self))
     }
 }
@@ -679,8 +682,10 @@ mod tests {
         assert_eq!(edge.trunc(), XSubTicks::new(418.0));
         assert_eq!(XSubTicks::from(XTicks::new(-9)), XSubTicks::new(-9.0));
         assert_eq!(format!("{}", YSubTicks::new(1.5)), "1.5 Y ticks");
-        assert_eq!(scale.sub_ticks_to_mm(XSubTicks::new(4.0)).get(), 4.0 * 0.25018);
-        assert_eq!(scale.to_sub_ticks::<AxisY>(Millimetres::new(20.0)).get(), 20.0 / 0.10556);
+        assert_eq!(scale.to_mm(XSubTicks::new(4.0)).get(), 4.0 * 0.25018);
+        assert_eq!(scale.to_mm(XTicks::new(4)), scale.to_mm(XSubTicks::new(4.0)));
+        assert_eq!(scale.to_ticks::<AxisY>(Millimetres::new(20.0)).get(), 20.0 / 0.10556);
+        assert_eq!(XSubTicks::new(1.25) + XSubTicks::new(2.5), XSubTicks::new(3.75));
         // Whole degrees survive the round trip through radians.
         assert_eq!(Angle::from_degrees(1.0).degrees(), 1.0);
         assert_eq!(

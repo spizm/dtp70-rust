@@ -9,7 +9,7 @@ use crate::protocol::command::{
     AlignmentScan, Command, FormError, Location, Mnemonic, MoveHead, MoveToLocation, Request,
     StreamCommand, TimeoutClass,
 };
-use crate::units::{Angle, XTicks, YTicks};
+use crate::units::{Angle, AxisY, Millimetres, XSubTicks, XTicks, YTicks};
 
 /// Lowest head X the driver ever commands, ticks (a margin of the driver's choosing; the
 /// head reaches -2 at the dark reference).
@@ -287,7 +287,8 @@ impl Mechanism {
     /// with the unit's scale).
     #[must_use]
     pub(crate) fn max_reverse_feed(&self) -> YTicks {
-        let ticks = whole_ticks((MAX_REVERSE_FEED_MM / self.scale.y_mm_per_tick()).floor());
+        let max_reverse_feed = Millimetres::new(MAX_REVERSE_FEED_MM);
+        let ticks = whole_ticks(self.scale.to_ticks::<AxisY>(max_reverse_feed).get().floor());
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
     }
 
@@ -296,9 +297,8 @@ impl Mechanism {
     /// the alignment accepts is never refused.
     #[must_use]
     pub(super) fn max_diagonal_dy(&self, dx: XTicks) -> YTicks {
-        let travel_ticks =
-            f64::from(dx.unsigned_abs()) * self.scale.x_mm_per_tick() * MAX_SKEW.tan()
-                / self.scale.y_mm_per_tick();
+        let x_travel = self.scale.to_mm(XSubTicks::new(f64::from(dx.unsigned_abs())));
+        let travel_ticks = self.scale.to_ticks::<AxisY>(x_travel * MAX_SKEW.tan()).get();
         let ticks = whole_ticks(travel_ticks.ceil()) + DIAGONAL_ROUNDING_TICKS;
         YTicks::new(i32::try_from(ticks).unwrap_or(i32::MAX))
     }
