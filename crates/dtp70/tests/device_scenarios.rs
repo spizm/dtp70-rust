@@ -16,8 +16,8 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, count, find, grid, letter, letter_grid,
-    patch_error, sent_count, sent_since, start,
+    PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, assert_patches_match, count, find, grid,
+    letter, letter_grid, patch_error, sent_count, sent_since, start,
 };
 use dtp70::mechanism::{Busy, CleaningPosition};
 use dtp70::protocol::command::{LedState, Location, Mnemonic};
@@ -93,44 +93,21 @@ fn a_skewed_and_offset_sheet() {
 }
 
 #[test]
-fn an_a4_chart_over_two_pages() {
-    // An A4 page of 17 x 25 patches of 10 mm with the grid top at 32 mm, then the chart's
-    // short last page: 3 passes, the last part filled (60 patches), its bars where the
-    // full page's are.
-    let placement = Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 };
-    let page = |columns: usize, patches: usize, shift: i64| {
-        Sheet::a4()
-            .with_chart(
-                PrintedChart::grid(columns, 25)
-                    .top_left_mm(-85.0, 32.0)
-                    .patch_count(patches)
-                    .synthetic_patches(shift),
-            )
-            .placed(placement)
-    };
-    let sim =
-        SimulatedInstrument::builder().feeder(vec![page(17, 17 * 25, 0), page(3, 60, 1)]).build();
+fn the_short_last_page_of_an_a4_chart() {
+    // The last page of a chart of A4 pages of 17 x 25 patches of 10 mm with the grid top at
+    // 32 mm: 3 passes, the last part filled (60 patches), its bars where the full page's
+    // are. Padding cells have no patch.
+    let sheet = Sheet::a4()
+        .with_chart(
+            PrintedChart::grid(3, 25).top_left_mm(-85.0, 32.0).patch_count(60).synthetic_patches(1),
+        )
+        .placed(Placement { x_mm: 24.15, y_mm: 1.4, rotation_deg: 0.0 });
+    let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
-
-    let full = dtp70.check_chart(&grid(17, 25, 17 * 25, 10.0, -85.0, 32.0)).unwrap();
-    let before = sent_count(&sim);
-    let reading = read_and_release(&mut dtp70, &full).unwrap();
-    let page_commands = sent_since(&sim, before);
-    assert!(page_commands.len() < 1200, "{}", page_commands.len());
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE, "{}", patch_error(&reading, 0));
-    assert!(reading.patches().all(|patch| patch.readings.used >= 2));
-    let first_as = sim.recording().commands().find(|command| command.is(Mnemonic::As)).unwrap().y;
-    assert!((274..=276).contains(&first_as.get()), "first AS at {first_as}");
-    let ceiling = full.y_ceiling(&dtp70.constants().scale.clone().unwrap());
-    assert!(sim.extremes().max_y.unwrap().get() <= ceiling.get());
-    let info = reading.info();
-    assert!(info.calibration.updates > 2, "{:?}", info.calibration);
-
-    // The short last page: padding cells have no patch.
     let last = dtp70.check_chart(&grid(3, 25, 60, 10.0, -85.0, 32.0)).unwrap();
     let reading = read_and_release(&mut dtp70, &last).unwrap();
     assert_eq!((reading.rows(), reading.cols(), reading.patch_count()), (25, 3, 60));
-    assert!(patch_error(&reading, 1) < PATCH_TOLERANCE, "{}", patch_error(&reading, 1));
+    assert_patches_match(&reading, 1);
     assert!(reading.spectrum(9, 2).is_some() && reading.spectrum(10, 2).is_none());
     assert!(reading.is_padding(24, 2) && !reading.is_padding(24, 1));
     let found = reading.info().chart_found.unwrap();
@@ -156,7 +133,7 @@ fn a_chart_longer_than_a4() {
     assert!(chart.bottom_with_trailer().get() > 297.0);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     assert_eq!((reading.rows(), reading.cols()), (33, 6));
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE, "{}", patch_error(&reading, 0));
+    assert_patches_match(&reading, 0);
     let ceiling = chart.y_ceiling(&dtp70.constants().scale.clone().unwrap());
     let max_y = sim.extremes().max_y.unwrap();
     assert!(max_y.get() <= ceiling.get(), "{max_y} beyond {ceiling}");
@@ -168,9 +145,10 @@ fn a_chart_longer_than_a4() {
 
 #[test]
 fn the_head_speed_options() {
-    // ExpectedReads 5 gives HS 412 and 4 to 6 readings per patch; the cap at 300 gives
-    // HS 300; ExpectedReads 6 under a cap of 400, 356; 20 mm patches are capped at 659 by
-    // default, faster with the cap at 1000.
+    // The head speed options reach the read. ExpectedReads 5 gives HS 412 and 4 to 6
+    // readings per patch; 20 mm patches, capped at HS 659 by default, go faster with the
+    // cap at 1000. The speed each option gives is the head speed rule's, tested without
+    // the instrument.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
@@ -179,15 +157,7 @@ fn the_head_speed_options() {
     assert_eq!(reading.info().head_speed, Some(HeadSpeed::new(412).unwrap()));
     assert!(reading.patches().all(|patch| (4..=6).contains(&patch.readings.used)));
     assert!(sim.recording().command_texts().contains(&"HS 412".to_owned()));
-    dtp70.options_mut().set_max_head_speed(300).unwrap();
-    let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert_eq!(reading.info().head_speed, Some(HeadSpeed::new(300).unwrap()));
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    dtp70.options_mut().tolerances.set(Tolerance::ExpectedReads, 6.0).unwrap();
-    dtp70.options_mut().set_max_head_speed(400).unwrap();
-    let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert_eq!(reading.info().head_speed, Some(HeadSpeed::new(356).unwrap()));
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     assert_eq!(
         dtp70.options_mut().set_max_head_speed(1001),
         Err(OptionError::OutOfRange(HeadSpeed::new(1001).unwrap_err()))
@@ -195,37 +165,15 @@ fn the_head_speed_options() {
     dtp70.close().unwrap();
     assert_clean(&sim);
 
-    let large = || {
-        Sheet::letter_calibration()
-            .with_chart(PrintedChart::grid(7, 3).pitch_mm(20.0, 20.0).synthetic_patches(0))
-    };
-    let sim = SimulatedInstrument::builder().sheet(large()).build();
+    let large = Sheet::letter_calibration()
+        .with_chart(PrintedChart::grid(7, 3).pitch_mm(20.0, 20.0).synthetic_patches(0));
+    let sim = SimulatedInstrument::builder().sheet(large).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_chart(&grid(7, 3, 21, 20.0, -70.0, 160.0)).unwrap();
-    let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert_eq!(reading.info().head_speed, Some(HeadSpeed::DEFAULT_ROW_MAX));
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    dtp70.options_mut().max_head_speed = HeadSpeed::MAX;
+    dtp70.options_mut().set_max_head_speed(1000).unwrap();
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     assert!(reading.info().head_speed.unwrap() > HeadSpeed::DEFAULT_ROW_MAX);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    dtp70.close().unwrap();
-    assert_clean(&sim);
-}
-
-#[test]
-fn a_wide_chart_shortens_the_run_up() {
-    // 18 columns centred on a Letter sheet; the left to right rows' run-up would cross
-    // X 940, so it is shortened (3 rows), and the head stays within 940.
-    let wide = Sheet::letter_calibration()
-        .with_chart(PrintedChart::grid(18, 6).top_left_mm(-90.0, 160.0).synthetic_patches(0));
-    let sim = SimulatedInstrument::builder().sheet(wide).build();
-    let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70.check_chart(&grid(18, 6, 108, 10.0, -90.0, 160.0)).unwrap();
-    let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert_eq!(reading.info().runups_shortened(), 3);
-    assert!(sim.extremes().max_x.unwrap().get() <= 940);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     dtp70.close().unwrap();
     assert_clean(&sim);
 }
@@ -234,62 +182,20 @@ fn a_wide_chart_shortens_the_run_up() {
 // Readings missing, rescans and MinReads
 
 #[test]
-fn rows_with_an_empty_patch_are_scanned_again() {
-    // The readings over column 5 are lost in every row scan at HS 550 or more; each row
-    // is scanned again at HS 488, which sees them.
-    let sim = SimulatedInstrument::new();
-    sim.inject(
-        Trigger::every(Mnemonic::Ms),
-        Injection::DropReadings { from_mm: -19.0, to_mm: -11.0, min_head_speed: Some(550) },
-    );
-    let mut dtp70 = start(&sim, Options::default());
-    let chart = letter(&dtp70);
-    let before = sent_count(&sim);
-    let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    let info = reading.info();
-    assert_eq!(info.rows_rescanned(), 6);
-    assert_eq!(info.rescan_head_speed(), Some(HeadSpeed::new(488).unwrap()));
-    assert_eq!(info.head_speed, Some(HeadSpeed::new(599).unwrap()));
-    assert_eq!(count(&sent_since(&sim, before), "MS "), 12);
-    for (row, row_info) in info.row_info.iter().enumerate() {
-        assert!(reading.get(row, 5).unwrap().readings.used >= 3, "row {row}");
-        assert!(row_info.rescan.unwrap().patches_taken >= 1);
-    }
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    dtp70.close().unwrap();
-    assert_clean(&sim);
-}
-
-#[test]
 fn readings_the_instrument_skipped() {
-    // A 14 mm hole in row 3's scan empties column 9.
+    // A 14 mm hole in row 3's scan empties column 9. With rescans (the default) the row
+    // is scanned again and the read succeeds.
     let hole = || Injection::DropReadings { from_mm: 9.0, to_mm: 23.0, min_head_speed: None };
-
-    // With rescans off: the error that says the instrument skipped readings.
-    let sim = SimulatedInstrument::new();
-    sim.inject(Trigger::nth(Mnemonic::Ms, 4), hole());
-    let options = Options { rescan_rows: false, ..Options::default() };
-    let mut dtp70 = start(&sim, options);
-    let chart = letter(&dtp70);
-    let error = read_and_release(&mut dtp70, &chart).unwrap_err();
-    assert_eq!(error, Error::Measurement(MeasurementError::ReadingsSkipped));
-    assert!(error.is_retryable_by_reinserting());
-    let info = dtp70.last_read_info().unwrap();
-    assert_eq!(info.rows_with_gaps(), 1);
-    assert!((7..=11).contains(&info.row_info[3].readings_missing), "{:?}", info.row_info[3]);
-    assert_error_clean_up(&sim.recording().command_texts());
-    assert_cleaned_up(&sim);
-
-    // With rescans (the default) the row is scanned again and the read succeeds.
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::nth(Mnemonic::Ms, 4), hole());
     let mut dtp70 = start(&sim, Options::default());
+    let chart = letter(&dtp70);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     let info = reading.info();
     let rescan = info.row_info[3].rescan.unwrap();
     assert!(info.row_info[3].readings_missing >= 7);
     assert_eq!((rescan.readings_missing, info.rescans_with_gaps()), (0, 0));
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     dtp70.close().unwrap();
     assert_clean(&sim);
 
@@ -304,7 +210,7 @@ fn readings_the_instrument_skipped() {
     let info = reading.info();
     assert_eq!((info.rows_with_gaps(), info.rows_rescanned()), (1, 0));
     assert!(info.row_info[3].readings_missing >= 1);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     dtp70.close().unwrap();
 
     // The rescan skips the same readings: counted on its own, and the read fails.
@@ -343,27 +249,13 @@ fn min_reads_makes_a_short_patch_an_error() {
 // Aborts and the button
 
 #[test]
-fn a_button_press_aborts_the_read() {
-    // A press after row 1 aborts at the next check: two rows scanned, 4 + 1 alignment
-    // scans, no red LED, lamp off and eject at once.
+fn a_button_press_in_the_page_alignment_aborts_the_read() {
+    // A press during the page alignment (after its second AS): no row is scanned, no red
+    // LED.
     let sim = SimulatedInstrument::new();
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     let mut operator = TestOperator::default();
-    let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
-    let before = sent_count(&sim);
-    sim.inject(Trigger::nth(Mnemonic::Ms, 2), Injection::ButtonPress(EventPlacement::AfterReply));
-    let error = sheet.read(&chart, &mut operator).unwrap_err();
-    assert_eq!(error, Error::Aborted(AbortSource::ButtonPress));
-    assert!(error.is_user_abort());
-    let page = sent_since(&sim, before);
-    assert_eq!((count(&page, "MS "), count(&page, "AS ")), (2, 5));
-    assert_eq!(count(&page, "IS"), 0);
-    assert_eq!(page[page.len() - 2..], ["LP 0", "EP"]);
-    sheet.release().unwrap();
-    assert_cleaned_up(&sim);
-
-    // A press during the page alignment (after its second AS): no row is scanned.
     let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
     let before = sent_count(&sim);
     sim.inject(Trigger::nth(Mnemonic::As, 2), Injection::ButtonPress(EventPlacement::AfterReply));
@@ -521,63 +413,6 @@ fn a_button_never_released() {
     assert_clean(&sim);
 }
 
-#[test]
-fn the_lamp_goes_off_in_the_read() {
-    // Event 5 after row 2: a full calibration before row 3 (between the third and the
-    // fourth MS), and the patches are right.
-    let sim = SimulatedInstrument::new();
-    let mut dtp70 = start(&sim, Options::default());
-    let chart = letter(&dtp70);
-    let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
-    let before = sent_count(&sim);
-    sim.inject(Trigger::nth(Mnemonic::Ms, 3), Injection::LampOff(EventPlacement::AfterReply));
-    let reading = sheet.read(&chart, &mut NoOperator).unwrap();
-    sheet.release().unwrap();
-    assert_eq!(reading.info().calibration.full_calibrations, 2);
-    assert!(reading.info().calibration.lamp_off_events >= 1);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    let page = sent_since(&sim, before);
-    let rows: Vec<usize> = page
-        .iter()
-        .enumerate()
-        .filter(|(_, command)| command.starts_with("MS "))
-        .map(|(index, _)| index)
-        .collect();
-    let dark = rows[2] + find(&page[rows[2]..], "LM 0").unwrap();
-    assert!(dark < rows[3], "{page:?}");
-    dtp70.close().unwrap();
-    assert_clean(&sim);
-}
-
-#[test]
-fn a_hot_lamp() {
-    // A lamp above 48 C at the page start refuses the page before anything moves.
-    let sim = SimulatedInstrument::new();
-    let mut dtp70 = start(&sim, Options::default());
-    let before = sent_count(&sim);
-    sim.queue_lamp_temperatures(&[769]);
-    let error = dtp70.hold_sheet(&mut NoOperator).unwrap_err();
-    assert!(matches!(error, Error::Sheet(SheetError::LampTooHot { .. })), "{error:?}");
-    assert_eq!(sent_since(&sim, before), ["IS 1", "MT"]);
-
-    // A stream header above 50 C: the cool-down (ML 0, XY, MH 50 0, MT until 48 C), then
-    // the read goes on.
-    let chart = letter(&dtp70);
-    let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
-    let before = sent_count(&sim);
-    sim.inject(Trigger::next(Matcher::MeasurementStream), Injection::HeaderTemperature(808));
-    sim.queue_lamp_temperatures(&[784, 752]);
-    let reading = sheet.read(&chart, &mut NoOperator).unwrap();
-    sheet.release().unwrap();
-    assert_eq!(reading.info().calibration.cooldown_waits, 1);
-    let page = sent_since(&sim, before);
-    let park = find(&page, "MH 50 0").unwrap();
-    assert_eq!(page[park - 2..park + 3], ["ML 0", "XY", "MH 50 0", "MT", "MT"]);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
-    dtp70.close().unwrap();
-    assert_clean(&sim);
-}
-
 // ---------------------------------------------------------------------------------------
 // Ejects, refusals, the dead session
 
@@ -620,7 +455,7 @@ fn eject_failures() {
     sheet.release().unwrap();
     let sent = sent_since(&sim, before);
     assert!(find(&sent, "EP").unwrap() < find(&sent, "GP").unwrap(), "{sent:?}");
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
 
     // Three failed EPs at the close: the close says so.
     let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
@@ -656,7 +491,7 @@ fn the_optics_cleaning_position_and_back() {
     assert_eq!(sim.state().location, Some(Location::Park));
     assert_eq!(dtp70.instrument().mechanism().cleaning_position(), CleaningPosition::NotSent);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     dtp70.close().unwrap();
     assert_clean(&sim);
 }
@@ -718,7 +553,7 @@ fn a_read_after_a_failed_read_grips_again() {
     let reading = sheet.read(&chart, &mut operator).unwrap();
     let sent = sent_since(&sim, before);
     assert_eq!(sent[..3], ["IS 1", "MT", "GP"]);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     sheet.release().unwrap();
     dtp70.close().unwrap();
     assert_clean(&sim);
@@ -870,7 +705,21 @@ fn a_dead_session_sends_nothing_more() {
     assert_eq!(sent_count(&sim), before);
     assert_clean(&sim);
 
-    // A new session after the power cycle: EP at the initialisation, then GP.
+    // A new session after the power cycle, the sheet still in the rollers: EP at the
+    // initialisation ejects it, then a hold grips the next sheet with GP.
+    let sim = SimulatedInstrument::builder().gripped(Sheet::letter_calibration()).build();
+    let mut dtp70 = start(&sim, Options::default());
+    assert_eq!(count(&sim.recording().command_texts(), "EP"), 1);
+    assert_eq!(sim.state().rollers, Rollers::Open);
+    let before = sent_count(&sim);
+    let sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
+    assert_eq!(sent_since(&sim, before), ["IS 1", "MT", "GP"]);
+    assert_eq!(sim.state().rollers, Rollers::GrippingSheet);
+    sheet.release().unwrap();
+    dtp70.close().unwrap();
+    assert_clean(&sim);
+
+    // A reply lost at a session's start: the start fails at MN, nothing more is sent.
     let sim = SimulatedInstrument::new();
     sim.inject(Trigger::next(Mnemonic::Mn), Injection::DropReply);
     assert_eq!(
@@ -932,7 +781,7 @@ fn no_eject_at_the_initialisation() {
     let page = sent_since(&sim, before);
     assert_eq!(page[..3], ["IS 1", "MT", "GP"]);
     assert_eq!(count(&page, "EP"), 1);
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     let before = sent_count(&sim);
     dtp70.close().unwrap();
     assert_eq!(count(&sent_since(&sim, before), "EP"), 0);
@@ -1016,7 +865,7 @@ fn the_trigger_modes() {
     assert_eq!(waits, 3);
     let reading = sheet.read(&chart, &mut operator).unwrap();
     sheet.release().unwrap();
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     // Or the operator's trigger, in the same mode.
     let mut operator = TestOperator { trigger_after: Some(2), ..TestOperator::default() };
     let before = sent_count(&sim);
@@ -1164,7 +1013,7 @@ fn an_led_that_fails_is_not_used_again() {
     let mut dtp70 = start(&sim, Options::default());
     let chart = letter(&dtp70);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
-    assert!(patch_error(&reading, 0) < PATCH_TOLERANCE);
+    assert_patches_match(&reading, 0);
     dtp70.close().unwrap();
     assert_eq!(sim.recording().count(Mnemonic::Is), 1);
     assert_clean(&sim);
