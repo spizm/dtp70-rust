@@ -9,8 +9,8 @@
 //! `exchange` (the host's writes and reads, carrying out a frame with what the injections
 //! do, the button hold, happenings at a time), `allow_list` (the driver's command forms,
 //! written out apart from its own types), `firmware` (parsing a command, queries, settings
-//! and moves), `optics` (the lamp and what the aperture sees) and `streams` (the three
-//! measurement streams and their records).
+//! and moves), `optics` (the lamp and what the measuring spot sees) and `streams` (the
+//! three measurement streams and their records).
 
 mod allow_list;
 mod exchange;

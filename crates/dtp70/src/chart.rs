@@ -70,10 +70,13 @@ pub const MAX_HALF_WIDTH: Millimetres = Millimetres::new(112.5);
 /// Tolerance of the zero and unit tests on the grid's arguments, mm.
 const GEOMETRY_EPSILON: Millimetres = Millimetres::new(1e-3);
 
-/// The measuring aperture, mm: a reading averages a spot this wide. The value the
-/// driver's numerics use (patch windows, edge scans); the vendor specifies a spot of
-/// 3.2 mm diameter.
-pub(crate) const APERTURE: Millimetres = Millimetres::new(3.4);
+/// Diameter of the measuring spot, mm: a reading averages what lies within it.
+pub(crate) const APERTURE: Millimetres = Millimetres::new(3.2);
+
+/// Margin added to the measuring spot in the patch windows and the limits of the alignment
+/// offsets, mm: a choice of the driver, not a property of the instrument (spot and margin
+/// together 3.4 mm).
+pub(crate) const APERTURE_MARGIN: Millimetres = Millimetres::new(0.2);
 
 /// How far right of the white plaque the centre line of a sheet lies, mm (the instrument
 /// feeds sheets centred; holds to about 0.5 mm on the unit).
@@ -125,17 +128,20 @@ impl ChartGrid {
     }
 }
 
-/// The patch window of a row scan: the patch width less the aperture and the
-/// `HeadSlowdown` and `PatchExclusion` tolerances. A chart whose window is not above 0
-/// cannot be read (check 11), and the row head speed is set from it.
+/// The patch window of a row scan: the patch width less the measuring spot and its margin
+/// and the `HeadSlowdown` and `PatchExclusion` tolerances. A chart whose window is not
+/// above 0 cannot be read (check 11), and the row head speed is set from it.
 #[must_use]
 pub(crate) fn patch_window(patch_width: Millimetres, tolerances: &Tolerances) -> Millimetres {
-    patch_width - APERTURE - tolerances.head_slowdown() - tolerances.patch_exclusion()
+    patch_width
+        - (APERTURE + APERTURE_MARGIN)
+        - tolerances.head_slowdown()
+        - tolerances.patch_exclusion()
 }
 
 /// The error for a patch width that leaves no window for the readings.
 pub(crate) const fn no_patch_window(patch_width: Millimetres, window: Millimetres) -> ChartError {
-    ChartError::NoPatchWindow { patch_width, window, aperture: APERTURE }
+    ChartError::NoPatchWindow { patch_width, window, aperture: APERTURE, margin: APERTURE_MARGIN }
 }
 
 /// The nominal x of the sheet's centre line in instrument mm: the white plaque's head X
@@ -862,7 +868,8 @@ mod tests {
         assert!(matches!(error, ChartError::NoPatchWindow { .. }));
         assert!(reason(&error).starts_with(
             "the patch width leaves no window for readings with the HeadSlowdown and \
-             PatchExclusion tolerances (patch width - 3.4 mm aperture - both must be above 0)"
+             PatchExclusion tolerances (patch width - 3.2 mm spot - 0.2 mm margin - both must be \
+             above 0)"
         ));
         // 10 mm patches leave 3.6 mm; with PatchExclusion as well, nothing.
         assert!(Chart::check(&letter_grid(), &tolerances).is_ok());

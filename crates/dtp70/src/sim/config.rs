@@ -102,10 +102,10 @@ impl Default for Constants {
     }
 }
 
-/// How the optics turn what is under the aperture into counts.
+/// How the optics turn what is under the measuring spot into counts.
 ///
 /// A reading of a channel is `dark + lit x drift x R / plaque x (white - dark)` counts:
-/// `R` the reflectance under the 3.4 mm aperture (or at a fixed location), `plaque` the
+/// `R` the reflectance under the 3.2 mm spot (or at a fixed location), `plaque` the
 /// plaque's reflectance, `white` the plaque's counts, `lit` 1 with the lamp on and 0 off,
 /// `drift` = 1 - [`Self::lamp_drift_per_second`] x the seconds since the lamp changed
 /// state.
@@ -124,7 +124,7 @@ pub struct Optics {
     /// Reflectance at the backer check position, `ML 3` (0.05, a black backer; the unit's
     /// backer reads white, about 0.92).
     pub backer: f64,
-    /// Reflectance seen where no sheet is under the aperture.
+    /// Reflectance seen where no sheet is under the measuring spot.
     pub beyond_sheet: f64,
     /// Fraction of its light the lamp loses per second after it changes state.
     pub lamp_drift_per_second: f64,

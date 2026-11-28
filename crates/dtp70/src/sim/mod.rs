@@ -3,7 +3,8 @@
 //! [`SimulatedInstrument`] answers on the wire, in frames and packets, as the unit does:
 //! the identity and factory constants, the settings, grip and eject, head moves, the lamp
 //! with its timer, drift and temperature, the LED, the button, the events, and the three
-//! measurement streams rendered from a printed [`Sheet`] seen through the 3.4 mm aperture.
+//! measurement streams rendered from a printed [`Sheet`] seen through the 3.2 mm measuring
+//! spot.
 //! Time is virtual: [`Clock::sleep`] advances it, every command takes its simulated time,
 //! and a read waits on the virtual clock for the frame it gets; nothing really sleeps.
 //! It records every frame it receives ([`Recording`], with the reference sequence's text

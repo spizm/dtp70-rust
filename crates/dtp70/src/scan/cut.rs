@@ -2,11 +2,11 @@
 //!
 //! One row scan (`MS`) gives the row's samples in time order, each with the chart x it
 //! was read at and its reflectance. Each column gets a window in chart x: the patch,
-//! shrunk on each side by half the 3.4 mm aperture (so that the measured spot lies wholly
-//! on the patch), by half the head travel from one reading to the next (a reading is
-//! taken while the head moves) and by half the `PatchExclusion` tolerance. On a left to
-//! right row the windows are shifted by the forward offset the page alignment measured.
-//! The samples strictly inside a window are the column's run.
+//! shrunk on each side by half the measuring spot and its margin, 3.2 + 0.2 mm (so that
+//! the spot lies wholly on the patch), by half the head travel from one reading to the
+//! next (a reading is taken while the head moves) and by half the `PatchExclusion`
+//! tolerance. On a left to right row the windows are shifted by the forward offset the
+//! page alignment measured. The samples strictly inside a window are the column's run.
 //!
 //! Each sample of a run is weighted by a triangle, `h - |x - c|` (`c` the window's
 //! centre, `h` its half width): largest at the patch centre and 0 at the window's edges.
@@ -16,7 +16,7 @@
 
 use std::ops::Range;
 
-use crate::chart::APERTURE;
+use crate::chart::{APERTURE, APERTURE_MARGIN};
 use crate::spectral::{PerBand, Spectrum};
 use crate::units::{Band, Millimetres};
 
@@ -100,18 +100,18 @@ pub(crate) fn samples_differ(sample: &Spectrum, neighbour: &Spectrum) -> bool {
 /// keeps its place, so it does not shift the later columns.
 #[must_use]
 pub(crate) fn find_runs(windows: &RowWindows, sample_x: &[Millimetres]) -> Vec<Option<Run>> {
-    let half_aperture = APERTURE * 0.5;
+    let half_spot_and_margin = (APERTURE + APERTURE_MARGIN) * 0.5;
     let mut search = 0..sample_x.len();
     let forward_row = match (sample_x.first(), sample_x.last()) {
         (Some(first), Some(last)) if sample_x.len() > 1 => last > first,
         _ => false,
     };
     let mut window_lo = windows.grid_left
-        + half_aperture
+        + half_spot_and_margin
         + windows.reading_step / 2.0
         + windows.patch_exclusion / 2.0;
     let mut window_hi = windows.grid_left + windows.pitch
-        - half_aperture
+        - half_spot_and_margin
         - windows.reading_step / 2.0
         - windows.patch_exclusion / 2.0;
     if forward_row {

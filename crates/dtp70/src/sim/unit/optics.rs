@@ -1,9 +1,10 @@
 //! The lamp and the optics: the lamp's state, timer, drift and usage, the lamp at a
-//! stream's start, what the aperture sees on the sheet or at a fixed location, and the
-//! counts that makes.
+//! stream's start, what the measuring spot sees on the sheet or at a fixed location, and
+//! the counts that makes.
 
 use std::time::Duration;
 
+use crate::chart::APERTURE;
 use crate::geometry::{InstrumentFrame, Offset, Point};
 use crate::protocol::command::Location;
 use crate::sim::sheet::{Reflectance, Sheet};
@@ -13,11 +14,12 @@ use crate::units::Band;
 
 use super::{HeadPosition, Unit};
 
-/// Half the side of the measuring aperture's sampling grid, in steps: points at
-/// (i x 1.7 / 6, j x 1.7 / 6) mm from the centre, -6 <= i, j <= 6, within a circle of 6
-/// steps (a 3.4 mm aperture). The offsets are computed as `i * 1.7 / 6.0`, in that order:
-/// another order moves counts by a last bit, and with them the snapshot
-/// `tests/fixtures/letter-replay.txt`.
+/// Half the side of the measuring spot's sampling grid, in steps: points at
+/// (i x r / 6, j x r / 6) mm from the centre, `r` the spot's radius (half of
+/// [`APERTURE`], 1.6 mm), -6 <= i, j <= 6, within a circle of 6 steps. The spot is the
+/// instrument's, without the margin the driver adds to it. The offsets are computed as
+/// `i * r / 6.0`, in that order: another order moves counts by a last bit, and with them
+/// the snapshot `tests/fixtures/letter-replay.txt`.
 const APERTURE_STEPS: i32 = 6;
 
 impl Unit {
@@ -89,11 +91,13 @@ impl Unit {
         )
     }
 
-    /// The mean reflectance under the aperture centred at head position `head`.
+    /// The mean reflectance under the measuring spot centred at head position `head`.
     pub(super) fn aperture(&self, head: HeadPosition) -> Reflectance {
         let view = self.gripped_sheet().map(Sheet::view);
         let centre = self.head_point(head);
         let beyond = self.optics.beyond_sheet;
+        let radius_mm = (APERTURE * 0.5).get();
+        let steps = f64::from(APERTURE_STEPS);
         // Each band's sum is taken over the sample points in this order, from 0.
         let mut sums = PerBand::<f64>::default();
         let mut points = 0_u32;
@@ -105,8 +109,11 @@ impl Unit {
                 points += 1;
                 // What the sample point sees: a surface of the sheet, nothing without one.
                 if let Some(view) = view {
-                    let sample =
-                        centre + Offset::new(f64::from(i) * 1.7 / 6.0, f64::from(j) * 1.7 / 6.0);
+                    let sample = centre
+                        + Offset::new(
+                            f64::from(i) * radius_mm / steps,
+                            f64::from(j) * radius_mm / steps,
+                        );
                     let surface = view.surface(view.paper_point(sample));
                     for band in Band::ALL {
                         sums[band] += view.reflectance(surface, band, beyond);
@@ -123,7 +130,7 @@ impl Unit {
     }
 
     /// The reflectance a reading sees in every band at head position `head`: a fixed
-    /// location's own, else the sheet's under the aperture.
+    /// location's own, else the sheet's under the measuring spot.
     pub(super) fn seen(&self, head: HeadPosition) -> Reflectance {
         match self.location {
             Some(Location::DarkReference) => {

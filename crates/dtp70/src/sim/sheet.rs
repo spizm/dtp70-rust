@@ -358,7 +358,7 @@ impl Sheet {
     }
 }
 
-/// What an aperture sample point sees on the sheet.
+/// What a sample point of the measuring spot sees on the sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Surface {
     /// Off the sheet: the surface behind it.
