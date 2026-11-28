@@ -79,7 +79,7 @@ of what can be read: a chart is written only after its `.ti2` has been read back
 sheet's grid has passed `Chart::check`. It opens no instrument. `dtp70 target` (the CLI's
 `target` module) does the same for a target printed without bars: it adds the target's
 measured geometry to the `.ti2` ArgyllCMS ships for it and checks the result with
-`Chart::check_patches`.
+`Chart::check` and `ChartAlignment::Patches`.
 
 ## 3. The driver crate, by layer
 
@@ -105,8 +105,8 @@ internal, and what a user needs of them is re-exported at the crate root.
 | `session` | crate | Session start, identity and initialisation, LED, button, trigger wait, page start (lamp temperature, grip) and finish (lamp off, eject), the clean-up of a failed page, abort checks, close |
 | `spectral` | pub | Pure maths: stream records, raw counts to reflectance, calibration maths, health and UV/backer evaluation. `Spectrum` |
 | `calibration` | crate | Calibration constants read at start-up (`LoadedConstants`, re-exported); stationary and moving scans with the lamp clock; full and mid-page calibration; lamp cool-down; `CalibrationInfo` (re-exported) |
-| `chart` | pub | `ChartGrid` (what the caller describes) and `Chart` (validated geometry): the grid checks, bar layout; for a chart without bars, `PatchLayout` (each cell's expected level near 540 nm, the clear paper left of each row) and, in `chart::patches` (pure), the choice of the patch edges that stand in for the bars |
-| `align` | crate | Alignment scans, the edge rule, the coordinate mapping from chart mm to ticks, per-row offsets; the marks are the bars' first segments or the patches `chart::patches` chose, scanned with the same windows and rule |
+| `chart` | pub | `ChartGrid` and `ChartAlignment` (what the caller describes: the grid, and bars or a `PatchLayout` of each cell's expected level near 540 nm and the clear paper left of each row) and `Chart` (validated geometry with its alignment): the grid checks, the bar layout, the choice of the patch edges that stand in for bars (`chart::patches`, pure) and the marks the alignment reads, bars and patches alike (`chart::marks`, pure) |
+| `align` | crate | Alignment scans, the edge rule, the coordinate mapping from chart mm to ticks, per-row offsets, all at the marks the chart gives (`chart::marks`), whatever is printed beside its grid |
 | `scan` | crate | The page read: row head speed, row loop, run-up fit, sample checks, gaps, rescans, patch cutting (pure, `scan::cut`), MinReads, the error exit. `SheetReading` and `ReadInfo` (re-exported; a failed read's `ReadInfo` keeps what the read found up to the failure, the alignment's scans and offsets included) |
 | `device` | crate | `Dtp70<T, C>`, the public face: start (or `open_usb`), identity, constants, options, chart check, the operator's head moves (`move_head_to_cleaning_position`, `ML 04`, and `park_head`, `ML 00`), `hold_sheet` giving a `HeldSheet` guard that reads and releases (and ejects, best-effort, when dropped, unless its last read failed: that read's error exit has ejected already), close |
 | `sim` (feature `sim`) | pub | `SimulatedInstrument`: implements `Transport` and `Clock` with virtual time. Answers as the unit does, renders a chart for the scans, records every frame it receives, can inject faults |

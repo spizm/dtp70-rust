@@ -10,7 +10,6 @@ use crate::cli::TargetArgs;
 use crate::console::Console;
 use crate::error::{CliError, InputError};
 use crate::files;
-use crate::target::Mounting;
 
 /// `dtp70 target`: reads the target's `.ti2`, makes its DTP70 chart, checks
 /// every sheet as `dtp70 read` does before it opens the instrument, and
@@ -37,7 +36,7 @@ pub(crate) fn target<K: Console>(args: &TargetArgs, console: &mut K) -> Result<(
     let text = files::read_text(&args.source).map_err(InputError::File)?;
     let source = Document::parse(&text)
         .map_err(|error| InputError::Chart { path: args.source.clone(), error: error.into() })?;
-    let mounting = Mounting { grid_top: args.grid_top, grid_left: args.grid_left };
+    let mounting = args.mounting();
     let document = args
         .target
         .chart(&source, mounting)
@@ -58,15 +57,16 @@ pub(crate) fn target<K: Console>(args: &TargetArgs, console: &mut K) -> Result<(
     files::write_atomically(chart_path, ti2.as_bytes()).map_err(CliError::NotWritten)?;
     console.say(&format!(
         "Wrote {chart} ({patches} patches of the {name}, read without alignment bars).\n\
-         Feed the target R end first, printed side up, on a carrier sheet: its grid's top \
-         {top:.1} mm from the carrier's leading edge, its left edge {left:.1} mm from the \
-         carrier's centre line, square to the carrier.\n\
+         Feed the target {feeding}, on a carrier sheet: its grid's top {top:.1} mm from \
+         the carrier's leading edge, its left edge {left:.1} mm from the carrier's centre \
+         line, square to the carrier.\n\
          Then read it with: dtp70 read {chart} RESULT.ti3\n",
         chart = chart_path.display(),
         patches = chart.patches().len(),
         name = args.target.name(),
-        top = args.grid_top.get(),
-        left = args.grid_left.get(),
+        feeding = args.target.feeding(),
+        top = mounting.grid_top.get(),
+        left = mounting.grid_left.get(),
     ));
     Ok(())
 }

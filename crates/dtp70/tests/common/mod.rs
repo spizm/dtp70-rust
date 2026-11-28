@@ -79,7 +79,7 @@ pub(crate) fn start(sim: &SimulatedInstrument, options: Options) -> SimDtp70 {
 
 /// The Letter chart, checked for the session.
 pub(crate) fn letter(dtp70: &SimDtp70) -> Chart {
-    dtp70.check_chart(&letter_grid()).unwrap()
+    dtp70.check_chart(&letter_grid(), &dtp70::ChartAlignment::Bars).unwrap()
 }
 
 /// The largest difference of a band of a real patch from the synthetic chart of `shift`.

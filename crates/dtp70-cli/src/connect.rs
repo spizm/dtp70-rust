@@ -111,7 +111,7 @@ mod simulated {
             .map(|(index, patch)| match patch.expected_xyz {
                 // A chart without bars is aligned on its patches' expected level near
                 // 540 nm: printed at that level, the simulated read aligns as on paper.
-                Some(xyz) if sheet.layout.is_some() => {
+                Some(xyz) if !sheet.has_bars() => {
                     grey_of(Xyz { y: xyz.linear_srgb_green(), ..xyz })
                 }
                 Some(xyz) => grey_of(xyz),
@@ -120,7 +120,7 @@ mod simulated {
             .collect();
         let steps = grid.steps.max(1);
         let printed = PrintedChart::grid(grid.passes, grid.steps);
-        let printed = if sheet.layout.is_some() { printed.without_bars() } else { printed };
+        let printed = if sheet.has_bars() { printed } else { printed.without_bars() };
         Some(
             printed
                 .pitch(ChartOffset::from_xy(

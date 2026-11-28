@@ -14,7 +14,7 @@ use log::{debug, info, warn};
 
 use crate::align::AlignmentDivisor;
 use crate::calibration::{CalibrationConstants, LoadedConstants, load_constants};
-use crate::chart::{Chart, ChartGrid, PatchLayout};
+use crate::chart::{Chart, ChartAlignment, ChartGrid};
 use crate::error::{ChartError, Error, OptionError, SheetError};
 use crate::instrument::Instrument;
 use crate::mechanism::{Busy, CleaningPosition, Refusal, Sheet};
@@ -198,42 +198,26 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         self.last_read.as_ref()
     }
 
-    /// Checks a chart grid for this instrument: its geometry, and with the scale factors
-    /// loaded, that its bars lie within the head's travel. Sends nothing.
+    /// Checks a chart grid, with what is printed beside it, for this instrument: its
+    /// geometry, with the scale factors loaded that its bars (without bars, its grid) lie
+    /// within the head's travel, and for a chart without bars the choice of the edges
+    /// that stand in for them ([`Chart::check`]). Sends nothing.
     ///
     /// # Errors
     ///
     /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
     /// that fails.
-    pub fn check_chart(&self, grid: &ChartGrid) -> Result<Chart, ChartError> {
-        self.validate_chart(grid, None)
-    }
-
-    /// Checks a chart grid printed without alignment bars for this instrument: its
-    /// geometry, with the scale factors loaded that the grid lies within the head's
-    /// travel, and the choice of the edges that stand in for the bars from `layout`
-    /// ([`Chart::check_patches`]). Sends nothing.
-    ///
-    /// # Errors
-    ///
-    /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
-    /// that fails.
-    pub fn check_patch_chart(
+    pub fn check_chart(
         &self,
         grid: &ChartGrid,
-        layout: &PatchLayout,
+        alignment: &ChartAlignment,
     ) -> Result<Chart, ChartError> {
-        self.validate_chart(grid, Some(layout))
-    }
-
-    /// The checks of [`Dtp70::check_chart`] and [`Dtp70::check_patch_chart`]: check 10
-    /// only with the scale factors loaded.
-    fn validate_chart(
-        &self,
-        grid: &ChartGrid,
-        layout: Option<&PatchLayout>,
-    ) -> Result<Chart, ChartError> {
-        Chart::validate(grid, layout, &self.options.tolerances, self.constants.scale.as_ref().ok())
+        Chart::validate(
+            grid,
+            alignment,
+            &self.options.tolerances,
+            self.constants.scale.as_ref().ok(),
+        )
     }
 
     /// Holds a sheet for reading: waits for the trigger [`Options::trigger`] asks for,

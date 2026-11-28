@@ -10,7 +10,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
 use super::scan::{AxisLength, scan_direction, scan_for_edge};
-use crate::chart::{APERTURE, APERTURE_MARGIN, Chart, ChartOffset, ChartPoint, RowEdges};
+use crate::chart::{APERTURE, APERTURE_MARGIN, Chart, ChartOffset, ChartPoint, XCheck};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::protocol::command::{AlignmentScan, ScanDirection};
@@ -143,57 +143,6 @@ fn measured_offset(result: &Result<Millimetres, Error>) -> Option<Millimetres> {
     }
 }
 
-/// Where the checks before a row are made.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RowMarks {
-    /// Where the Y check starts: on the previous row's centre line, at the bar centre
-    /// where it ended or at the centre of the chosen column.
-    y_start: ChartPoint,
-    /// The X check, if made.
-    x_check: Option<XCheck>,
-}
-
-/// The X check before a row.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct XCheck {
-    /// Where to move first: `None` to scan from where the Y check left the head (the bar
-    /// centre, or the first column's centre), else the centre of the row's first cell.
-    start: Option<ChartPoint>,
-    /// Where the edge should be, chart x.
-    expected_x: Millimetres,
-}
-
-impl RowMarks {
-    /// The checks before row `row` of `chart`, the previous row having ended at
-    /// `row_end` (a bar centre on its centre line).
-    fn of(chart: &Chart, row: usize, row_end: ChartPoint) -> Self {
-        let expected_x = chart.x_reference_edge();
-        let Some(plan) = chart.patch_plan() else {
-            // The bars, every row: the bar where the previous row ended, and on even rows
-            // the left bar's outer edge.
-            return Self {
-                y_start: row_end,
-                x_check: row.is_multiple_of(2).then_some(XCheck { start: None, expected_x }),
-            };
-        };
-        // The plan has an entry for every row from row 1; the fallback, the first column
-        // without an X check, is never taken.
-        let edges = row
-            .checked_sub(1)
-            .and_then(|index| plan.rows.get(index))
-            .copied()
-            .unwrap_or(RowEdges { y_column: 0, x_check: false });
-        let y_start = ChartPoint::from_xy(chart.column_centre_x(edges.y_column), row_end.y);
-        let x_check = edges.x_check.then(|| XCheck {
-            start: (edges.y_column != 0).then(|| {
-                ChartPoint::from_xy(chart.column_centre_x(0), row_end.y + chart.pitch_y())
-            }),
-            expected_x,
-        });
-        Self { y_start, x_check }
-    }
-}
-
 /// The alignment before row `row` (1 or more), the previous row having ended at
 /// `row_end`, the bar centre on its centre line.
 ///
@@ -221,10 +170,10 @@ pub(crate) fn align_before_row<T: Transport, C: Clock>(
     row_end: ChartPoint,
     boundary_y: Millimetres,
 ) -> RowAlignment {
-    let marks = RowMarks::of(chart, row, row_end);
+    let marks = chart.row_marks(row, row_end);
     info!(
         " Row alignment before row {row}: move to the {}, AS T->B (Y){}",
-        if chart.has_bars() { "bar" } else { "patch boundary" },
+        marks.y_mark,
         if marks.x_check.is_some() { ", AS R->L (X)" } else { "" }
     );
     let mut offsets = RowOffsets::default();

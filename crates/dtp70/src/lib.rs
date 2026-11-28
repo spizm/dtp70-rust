@@ -19,7 +19,7 @@
 //!
 //! ```no_run
 //! use dtp70::usb::DeviceSelector;
-//! use dtp70::{ChartGrid, ChartOffset, ChartPoint, Dtp70, NoOperator, Options};
+//! use dtp70::{ChartAlignment, ChartGrid, ChartOffset, ChartPoint, Dtp70, NoOperator, Options};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! // The Letter calibration sheet: 14 x 6 patches of 10 mm.
@@ -35,7 +35,7 @@
 //!
 //! let mut dtp70 = Dtp70::open_usb(&DeviceSelector::Only, Options::default())?;
 //! println!("{} {:?}", dtp70.identity().model, dtp70.identity().serial_number);
-//! let chart = dtp70.check_chart(&grid)?;
+//! let chart = dtp70.check_chart(&grid, &ChartAlignment::Bars)?;
 //!
 //! // The default trigger starts at once; the operator is asked whether to abort.
 //! let mut operator = NoOperator;
@@ -90,7 +90,9 @@ mod test_support;
 pub use calibration::{
     BackerCheck, CalibrationConstants, CalibrationInfo, HealthCheck, LoadedConstants, UvFilterCheck,
 };
-pub use chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PatchGrid, PatchLayout};
+pub use chart::{
+    Chart, ChartAlignment, ChartGrid, ChartOffset, ChartPoint, PatchGrid, PatchLayout,
+};
 pub use device::{Dtp70, HeldSheet};
 pub use error::{
     AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, ChartSide, Constant,

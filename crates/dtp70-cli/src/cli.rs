@@ -342,14 +342,6 @@ pub struct ToleranceSetting {
 /// `--patch-size`'s default as the help shows it and clap parses it: the number of mm.
 static DEFAULT_PATCH_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_PATCH.get().to_string());
 
-/// The default `--grid-top` of `dtp70 target`, as clap shows it.
-static DEFAULT_GRID_TOP_TEXT: LazyLock<String> =
-    LazyLock::new(|| Mounting::RECOMMENDED.grid_top.get().to_string());
-
-/// The default `--grid-left` of `dtp70 target`, as clap shows it.
-static DEFAULT_GRID_LEFT_TEXT: LazyLock<String> =
-    LazyLock::new(|| Mounting::RECOMMENDED.grid_left.get().to_string());
-
 /// `--margin`'s default as the help shows it and clap parses it: the number of mm.
 static DEFAULT_MARGIN_TEXT: LazyLock<String> = LazyLock::new(|| DEFAULT_MARGIN.get().to_string());
 
@@ -646,28 +638,35 @@ pub struct TargetArgs {
     pub chart: PathBuf,
 
     /// The grid's top edge from the leading edge of the sheet fed, mm
-    #[arg(
-        long,
-        value_name = "MM",
-        value_parser = parse_millimetres,
-        default_value = DEFAULT_GRID_TOP_TEXT.as_str()
-    )]
-    pub grid_top: Millimetres,
+    ///
+    /// By default the target's recommended mounting: 40 for i1-scan-1.4.
+    #[arg(long, value_name = "MM", value_parser = parse_millimetres)]
+    pub grid_top: Option<Millimetres>,
 
     /// The grid's left edge from the centre line of the sheet fed, mm
-    /// (negative: left of it); the default centres the grid
-    #[arg(
-        long,
-        value_name = "MM",
-        value_parser = parse_millimetres,
-        allow_hyphen_values = true,
-        default_value = DEFAULT_GRID_LEFT_TEXT.as_str()
-    )]
-    pub grid_left: Millimetres,
+    /// (negative: left of it)
+    ///
+    /// By default the target's recommended mounting, the grid centred: -76.2
+    /// for i1-scan-1.4.
+    #[arg(long, value_name = "MM", value_parser = parse_millimetres, allow_hyphen_values = true)]
+    pub grid_left: Option<Millimetres>,
 
     /// Replace CHART if it exists
     #[arg(short, long)]
     pub force: bool,
+}
+
+impl TargetArgs {
+    /// Where the grid lies on the sheet fed: the target's recommended
+    /// mounting, unless `--grid-top` or `--grid-left` says otherwise.
+    #[must_use]
+    pub fn mounting(&self) -> Mounting {
+        let recommended = self.target.recommended_mounting();
+        Mounting {
+            grid_top: self.grid_top.unwrap_or(recommended.grid_top),
+            grid_left: self.grid_left.unwrap_or(recommended.grid_left),
+        }
+    }
 }
 
 /// `dtp70 info`.

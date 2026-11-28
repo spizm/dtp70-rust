@@ -283,16 +283,16 @@ values, expected XYZ) and its keywords, with `DESCRIPTOR`, `ORIGINATOR` and
 `XY_PASS_INCREMENT`, `XY_STEP_INCREMENT`, `DTP70_ALIGNMENT "PATCHES"` and
 `DTP70_LEFT_MARGIN`. The source must be the target's: 18 steps (the letters
 A to R) of 16 passes (the numbers 1 to 16), one patch at each location from
-A1 to R16, with `XYZ_` fields; anything else is refused with what does not
-match (exit status 3). Before it is written, the chart is read back as
+A1 to R16 as the file's own index patterns spell them, with `XYZ_` fields;
+anything else is refused with what does not match (exit status 3). Before it is written, the chart is read back as
 `dtp70 read` reads it and put through the driver's checks, which refuse a
 mounting that leaves less than the 30.5 mm leader. `CHART.ti2` is not
 replaced unless `--force` is given.
 
 | Option | Meaning |
 |---|---|
-| `--grid-top MM` | The grid's top edge from the leading edge of the sheet fed; 40 by default |
-| `--grid-left MM` | The grid's left edge from the sheet's centre line, negative to the left; -76.2 (the grid centred) by default |
+| `--grid-top MM` | The grid's top edge from the leading edge of the sheet fed; by default the target's recommended mounting (40 for `i1-scan-1.4`) |
+| `--grid-left MM` | The grid's left edge from the sheet's centre line, negative to the left; by default the recommended mounting (-76.2 for `i1-scan-1.4`, the grid centred) |
 | `-f`, `--force` | Replace `CHART.ti2` if it exists |
 
 **The i1 Scan Target.** Its grid is 16 patches of 27 points (9.525 mm)

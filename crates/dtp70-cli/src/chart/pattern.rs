@@ -243,7 +243,7 @@ pub(super) enum IndexOrder {
 
 /// The two patterns of a chart and how they combine.
 #[derive(Debug)]
-pub(super) struct LocationScheme {
+pub(crate) struct LocationScheme {
     pub(super) pass: IndexPattern,
     pub(super) step: IndexPattern,
     pub(super) order: IndexOrder,
@@ -251,10 +251,19 @@ pub(super) struct LocationScheme {
 
 impl LocationScheme {
     /// The sort key of a location name: pass index times the step pattern's
-    /// index count, plus the step index. The right-hand part of the name is
-    /// the longest tail the right-hand pattern's digits can spell. `None` if
-    /// the name does not parse.
+    /// index count, plus the step index. `None` if the name does not parse.
     pub(super) fn sort_key(&self, location: &str) -> Option<u64> {
+        let (pass_index, step_index) = self.indexes(location)?;
+        u64::try_from(pass_index)
+            .ok()?
+            .checked_mul(u64::try_from(self.step.index_count).ok()?)?
+            .checked_add(u64::try_from(step_index).ok()?)
+    }
+
+    /// The pass and step indexes (from 0) a location name spells. The
+    /// right-hand part of the name is the longest tail the right-hand
+    /// pattern's digits can spell. `None` if the name does not parse.
+    pub(crate) fn indexes(&self, location: &str) -> Option<(usize, usize)> {
         let (left, right) = match self.order {
             IndexOrder::PassThenStep => (&self.pass, &self.step),
             IndexOrder::StepThenPass => (&self.step, &self.pass),
@@ -272,14 +281,10 @@ impl LocationScheme {
         let split = chars.len() - tail;
         let right_index = right.index(chars.get(split..)?)?;
         let left_index = left.index(chars.get(..split)?)?;
-        let (pass_index, step_index) = match self.order {
+        Some(match self.order {
             IndexOrder::PassThenStep => (left_index, right_index),
             IndexOrder::StepThenPass => (right_index, left_index),
-        };
-        u64::try_from(pass_index)
-            .ok()?
-            .checked_mul(u64::try_from(self.step.index_count).ok()?)?
-            .checked_add(u64::try_from(step_index).ok()?)
+        })
     }
 }
 

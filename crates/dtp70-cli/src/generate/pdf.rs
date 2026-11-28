@@ -50,6 +50,10 @@ const FIRST_PAGE: i32 = 5;
 /// Objects per page: the page and its content stream.
 const OBJECTS_PER_PAGE: i32 = 2;
 
+/// Millimetres per point (1/72 in): the unit of the PDFs written here, and of the grids
+/// of targets laid out in points.
+pub(crate) const MM_PER_POINT: f64 = 25.4 / 72.0;
+
 /// A length or position in PDF points (1/72 in), in the `f32` pdf-writer takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Points(f32);

@@ -163,7 +163,7 @@ fn layout() -> PatchLayout {
 /// One sheet held, read with the target's grid and layout and released on `sim`.
 fn read(sim: &SimulatedInstrument) -> SheetReading {
     let mut dtp70 = start(sim, Options::default());
-    let chart = dtp70.check_patch_chart(&grid(), &layout()).unwrap();
+    let chart = dtp70.check_chart(&grid(), &dtp70::ChartAlignment::Patches(layout())).unwrap();
     assert!(!chart.has_bars());
     let mut operator = NoOperator;
     let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
@@ -253,7 +253,7 @@ fn the_bar_layout_finds_no_marks_on_it() {
     // bars' outer edge lies on plain paper.
     let sim = SimulatedInstrument::builder().sheet(mounted_target(Placement::default())).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70.check_chart(&grid()).unwrap();
+    let chart = dtp70.check_chart(&grid(), &dtp70::ChartAlignment::Bars).unwrap();
     read_error(&mut dtp70, &chart);
 }
 
@@ -265,7 +265,7 @@ fn a_layout_without_edges_is_refused_before_anything_is_sent() {
     // Every cell at the same level: no patch of row 0 has a lighter one below it.
     let flat = PatchLayout::new(vec![Some(0.1); COLS * ROWS], vec![Millimetres::new(25.0); ROWS]);
     assert_eq!(
-        dtp70.check_patch_chart(&grid(), &flat).unwrap_err(),
+        dtp70.check_chart(&grid(), &dtp70::ChartAlignment::Patches(flat.clone())).unwrap_err(),
         ChartError::NoTopEdgePatch { side: dtp70::ChartSide::Left, max_level: 0.4 }
     );
     assert_eq!(sent_count(&sim), before);
@@ -279,7 +279,7 @@ fn a_bare_target_is_refused_for_its_leader() {
     let sim = SimulatedInstrument::builder().sheet(bare_target()).build();
     let dtp70 = start(&sim, Options::default());
     assert!(matches!(
-        dtp70.check_patch_chart(&grid_at(BARE_LEFT, BARE_TOP), &layout()),
+        dtp70.check_chart(&grid_at(BARE_LEFT, BARE_TOP), &dtp70::ChartAlignment::Patches(layout())),
         Err(ChartError::LeaderTooShort { .. })
     ));
 }
@@ -291,7 +291,12 @@ fn a_top_edge_scan_that_starts_in_the_grid_finds_no_edge() {
     // rather than take an edge between two rows.
     let sim = SimulatedInstrument::builder().sheet(bare_target()).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70.check_patch_chart(&grid_at(BARE_LEFT, BARE_TOP + 12.0), &layout()).unwrap();
+    let chart = dtp70
+        .check_chart(
+            &grid_at(BARE_LEFT, BARE_TOP + 12.0),
+            &dtp70::ChartAlignment::Patches(layout()),
+        )
+        .unwrap();
     let error = read_error(&mut dtp70, &chart);
     assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
 }
@@ -324,7 +329,7 @@ fn a_probe_over_a_darker_row_is_never_used() {
         (0..4).flat_map(|col| (0..3).map(move |row| Some(level(row, col)))).collect(),
         vec![Millimetres::new(25.0); 3],
     );
-    let chart = dtp70.check_patch_chart(&grid, &layout).unwrap();
+    let chart = dtp70.check_chart(&grid, &dtp70::ChartAlignment::Patches(layout.clone())).unwrap();
     let error = read_error(&mut dtp70, &chart);
     assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
     // It stops in the page alignment, the chart not found: not later, a row off.

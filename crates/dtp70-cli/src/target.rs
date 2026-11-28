@@ -14,7 +14,8 @@ use dtp70::Millimetres;
 use thiserror::Error;
 
 use crate::cgats::{Cell, Document, Keyword, Table};
-use crate::chart::TARGET_INSTRUMENT;
+use crate::chart::{TARGET_INSTRUMENT, count_keyword, location_scheme};
+use crate::generate::pdf::MM_PER_POINT;
 use crate::generate::xy;
 
 /// A target `dtp70 target` knows.
@@ -30,35 +31,53 @@ pub enum TargetKind {
     I1Scan14,
 }
 
-/// One point, mm: the unit of the target's printed grid.
-const POINT: f64 = 25.4 / 72.0;
-
-/// The i1 Scan Target 1.4 fed R end first, printed side up: the numbers 1 to
-/// 16 across the feed (passes, left to right), the letters A to R along it
-/// (steps, R at the leading edge, so the steps run toward it).
-mod i1 {
-    use super::POINT;
-
-    /// Passes: the numbers.
-    pub(super) const PASSES: usize = 16;
-    /// Steps: the letters.
-    pub(super) const STEPS: usize = 18;
-    /// The pitch across the feed, mm: 27 points, as Argyll's `.cht` for the
-    /// target has it; 9.514 mm measured on a 300 dpi scan of one target.
-    pub(super) const PITCH_X: f64 = 27.0 * POINT;
-    /// The pitch along the feed, mm: 34 points; 11.987 mm measured.
-    pub(super) const PITCH_Y: f64 = 34.0 * POINT;
-    /// The rows (from the leading edge, R first) beside which the paper left
-    /// of the grid is clear: R to H. On the target measured, 28.4 mm of paper
-    /// lie left of the grid.
-    pub(super) const CLEAR_ROWS: usize = 11;
-    /// Clear paper left of the grid beside rows R to H, mm: the target's 28.4
-    /// less a margin for trimming.
-    pub(super) const CLEAR_MARGIN: f64 = 25.0;
-    /// Clear paper left of the grid beside rows G to A, mm: the title's
-    /// nearest stroke is 5.0 mm from the grid on the target measured.
-    pub(super) const TITLE_MARGIN: f64 = 4.5;
+/// How a target's grid lies when it is fed, and what lies beside it: what `dtp70
+/// target` adds to the target's own `.ti2`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TargetGeometry {
+    /// The target's name.
+    name: &'static str,
+    /// Passes (`PASSES_IN_STRIPS2`), across the feed.
+    passes: usize,
+    /// Steps per pass (`STEPS_IN_PASS`), along the feed.
+    steps: usize,
+    /// The pitch across the feed, mm.
+    pitch_x: f64,
+    /// The pitch along the feed, mm.
+    pitch_y: f64,
+    /// Whether the passes run right to left as the target is fed.
+    passes_reversed: bool,
+    /// Whether the steps run toward the leading edge as the target is fed.
+    steps_reversed: bool,
+    /// The clear paper left of the grid, mm, per run of rows from the leading edge:
+    /// (rows, margin), the runs adding up to `steps`.
+    left_margins: &'static [(usize, f64)],
+    /// Where the grid lies on the sheet fed when the target is mounted as recommended.
+    recommended: Mounting,
+    /// How the target is fed, as the operator is told.
+    feeding: &'static str,
 }
+
+/// The i1 Scan Target 1.4 fed R end first, printed side up: the numbers 1 to 16 across
+/// the feed (passes, left to right), the letters A to R along it (steps, R at the leading
+/// edge, so the steps run toward it). Measured on a 300 dpi scan of one target: pitches
+/// 9.514 and 11.987 mm (27 and 34 points, as Argyll's `.cht` for it has them); 28.4 mm of
+/// paper left of the grid beside rows R to H (25 mm kept, for trimming), the title's
+/// nearest stroke 5.0 mm from the grid beside rows G to A (4.5 mm kept). Recommended
+/// mounting: the grid top 40 mm from the leading edge, as `dtp70 chart` lays its own
+/// charts out, and the grid centred (16 passes of 27 points are 6 inches, 152.4 mm).
+const I1_SCAN_1_4: TargetGeometry = TargetGeometry {
+    name: "Eye-One (i1) Scan Target 1.4",
+    passes: 16,
+    steps: 18,
+    pitch_x: 27.0 * MM_PER_POINT,
+    pitch_y: 34.0 * MM_PER_POINT,
+    passes_reversed: false,
+    steps_reversed: true,
+    left_margins: &[(11, 25.0), (7, 4.5)],
+    recommended: Mounting { grid_top: Millimetres::new(40.0), grid_left: Millimetres::new(-76.2) },
+    feeding: "R end first, printed side up",
+};
 
 /// Where the target's grid lies on the sheet fed, mm.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,14 +87,6 @@ pub struct Mounting {
     /// The grid's left edge from the sheet's centre line (negative: left of
     /// it).
     pub grid_left: Millimetres,
-}
-
-impl Mounting {
-    /// The recommended mounting: the grid top 40 mm from the leading edge,
-    /// as `dtp70 chart` lays its own charts out, and the grid centred (16
-    /// passes of 27 points are 6 inches, 152.4 mm).
-    pub const RECOMMENDED: Self =
-        Self { grid_top: Millimetres::new(40.0), grid_left: Millimetres::new(-76.2) };
 }
 
 /// The target's `.ti2` is not the one `dtp70 target` expects.
@@ -93,12 +104,29 @@ pub enum TargetError {
 }
 
 impl TargetKind {
+    /// The target's layout.
+    const fn geometry(self) -> &'static TargetGeometry {
+        match self {
+            Self::I1Scan14 => &I1_SCAN_1_4,
+        }
+    }
+
     /// The target's name.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::I1Scan14 => "Eye-One (i1) Scan Target 1.4",
-        }
+        self.geometry().name
+    }
+
+    /// Where the grid lies when the target is mounted as recommended.
+    #[must_use]
+    pub const fn recommended_mounting(self) -> Mounting {
+        self.geometry().recommended
+    }
+
+    /// How the target is fed, such as "R end first, printed side up".
+    #[must_use]
+    pub const fn feeding(self) -> &'static str {
+        self.geometry().feeding
     }
 
     /// The DTP70 chart of the target mounted as `mounting` says, from the
@@ -109,29 +137,28 @@ impl TargetKind {
     ///
     /// [`TargetError::NotTheTarget`] if `source` is not that `.ti2`.
     pub fn chart(self, source: &Document, mounting: Mounting) -> Result<Document, TargetError> {
+        let geometry = self.geometry();
         let not_it = |reason: String| TargetError::NotTheTarget { target: self.name(), reason };
         if source.identifier != "CTI2" {
             return Err(not_it(format!("it starts with {}, not CTI2", source.identifier)));
         }
         let table = source.first_table().ok_or_else(|| not_it("it has no table".into()))?;
-        check_i1(table).map_err(not_it)?;
+        geometry.check_source(table).map_err(not_it)?;
 
-        let left_margins: Vec<String> = (0..i1::STEPS)
-            .map(|row| if row < i1::CLEAR_ROWS { i1::CLEAR_MARGIN } else { i1::TITLE_MARGIN })
-            .map(|margin| format!("{margin}"))
+        let left_margins: Vec<String> = geometry
+            .left_margins
+            .iter()
+            .flat_map(|&(rows, margin)| std::iter::repeat_n(format!("{margin}"), rows))
             .collect();
-        // XY_ORIGIN is the centre of A1: number 1 at the left, A the last row.
-        let mm = Millimetres::new;
-        let origin_x = mounting.grid_left + mm(i1::PITCH_X / 2.0);
-        let origin_y = mounting.grid_top + mm(i1::PITCH_Y * (i1::STEPS as f64 - 0.5));
         let replaced = ["TARGET_INSTRUMENT", "ORIGINATOR", "DESCRIPTOR"];
+        let (origin, pass_increment, step_increment) = geometry.xy(mounting);
         let added = [
             Keyword::new("DESCRIPTOR", format!("{}, laid out for the DTP70", self.name())),
             Keyword::new("ORIGINATOR", "dtp70 target"),
             Keyword::new("TARGET_INSTRUMENT", TARGET_INSTRUMENT),
-            Keyword::new("XY_ORIGIN", xy(origin_x, origin_y)),
-            Keyword::new("XY_PASS_INCREMENT", xy(mm(i1::PITCH_X), mm(0.0))),
-            Keyword::new("XY_STEP_INCREMENT", xy(mm(0.0), mm(-i1::PITCH_Y))),
+            Keyword::new("XY_ORIGIN", origin),
+            Keyword::new("XY_PASS_INCREMENT", pass_increment),
+            Keyword::new("XY_STEP_INCREMENT", step_increment),
             Keyword::new("DTP70_ALIGNMENT", "PATCHES"),
             Keyword::new("DTP70_LEFT_MARGIN", left_margins.join(" ")),
         ];
@@ -154,52 +181,68 @@ impl TargetKind {
     }
 }
 
-/// Whether `table` is the i1 Scan Target 1.4's: 18 steps of 16 passes,
-/// letters for the steps and numbers for the passes, every location from A1
-/// to R16 once, and the expected XYZ. The reason if not.
-fn check_i1(table: &Table) -> Result<(), String> {
-    let keyword_is = |name: &str, wanted: &str| {
-        let value = table.keyword(name).map(str::trim);
-        if value == Some(wanted) {
+impl TargetGeometry {
+    /// The `XY_ORIGIN`, `XY_PASS_INCREMENT` and `XY_STEP_INCREMENT` values of the grid
+    /// mounted as `mounting` says. The origin is the centre of the first patch in reading
+    /// order (pass 0, step 0), which a reversed index puts at the far end of its axis; a
+    /// reversed index's increment is negative.
+    fn xy(&self, mounting: Mounting) -> (String, String, String) {
+        let mm = Millimetres::new;
+        let first = |count: usize, reversed: bool| if reversed { count as f64 - 0.5 } else { 0.5 };
+        let signed = |pitch: f64, reversed: bool| if reversed { -pitch } else { pitch };
+        let origin = xy(
+            mounting.grid_left + mm(self.pitch_x * first(self.passes, self.passes_reversed)),
+            mounting.grid_top + mm(self.pitch_y * first(self.steps, self.steps_reversed)),
+        );
+        (
+            origin,
+            xy(mm(signed(self.pitch_x, self.passes_reversed)), mm(0.0)),
+            xy(mm(0.0), mm(signed(self.pitch_y, self.steps_reversed))),
+        )
+    }
+
+    /// Whether `table` is this target's: its steps and passes, the expected XYZ, and one
+    /// patch at every location of the grid, read with the table's own index patterns
+    /// (`STRIP_INDEX_PATTERN`, `PATCH_INDEX_PATTERN`, `INDEX_ORDER`). The reason if not.
+    fn check_source(&self, table: &Table) -> Result<(), String> {
+        let count_is = |name: &str, wanted: usize| match count_keyword(table, name, usize::MAX) {
+            Some(count) if count == wanted => Ok(()),
+            _ => Err(format!("{name} is {:?}, not \"{wanted}\"", table.keyword(name))),
+        };
+        count_is("STEPS_IN_PASS", self.steps)?;
+        count_is("PASSES_IN_STRIPS2", self.passes)?;
+        for field in ["SAMPLE_ID", "XYZ_X", "XYZ_Y", "XYZ_Z"] {
+            if table.field_index(field).is_none() {
+                return Err(format!("it has no {field} field"));
+            }
+        }
+        let location = table
+            .field_index("SAMPLE_LOC")
+            .ok_or_else(|| "it has no SAMPLE_LOC field".to_owned())?;
+        let scheme = location_scheme(table).map_err(|error| error.to_string())?;
+        let mut seen = vec![false; self.passes * self.steps];
+        for row in table.rows() {
+            let name = row.get(location).and_then(Cell::as_text).unwrap_or_default();
+            let cell = scheme
+                .indexes(&name)
+                .filter(|&(pass, step)| pass < self.passes && step < self.steps)
+                .map(|(pass, step)| pass * self.steps + step)
+                .ok_or_else(|| format!("it has a patch at '{name}'"))?;
+            match seen.get_mut(cell) {
+                Some(slot) if !*slot => *slot = true,
+                _ => return Err(format!("it has two patches at '{name}'")),
+            }
+        }
+        if seen.iter().all(|&seen| seen) {
             Ok(())
         } else {
-            Err(format!("{name} is {value:?}, not \"{wanted}\""))
-        }
-    };
-    keyword_is("STEPS_IN_PASS", "18")?;
-    keyword_is("PASSES_IN_STRIPS2", "16")?;
-    keyword_is("INDEX_ORDER", "PATCH_THEN_STRIP")?;
-    keyword_is("PATCH_INDEX_PATTERN", "A-Z, A-Z")?;
-    for field in ["SAMPLE_ID", "XYZ_X", "XYZ_Y", "XYZ_Z"] {
-        if table.field_index(field).is_none() {
-            return Err(format!("it has no {field} field"));
+            Err(format!(
+                "it has {} patches, not one at each of its {} locations",
+                table.rows().len(),
+                seen.len()
+            ))
         }
     }
-    let location =
-        table.field_index("SAMPLE_LOC").ok_or_else(|| "it has no SAMPLE_LOC field".to_owned())?;
-    let mut seen = vec![false; i1::PASSES * i1::STEPS];
-    for row in table.rows() {
-        let name = row.get(location).and_then(Cell::as_text).unwrap_or_default();
-        let cell = i1_cell(&name).ok_or_else(|| format!("it has a patch at '{name}'"))?;
-        match seen.get_mut(cell) {
-            Some(slot) if !*slot => *slot = true,
-            _ => return Err(format!("it has two patches at '{name}'")),
-        }
-    }
-    if seen.iter().all(|&seen| seen) {
-        Ok(())
-    } else {
-        Err(format!("it has {} patches, not one at each of A1 to R16", table.rows().len()))
-    }
-}
-
-/// The index of an i1 location, `A1` to `R16`: letter major.
-fn i1_cell(location: &str) -> Option<usize> {
-    let mut chars = location.chars();
-    let letter = chars.next().filter(char::is_ascii_uppercase)?;
-    let step = usize::from(u8::try_from(letter).ok()? - b'A');
-    let number: usize = chars.as_str().parse().ok()?;
-    (step < i1::STEPS && (1..=i1::PASSES).contains(&number)).then(|| step * i1::PASSES + number - 1)
 }
 
 /// The text of a `.ti2` laid out as `ArgyllCMS`'s `ref/i1_RGB_Scan_1.4.ti2` (its

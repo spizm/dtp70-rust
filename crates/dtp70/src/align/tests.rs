@@ -12,7 +12,7 @@ use super::window::{
     EdgeScan, EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
 };
 use super::*;
-use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE};
+use crate::chart::{Chart, ChartAlignment, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE};
 use crate::error::{AbortSource, AlignmentAxis, AlignmentError, CalibrationError, Error};
 use crate::geometry::Point;
 use crate::instrument::Instrument;
@@ -42,7 +42,13 @@ fn letter_sheet(x_mm: f64, y_mm: f64, rotation_deg: f64) -> Sheet {
 /// A page as the read prepares it: the sheet gripped, the scale and the chart's Y
 /// ceiling set, reverse moves allowed.
 fn page(sim: &SimulatedInstrument, grid: &ChartGrid) -> (SimInstrument, Chart) {
-    let chart = Chart::check_for_instrument(grid, &Tolerances::default(), &unit_scale()).unwrap();
+    let chart = Chart::check_for_instrument(
+        grid,
+        &ChartAlignment::Bars,
+        &Tolerances::default(),
+        &unit_scale(),
+    )
+    .unwrap();
     let mut instrument = sim.instrument(SheetAtStart::NotGripped);
     instrument.set_scale_factors(unit_scale());
     instrument.grip_sheet().unwrap();
@@ -509,7 +515,7 @@ fn windows_outside_the_limits_send_nothing() {
         window: Millimetres::new(20.0),
         kind: EdgeKind::Any,
     };
-    let probes = super::page::bar_probes(Millimetres::new(140.0), Millimetres::new(5.0));
+    let probes = crate::chart::bar_probes(Millimetres::new(140.0), Millimetres::new(5.0));
     let (result, scans) = search.search(&mut instrument, &mut NoOperator, &probes);
     let error = result.unwrap_err();
     assert!(matches!(error, Error::Alignment(AlignmentError::EdgeWindowOutsideLimits { .. })));

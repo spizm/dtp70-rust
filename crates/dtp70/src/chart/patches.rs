@@ -66,7 +66,8 @@ pub struct PatchLayout {
 impl PatchLayout {
     /// The layout from the cells' levels (pass major, `rows x cols` of them) and the clear
     /// paper left of the grid beside each row (`rows` of them). Checked against the grid
-    /// by [`Chart::check_patches`](crate::Chart::check_patches).
+    /// by [`Chart::check`](crate::Chart::check) with
+    /// [`ChartAlignment::Patches`](crate::ChartAlignment::Patches).
     #[must_use]
     pub const fn new(levels: Vec<Option<f64>>, left_margins: Vec<Millimetres>) -> Self {
         Self { levels, left_margins }
@@ -90,7 +91,7 @@ impl PatchLayout {
 }
 
 /// The alignment of a chart without bars, as [`plan`] chose it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct PatchPlan {
     /// The columns of the top-edge probes in the left half of row 0, outermost first.
     pub(crate) left_probes: Vec<usize>,

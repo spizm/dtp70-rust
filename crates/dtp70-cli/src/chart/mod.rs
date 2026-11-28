@@ -41,7 +41,7 @@ mod pattern;
 mod sheets;
 
 pub(crate) use check::SheetCheck;
-use dtp70::{ChartGrid, ChartOffset, ChartPoint, Millimetres, PatchLayout};
+use dtp70::{ChartAlignment, ChartGrid, ChartOffset, ChartPoint, Millimetres, PatchLayout};
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
 pub use sheets::Sheet;
 use thiserror::Error;
@@ -353,7 +353,7 @@ fn whole_number(value: f64, limit: usize) -> Option<usize> {
 }
 
 /// The value of a count keyword: one whole number of at least 1.
-fn count_keyword(table: &Table, name: &str, limit: usize) -> Option<usize> {
+pub(crate) fn count_keyword(table: &Table, name: &str, limit: usize) -> Option<usize> {
     let numbers = cgats::parse_numbers(table.keyword(name)?).ok()?;
     let [number] = numbers.as_slice() else { return None };
     whole_number(*number, limit)
@@ -424,11 +424,10 @@ fn pattern_keyword(
         .map_err(|_| ChartError::BadIndexPattern { keyword, pattern: pattern.to_owned() })
 }
 
-/// The patches in reading order: by location if every location parses and
-/// none repeats, else in the file's order (an error with `RANDOM_START`), as
-/// `chartread` does. Returns the order and whether it is by location.
-fn reading_order(table: &Table, patches: &[Patch]) -> Result<(Vec<usize>, bool), ChartError> {
-    let scheme = LocationScheme {
+/// The location scheme of a table: its `STRIP_INDEX_PATTERN`,
+/// `PATCH_INDEX_PATTERN` and `INDEX_ORDER`, or their defaults.
+pub(crate) fn location_scheme(table: &Table) -> Result<LocationScheme, ChartError> {
+    Ok(LocationScheme {
         pass: pattern_keyword(table, "STRIP_INDEX_PATTERN", DEFAULT_PASS_PATTERN)?,
         step: pattern_keyword(table, "PATCH_INDEX_PATTERN", DEFAULT_STEP_PATTERN)?,
         order: if table.keyword("INDEX_ORDER") == Some("PATCH_THEN_STRIP") {
@@ -436,7 +435,14 @@ fn reading_order(table: &Table, patches: &[Patch]) -> Result<(Vec<usize>, bool),
         } else {
             IndexOrder::PassThenStep
         },
-    };
+    })
+}
+
+/// The patches in reading order: by location if every location parses and
+/// none repeats, else in the file's order (an error with `RANDOM_START`), as
+/// `chartread` does. Returns the order and whether it is by location.
+fn reading_order(table: &Table, patches: &[Patch]) -> Result<(Vec<usize>, bool), ChartError> {
+    let scheme = location_scheme(table)?;
     let keys: Vec<Option<u64>> = patches.iter().map(|p| scheme.sort_key(&p.location)).collect();
     let in_file_order = || (0..patches.len()).collect::<Vec<_>>();
     if let Some(bad) = keys.iter().position(Option::is_none) {
@@ -657,7 +663,7 @@ fn derive_sheets(
             first_patch: next_patch,
             first_pass: next_pass,
             grid: geometry.grid(pass_count, steps, sheet_patches),
-            layout: None,
+            alignment: ChartAlignment::Bars,
         });
         next_patch += sheet_patches;
         next_pass += pass_count;
@@ -722,10 +728,13 @@ impl Chart {
                 return Err(ChartError::PatchesNeedXyz);
             }
             let paper_y = paper_y(table);
-            for sheet in &mut sheets {
+            // The margins are cloned for every sheet but the last, which takes them.
+            let sheet_count = sheets.len();
+            for (sheet, margins) in sheets.iter_mut().zip(std::iter::repeat_n(margins, sheet_count))
+            {
                 let cells = sheet.patches_in(&reading_order);
                 let levels = sheet_levels(&patches, cells, sheet.pass_count * steps, paper_y);
-                sheet.layout = Some(PatchLayout::new(levels, margins.clone()));
+                sheet.alignment = ChartAlignment::Patches(PatchLayout::new(levels, margins));
             }
         }
 

@@ -12,7 +12,9 @@ fn source(rows: usize) -> Document {
 
 #[test]
 fn the_i1_chart_reads_r_end_first() {
-    let document = TargetKind::I1Scan14.chart(&source(288), Mounting::RECOMMENDED).unwrap();
+    let document = TargetKind::I1Scan14
+        .chart(&source(288), TargetKind::I1Scan14.recommended_mounting())
+        .unwrap();
     let table = document.first_table().unwrap();
     assert_eq!(table.keyword("TARGET_INSTRUMENT"), Some("X-Rite DTP70"));
     assert_eq!(table.keyword("DTP70_ALIGNMENT"), Some("PATCHES"));
@@ -46,18 +48,21 @@ fn the_i1_chart_reads_r_end_first() {
 
 #[test]
 fn the_recommended_mounting_centres_the_grid() {
-    let width = i1::PASSES as f64 * i1::PITCH_X;
-    assert!((Mounting::RECOMMENDED.grid_left.get() + width / 2.0).abs() < 1e-9);
+    let width = I1_SCAN_1_4.passes as f64 * I1_SCAN_1_4.pitch_x;
+    assert!(
+        (TargetKind::I1Scan14.recommended_mounting().grid_left.get() + width / 2.0).abs() < 1e-9
+    );
 }
 
 #[test]
 fn another_file_is_refused_with_the_reason() {
-    let reason =
-        |document: &Document| match TargetKind::I1Scan14.chart(document, Mounting::RECOMMENDED) {
-            Err(TargetError::NotTheTarget { reason, .. }) => reason,
-            Ok(_) => panic!("accepted"),
-        };
-    assert_eq!(reason(&source(287)), "it has 287 patches, not one at each of A1 to R16");
+    let reason = |document: &Document| match TargetKind::I1Scan14
+        .chart(document, TargetKind::I1Scan14.recommended_mounting())
+    {
+        Err(TargetError::NotTheTarget { reason, .. }) => reason,
+        Ok(_) => panic!("accepted"),
+    };
+    assert_eq!(reason(&source(287)), "it has 287 patches, not one at each of its 288 locations");
     let text = synthetic_i1_ti2(288).replace("STEPS_IN_PASS \"18\"", "STEPS_IN_PASS \"16\"");
     assert_eq!(
         reason(&Document::parse(&text).unwrap()),
@@ -74,7 +79,10 @@ fn another_file_is_refused_with_the_reason() {
 #[test]
 fn the_mounting_must_leave_the_leader() {
     // The chart is made; the driver's check refuses a grid top under 30.5 mm.
-    let mounting = Mounting { grid_top: Millimetres::new(25.0), ..Mounting::RECOMMENDED };
+    let mounting = Mounting {
+        grid_top: Millimetres::new(25.0),
+        ..TargetKind::I1Scan14.recommended_mounting()
+    };
     let document = TargetKind::I1Scan14.chart(&source(288), mounting).unwrap();
     let chart = Chart::parse(&document.to_text().unwrap()).unwrap();
     assert!(matches!(

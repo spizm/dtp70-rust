@@ -319,10 +319,7 @@ pub(crate) fn read<C: Connect, K: Console>(
     connect.prepare(&chart, &sheets);
     let mut session = open_session(connect, console, &plan.selector, plan.options)?;
     // Now the scale constants are known, check 10 (the head's X range) runs too.
-    let checked = |sheet: &Sheet| match &sheet.layout {
-        None => session.dtp70.check_chart(&sheet.grid),
-        Some(layout) => session.dtp70.check_patch_chart(&sheet.grid, layout),
-    };
+    let checked = |sheet: &Sheet| session.dtp70.check_chart(&sheet.grid, &sheet.alignment);
     let grids = match check_grids(plan, &chart, &to_read, checked) {
         Ok(grids) => grids,
         Err(error) => {

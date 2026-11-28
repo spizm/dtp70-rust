@@ -52,7 +52,7 @@ fn small_chart_is_sorted_and_split_into_sheets() {
     assert_eq!(chart.sheet_patch_indexes(1), [0]);
     assert_eq!(chart.sheet_patch_indexes(2), [] as [usize; 0]);
     // Patch 3 of the first sheet is the cell of step (row) 1, pass (column) 1.
-    let grid = dtp70::Chart::check(&sheets[0].grid, &dtp70::Tolerances::default()).unwrap().grid();
+    let grid = sheets[0].check(&dtp70::Tolerances::default()).unwrap().grid();
     assert_eq!(grid.patch_cells().nth(3), Some((1, 1)));
     assert_eq!(chart.color_rep(), "RGB");
     assert_eq!(chart.device_fields(), [] as [String; 0]);
@@ -289,7 +289,7 @@ fn negative_increments_put_the_cells_in_sheet_order() {
         .replace("\"0 -10\"", "\"0 10\"")
         .replace("DTP70_ALIGNMENT \"PATCHES\"\n", "");
     let chart = Chart::parse(&chart_with(3, 4, &bars, |_, _| 45.0)).unwrap();
-    assert!(chart.sheets()[0].layout.is_none());
+    assert!(chart.sheets()[0].has_bars());
     assert_eq!(chart.sheet_patches(0).next().unwrap().location, "A1");
 }
 
@@ -305,16 +305,19 @@ fn a_barless_chart_gives_the_driver_its_levels() {
     };
     let margins = vec![dtp70::Millimetres::new(20.0); 4];
     let chart = Chart::parse(&chart_with(3, 4, REVERSED_STEPS, y)).unwrap();
-    let layout = chart.sheets()[0].layout.clone().unwrap();
-    assert_eq!(layout, PatchLayout::new(levels(90.0), margins.clone()));
+    let alignment = &chart.sheets()[0].alignment;
+    assert_eq!(
+        *alignment,
+        ChartAlignment::Patches(PatchLayout::new(levels(90.0), margins.clone()))
+    );
     let white = REVERSED_STEPS.to_owned() + "APPROX_WHITE_POINT \"86 80 70\"\n";
     let chart = Chart::parse(&chart_with(3, 4, &white, y)).unwrap();
-    let layout = chart.sheets()[0].layout.clone().unwrap();
-    assert_eq!(layout, PatchLayout::new(levels(80.0), margins));
+    let alignment = &chart.sheets()[0].alignment;
+    assert_eq!(*alignment, ChartAlignment::Patches(PatchLayout::new(levels(80.0), margins)));
     // One margin per row, from the leading edge.
     let per_row = REVERSED_STEPS.replace("\"20\"", "\"20 20 4.5 0\"");
     let chart = Chart::parse(&chart_with(3, 4, &per_row, y)).unwrap();
-    assert!(chart.sheets()[0].layout.is_some());
+    assert!(!chart.sheets()[0].has_bars());
 }
 
 #[test]

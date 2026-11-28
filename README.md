@@ -154,8 +154,8 @@ dtp70 [-v | -q] <command> [options]
 
 | Option | Effect |
 |---|---|
-| `--grid-top MM` | Where the target's grid starts, from the leading edge of the sheet fed (default 40) |
-| `--grid-left MM` | Where its left edge is, from the sheet's centre line (default -76.2: centred) |
+| `--grid-top MM` | Where the target's grid starts, from the leading edge of the sheet fed (default: the target's recommended mounting, 40 for the i1) |
+| `--grid-left MM` | Where its left edge is, from the sheet's centre line (default: the recommended mounting, -76.2 for the i1: centred) |
 | `-f`, `--force` | Replace an existing chart |
 
 The i1 Scan Target has too little paper ahead of its patches for the

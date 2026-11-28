@@ -1,7 +1,7 @@
 //! The page alignment, once per page: the nominal mapping from the plaque, `AF`, then the
-//! search for the marks' top edges, the rigid fit and the left mark's outer edge. On a
-//! chart without bars the marks are patches of the first row and the outer edge is the
-//! grid's left edge (`chart::patches`).
+//! search for the marks' top edges, the rigid fit and the left mark's outer edge, where the
+//! chart's page marks put them. On a chart without bars the
+//! marks are patches of the first row and the outer edge is the grid's left edge.
 
 use log::{debug, info};
 
@@ -9,7 +9,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::{ChartMapping, SubTickPosition};
 use super::scan::AxisLength;
 use super::window::{EdgeScan, EdgeWindow, WindowScan, scan_edge_window};
-use crate::chart::{Chart, ChartOffset, ChartPoint};
+use crate::chart::{Chart, ChartOffset, ChartPoint, FitAt, TopEdgeRule};
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::mechanism::MAX_SKEW;
@@ -19,10 +19,6 @@ use crate::protocol::command::Location;
 use crate::session::check_abort;
 use crate::transport::{Clock, Transport};
 use crate::units::{Millimetres, ScaleFactors, XTicks};
-
-/// The X positions the top-edge search tries per pass, in probe steps from the mark's
-/// centre.
-const TOP_EDGE_PROBE_MULTIPLES: [f64; 8] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0];
 
 /// Passes of the top-edge search (the 20 mm window, then 40 mm); the window is doubled
 /// after each. On an empty feeder the 16 scans take about 14 s from the grip to the `EP`.
@@ -75,12 +71,6 @@ pub(super) struct TopEdgeSearch<'a> {
     pub(super) window: Millimetres,
     /// The edge rule.
     pub(super) kind: EdgeKind,
-}
-
-/// The X positions the top-edge search for a bar's mark tries, in order: `centre_x + k
-/// probe_step`, k = 0, +1, -1, +2, -2, +3, -3, +4.
-pub(super) fn bar_probes(centre_x: Millimetres, probe_step: Millimetres) -> Vec<Millimetres> {
-    TOP_EDGE_PROBE_MULTIPLES.iter().map(|&multiple| centre_x + probe_step * multiple).collect()
 }
 
 impl TopEdgeSearch<'_> {
@@ -185,68 +175,6 @@ pub(crate) struct ChartSearch {
     pub location: Result<ChartLocation, Error>,
 }
 
-/// Where the rigid fit puts the two top edges along the top line.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum FitAt {
-    /// At the centres of the two marks, chart x (left, right), wherever the probe was.
-    MarkCentres(Millimetres, Millimetres),
-    /// At the probe each edge was found at.
-    Probes,
-}
-
-/// Where the page alignment looks for the chart's marks, and how.
-#[derive(Debug, Clone, PartialEq)]
-struct PageMarks {
-    /// The top-edge probes of the left and the right mark, chart x, in the order tried.
-    probes: [Vec<Millimetres>; 2],
-    /// The edge rule of the top-edge scans.
-    top_edge: EdgeKind,
-    /// Where the fit puts the top edges.
-    fit_at: FitAt,
-    /// Where the X origin's edge is expected: the left mark's outer edge at its vertical
-    /// middle, or the grid's left edge at row 0's centre line.
-    x_edge: ChartPoint,
-}
-
-impl PageMarks {
-    /// The marks of `chart`: its bars' first segments, or the patches the chart's plan
-    /// chose.
-    fn of(chart: &Chart) -> Self {
-        let mark_width = chart.pitch_x();
-        let x_edge =
-            ChartPoint::from_xy(chart.x_reference_edge(), chart.top_y() + chart.pitch_y() / 2.0);
-        match chart.patch_plan() {
-            None => {
-                let left_centre = chart.left_bar_outer_x() + mark_width / 2.0;
-                let right_centre = chart.right_bar_inner_x() + mark_width / 2.0;
-                // The first probe of each mark moves toward the grid.
-                Self {
-                    probes: [
-                        bar_probes(left_centre, mark_width / 2.0),
-                        bar_probes(right_centre, -mark_width / 2.0),
-                    ],
-                    top_edge: EdgeKind::Any,
-                    fit_at: FitAt::MarkCentres(left_centre, right_centre),
-                    x_edge,
-                }
-            }
-            // The probes the plan chose have a lighter cell below them, which is what
-            // makes FallingFromBright find no edge in a scan that starts inside the grid.
-            Some(plan) => {
-                let at = |columns: &[usize]| -> Vec<Millimetres> {
-                    columns.iter().map(|&col| chart.column_centre_x(col)).collect()
-                };
-                Self {
-                    probes: [at(&plan.left_probes), at(&plan.right_probes)],
-                    top_edge: EdgeKind::FallingFromBright,
-                    fit_at: FitAt::Probes,
-                    x_edge,
-                }
-            }
-        }
-    }
-}
-
 /// The page alignment, once per page: locates the chart from the first (black) segments
 /// of its two bars, the marks (on a chart without bars, from dark patches of its first
 /// row and the grid's left edge). Starting from `nominal` ([`nominal_mapping`]):
@@ -308,16 +236,19 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     tolerances: &Tolerances,
     progress: &mut AlignmentProgress,
 ) -> Result<ChartLocation, Error> {
-    info!(" Locating the chart{}", if chart.has_bars() { "" } else { " (no bars: patch edges)" });
+    let marks = chart.page_marks();
+    info!(" Locating the chart{}", marks.description);
     let top_y = chart.top_y();
-    let marks = PageMarks::of(chart);
     let [left_probes, right_probes] = &marks.probes;
     let mut search = TopEdgeSearch {
         divisor,
         mapping: &nominal,
         top_y,
         window: tolerances.patch_location() * 2.0,
-        kind: marks.top_edge,
+        kind: match marks.top_edge {
+            TopEdgeRule::FirstCrossing => EdgeKind::Any,
+            TopEdgeRule::FromBright => EdgeKind::FallingFromBright,
+        },
     };
 
     // 1. The top edges.

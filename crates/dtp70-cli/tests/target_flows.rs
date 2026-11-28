@@ -35,7 +35,7 @@ fn the_i1_target_is_made_and_read_without_bars() {
     assert!(said.contains("its grid's top 40.0 mm from the carrier's leading edge"), "{said}");
     let text = work.read("i1.ti2");
     let chart = Chart::parse(&text).unwrap();
-    assert!(chart.sheets()[0].layout.is_some());
+    assert!(!chart.sheets()[0].has_bars());
 
     let console = ScriptedConsole::new().start(Key::Enter);
     let read =
