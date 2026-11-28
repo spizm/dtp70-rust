@@ -5,7 +5,7 @@
 
 use log::{debug, info};
 
-use super::edge::AlignmentDivisor;
+use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::{ChartMapping, SubTickPosition};
 use super::scan::AxisLength;
 use super::window::{EdgeWindow, WindowScan, scan_edge_window};
@@ -73,6 +73,8 @@ pub(super) struct TopEdgeSearch<'a> {
     pub(super) top_y: Millimetres,
     /// The window's height: doubled after each pass and kept for the page.
     pub(super) window: Millimetres,
+    /// The edge rule.
+    pub(super) kind: EdgeKind,
 }
 
 /// The X positions the top-edge search for a bar's mark tries, in order: `centre_x + k
@@ -105,6 +107,7 @@ impl TopEdgeSearch<'_> {
                     centre: ChartPoint::from_xy(probe_x, self.top_y),
                     length: AxisLength::Y(self.window),
                     forward_offset_pair: false,
+                    kind: self.kind,
                 };
                 let outcome = scan_edge_window(instrument, self.divisor, self.mapping, window);
                 if matches!(outcome, Ok(WindowScan::Scanned(_) | WindowScan::Pair { .. })) {
@@ -296,6 +299,8 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         mapping: &nominal,
         top_y,
         window: tolerances.patch_location() * 2.0,
+        // A top edge of a chart without bars is found only from the paper above the grid.
+        kind: if chart.has_bars() { EdgeKind::Any } else { EdgeKind::FallingFromBright },
     };
 
     // 1. The top edges.
@@ -341,6 +346,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         centre: marks.x_edge,
         length: AxisLength::X(tolerances.patch_offset() * -2.0),
         forward_offset_pair: true,
+        kind: EdgeKind::Any,
     };
     let (edge, forward_offset) = match scan_edge_window(instrument, divisor, &mapping, window)? {
         WindowScan::Pair { runout, result } => {

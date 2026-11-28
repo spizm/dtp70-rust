@@ -61,6 +61,9 @@ pub(super) struct EdgeWindow {
     pub(super) length: AxisLength,
     /// Whether a right to left window is scanned as the forward-offset pair.
     pub(super) forward_offset_pair: bool,
+    /// The edge rule of a single scan (the pair has its own): [`EdgeKind::Any`], or
+    /// [`EdgeKind::FallingFromBright`] for the top edge of a chart without bars.
+    pub(super) kind: EdgeKind,
 }
 
 /// What an edge window comes to before anything is sent.
@@ -82,7 +85,7 @@ pub(super) fn plan_window(
     mechanism: &Mechanism,
     window: EdgeWindow,
 ) -> WindowPlan {
-    let EdgeWindow { centre, length, forward_offset_pair } = window;
+    let EdgeWindow { centre, length, forward_offset_pair, .. } = window;
     let (start_x, start_y) = match length {
         AxisLength::X(dx) => (centre.x - dx / 2.0, centre.y),
         AxisLength::Y(dy) => (centre.x, centre.y - dy / 2.0),
@@ -284,7 +287,7 @@ fn scan_forward_offset_pair_with_runout<T: Transport, C: Clock>(
 
 /// One edge scan over a window: planned ([`plan_window`]); if allowed, a move to its
 /// start (the forward-offset pair's 61 ticks of run-up to the right included) and the
-/// scan ([`EdgeKind::Any`]), or the pair. **Moves the head and the paper** and lights the lamp.
+/// scan (with the window's edge rule), or the pair. **Moves the head and the paper** and lights the lamp.
 pub(super) fn scan_edge_window<T: Transport, C: Clock>(
     instrument: &mut Instrument<T, C>,
     divisor: AlignmentDivisor,
@@ -305,6 +308,6 @@ pub(super) fn scan_edge_window<T: Transport, C: Clock>(
         return scan_forward_offset_pair(instrument, divisor, &mapping.scale(), steps);
     }
     let scan = AlignmentScan::new(direction, steps)?;
-    let edge = scan_for_edge(instrument, divisor, scan, 0, 0, EdgeKind::Any)?;
+    let edge = scan_for_edge(instrument, divisor, scan, 0, 0, window.kind)?;
     Ok(WindowScan::Scanned(edge))
 }

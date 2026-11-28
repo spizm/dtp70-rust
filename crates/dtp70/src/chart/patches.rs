@@ -6,9 +6,15 @@
 //! a perfect black), and how much clear paper lies left of the grid beside each row
 //! ([`PatchLayout`]). From them [`plan`] chooses, before anything is sent:
 //!
-//! - the **top-edge probes**: the centres of the dark cells of row 0, up to 8 in each
-//!   half of the row, outermost first. The top edges of two of them give the rotation and
-//!   translation, as the two marks do;
+//! - the **top-edge probes**: the centres of the cells of row 0 that are dark and whose
+//!   cell in row 1 is clearly lighter, up to 8 in each half of the row, outermost first.
+//!   The top edges of two of them give the rotation and translation, as the two marks do.
+//!   The lighter cell below is what makes a probe safe: a top-edge scan must start
+//!   brighter than its threshold (the edge rule `FallingFromBright`), and one
+//!   that starts inside row 0, short of the paper above the grid, starts on the dark cell
+//!   with only lighter cells after it, so it finds no edge rather than the boundary
+//!   between rows 0 and 1 (which a darker cell below would give, the whole chart then
+//!   read a row off);
 //! - the **X origin**: the grid's left edge at row 0's centre line, scanned as the left
 //!   mark's outer edge is. It needs the cells of row 0 within the scan's reach dark and
 //!   the paper left of the grid clear over the scan's reach;
@@ -124,7 +130,7 @@ pub(crate) fn x_origin_reach() -> Millimetres {
 ///
 /// [`ChartError::PatchLayoutSize`] if the layout does not have one level per cell and
 /// one margin per row; [`ChartError::NoTopEdgePatch`] if a half of row 0 has no dark
-/// cell; [`ChartError::NoXOrigin`] if the grid's left edge at row 0 cannot be scanned;
+/// cell with a clearly lighter cell below it; [`ChartError::NoXOrigin`] if the grid's left edge at row 0 cannot be scanned;
 /// [`ChartError::NoRowEdge`] for the first row with no usable boundary.
 pub(crate) fn plan(
     grid: PatchGrid,
@@ -144,10 +150,19 @@ pub(crate) fn plan(
     }
     let centre_x = |col: usize| left_x + pitch_x * col as f64 + pitch_x / 2.0;
 
-    // The top-edge probes: dark cells of row 0, outermost first, in each half.
+    // The top-edge probes: dark cells of row 0 with a clearly lighter cell below (any dark
+    // cell on a chart of one row), outermost first, in each half.
+    let probe_cell = |col: usize| {
+        layout.is_dark(grid, 0, col)
+            && (rows < 2
+                || matches!(
+                    (layout.level(grid, 0, col), layout.level(grid, 1, col)),
+                    (Some(top), Some(below)) if below > top && row_edge(top, below)
+                ))
+    };
     let half = cols / 2;
     let probes = |columns: &mut dyn Iterator<Item = usize>| -> Vec<Millimetres> {
-        columns.filter(|&col| layout.is_dark(grid, 0, col)).take(MAX_PROBES).map(centre_x).collect()
+        columns.filter(|&col| probe_cell(col)).take(MAX_PROBES).map(centre_x).collect()
     };
     let left_probes = probes(&mut (0..half));
     let right_probes = probes(&mut (half..cols).rev());
@@ -254,8 +269,8 @@ mod tests {
         let level = |row: usize, col: usize| match (row, col) {
             (0 | 1, 2) => 0.7,
             (0, _) => 0.1,
-            // Row 1: only column 1 differs from row 0 (0.1 against 0.6).
-            (1, 1) => 0.6,
+            // Row 1: columns 1 and 3 clearly lighter than row 0 (0.6 against 0.1).
+            (1, 1 | 3) => 0.6,
             (1, _) => 0.12,
             // Row 2 differs from row 1 everywhere; its first cell light.
             (2, 0) => 0.9,
@@ -264,15 +279,16 @@ mod tests {
         };
         let layout = layout(3, 4, 12.0, level);
         let plan = plan(grid(3, 4), mm(10.0), mm(-20.0), &layout).unwrap();
-        // Left half 0..2: columns 0, 1 at x -15, -5; right half from the right: 3 at 15.
-        assert_eq!(plan.left_probes, [mm(-15.0), mm(-5.0)]);
+        // Probes where row 1 is clearly lighter: in the left half 0..2 column 1 at x -5
+        // (column 0, dark over 0.12, is not one); from the right, column 3 at 15.
+        assert_eq!(plan.left_probes, [mm(-5.0)]);
         assert_eq!(plan.right_probes, [mm(15.0)]);
-        // Row 1 after the left to right row 0: from the right, column 1 is the first edge.
+        // Row 1 after the left to right row 0: from the right, column 3 is the first edge.
         // Row 2 after the right to left row 1: from the left, column 0 (0.12 / 0.9). No X
         // check: its first cell is light.
         assert_eq!(
             plan.rows,
-            [RowEdges { y_column: 1, x_check: false }, RowEdges { y_column: 0, x_check: false }]
+            [RowEdges { y_column: 3, x_check: false }, RowEdges { y_column: 0, x_check: false }]
         );
     }
 
@@ -285,11 +301,26 @@ mod tests {
             plan(grid(2, 3), mm(10.0), mm(0.0), &short),
             Err(ChartError::PatchLayoutSize { levels: 5, margins: 2, cells: 6, rows: 2 })
         );
-        // Every cell dark: no row edge before row 1.
+        // Every cell dark: no top-edge probe, as no cell of row 1 is lighter.
         assert_eq!(
             plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, dark)),
-            Err(ChartError::NoRowEdge { row: 1, ratio: 0.5 })
+            Err(ChartError::NoTopEdgePatch { side: ChartSide::Left, max_level: 0.4 })
         );
+        // Rows 1 and 2 alike: no row edge before row 2.
+        let two_alike = |row: usize, _: usize| if row == 0 { 0.1 } else { 0.9 };
+        assert_eq!(
+            plan(grid(3, 3), mm(10.0), mm(0.0), &layout(3, 3, 20.0, two_alike)),
+            Err(ChartError::NoRowEdge { row: 2, ratio: 0.5 })
+        );
+        // A dark cell over a darker one is no probe: a scan starting inside row 0 would
+        // find the boundary between the rows.
+        let darker_below = |row: usize, _: usize| if row == 0 { 0.3 } else { 0.02 };
+        assert!(matches!(
+            plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, darker_below)),
+            Err(ChartError::NoTopEdgePatch { .. })
+        ));
+        // A chart of one row takes any dark cell.
+        assert!(plan(grid(1, 3), mm(10.0), mm(0.0), &layout(1, 3, 20.0, dark)).is_ok());
         // A margin narrower than the X origin's reach.
         let rows = |row: usize, _: usize| if row == 0 { 0.1 } else { 0.9 };
         assert!(plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, rows)).is_ok());

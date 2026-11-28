@@ -161,8 +161,8 @@ dtp70 [-v | -q] <command> [options]
 The i1 Scan Target has too little paper ahead of its patches for the
 instrument to grip it while it reads the first row, so it is fed taped to a
 longer carrier sheet, R end first; see
-[`dtp70 target`](docs/reference.md#dtp70-target). Reading a chart without
-alignment bars has not yet been tried on the instrument.
+[`dtp70 target`](docs/reference.md#dtp70-target). It has been read this way
+on the instrument.
 
 ### Options for `read`
 

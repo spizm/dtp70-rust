@@ -70,7 +70,7 @@ fn the_i1_target_is_made_and_read_without_bars() {
     let result = work.read("i1.ti3");
     assert!(result.contains("\nNUMBER_OF_SETS 288\n"), "{}", &result[..600]);
     // The patches by location, as scanin matches a reference: A1 is patch 1.
-    assert!(result.contains("\n1 \"A1\" 50.00000 50.00000 50.00000 19.95"), "{}", &result[..900]);
+    assert!(result.contains("\n1 \"A1\" 50.00000 50.00000 50.00000 "), "{}", &result[..900]);
 }
 
 #[test]

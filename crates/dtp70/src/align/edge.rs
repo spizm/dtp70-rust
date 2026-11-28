@@ -88,6 +88,11 @@ pub(crate) enum EdgeKind {
     Falling,
     /// After any leading bright run, the first dark to bright crossing.
     Rising,
+    /// The first bright to dark crossing of a scan that starts bright (its first record
+    /// above the threshold); a scan that starts dark has none. The top edge of a chart
+    /// without bars: a scan that starts inside the grid finds no edge rather than one
+    /// between two rows.
+    FallingFromBright,
 }
 
 /// An edge the rule found.
@@ -134,6 +139,12 @@ pub(crate) fn find_edge(
     // Skip a leading run of the level the edge kind does not start from.
     let start = match kind {
         EdgeKind::Any => 0,
+        EdgeKind::FallingFromBright => {
+            if samples.first()?.level() <= threshold {
+                return None;
+            }
+            0
+        }
         EdgeKind::Falling => samples.iter().position(|sample| sample.level() > threshold)?,
         EdgeKind::Rising => samples.iter().position(|sample| sample.level() < threshold)?,
     };
@@ -223,6 +234,12 @@ mod tests {
         // A crossing that never comes back: no edge.
         let records = samples((0..30).map(|i| if i < 5 { 1000 } else { 100 }));
         assert_eq!(edge(&records, EdgeKind::Rising), None);
+        // FallingFromBright: the first bright to dark crossing of a scan that starts bright,
+        // none for one that starts dark.
+        assert!((edge_x(&records, EdgeKind::FallingFromBright) - 4.0 * 4.5).abs() < 1e-9);
+        let records = samples((0..30).map(|i| if (5..20).contains(&i) { 1000 } else { 100 }));
+        assert_eq!(edge(&records, EdgeKind::FallingFromBright), None);
+        assert!((edge_x(&records, EdgeKind::Falling) - 4.0 * 19.5).abs() < 1e-9);
     }
 
     #[test]

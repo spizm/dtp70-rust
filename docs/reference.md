@@ -306,8 +306,11 @@ printed side up**: the left margin is then clear where the X origin is taken,
 and the letter labels lie on the side the read never scans across an edge.
 `DTP70_LEFT_MARGIN` is 25 mm beside rows R to H and 4.5 mm beside G to A.
 
-22 mm of paper ahead of the grid is less than the instrument's 30.5 mm, so
-the target is fed on a **carrier**: a longer sheet (A4, or Letter with the
+22 mm of paper ahead of the grid is less than the instrument's 30.5 mm: once
+it has gripped a sheet, the instrument reads no nearer its leading edge than
+about 29 mm (Y 274 ticks after `GP`, which the driver never feeds back past),
+so the first row's top edge could not be scanned. The target is fed on a
+**carrier**: a longer sheet (A4, or Letter with the
 target overhanging its end by a few mm) with the target taped to it:
 
 - square to the carrier's edges, within 0.5 degrees (1.7 mm over the
@@ -327,8 +330,14 @@ target overhanging its end by a few mm) with the target taped to it:
   instrument takes. If they are thicker, butt a strip of paper against the
   target's leading edge instead and tape the joint at the back.
 
-*Never read on the instrument.* The chart's geometry is the target's as
-measured; its reading has been run on the simulated instrument only.
+Fed bare, the target could not be read: once it has gripped the sheet, the
+head saw row R's first patch already, and the top edge never came under it.
+Taped to a Letter carrier it was read whole, with UV excluded detected, the
+sheet turned 0.22 degrees and every row's offset within 0.45 mm. The `XY_`
+position must be within about 10 mm of where the read finds the grid along
+the feed; where it is not, the read stops at the page alignment with no edge
+or with a rotation over 1 degree, and `-vv` logs where each top-edge scan
+found its edge.
 
 ### `dtp70 read`
 
@@ -517,12 +526,20 @@ target, can be read if its `.ti2` describes it (`dtp70 target` writes such a
   one number for every row or one per row from the leading edge (labels and
   titles beside the grid are not in the `.ti2`);
 - the `XYZ_X`, `XYZ_Y` and `XYZ_Z` fields: each patch's level near 540 nm,
-  the alignment's wavelength, is taken as its expected Y over the paper's
-  (`APPROX_WHITE_POINT`'s Y, else 90).
+  the alignment's wavelength, is estimated as the green of linear sRGB from
+  its expected XYZ (D50, Bradford), over the paper's Y
+  (`APPROX_WHITE_POINT`'s Y, else 90). Y alone misjudges saturated colours: a
+  pink reads far darker at 540 nm than its Y says.
 
 The read is the same as for a chart with bars, with the marks taken from the
 patches. The top edge of the first row is found at the dark patches (level
-0.4 or less) of each half of the row, outermost first, up to 8 a side; the
+0.4 or less) of each half of the row whose patch in the second row is
+clearly lighter, outermost first, up to 8 a side, and only by a scan that
+starts lighter than it ends. A scan that starts on the paper above the grid
+finds the top edge; one that starts inside the first row, short of the paper
+(the grid nearer the leading edge than the chart says), starts on the dark
+patch with only lighter ones after it and finds no edge, so the read stops
+instead of reading the chart a row off. The
 grid's left edge at the first row's centre line, scanned both ways as the left
 bar's outer edge is, gives the X origin and the forward offset. Before each
 later row, the Y offset is measured across the boundary between that row and
@@ -534,13 +551,14 @@ from half a pitch left of the grid to half a pitch right of it, as they run
 between the bars' centres. The paper above the grid must be clear for 20 mm.
 
 Before anything is sent, the chart is refused (exit status 3) if a half of the
-first row has no dark patch, if the first row's patches within 11.6 mm of the
+first row has no dark patch with a clearly lighter patch below it, if the first row's patches within 11.6 mm of the
 grid's left edge are not all dark or the margin beside it is narrower than
 that, or if a row has no column whose boundary with the row before differs
 enough; the message names which.
 
-*Never read on the instrument:* charts without bars have been read on the
-simulated instrument only.
+*Not yet run on the instrument:* the choice of top-edge probes by the patch
+below them (the read of the i1 Scan Target above probed any dark patch of
+the first row).
 
 ## At the instrument
 

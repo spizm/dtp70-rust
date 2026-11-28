@@ -93,7 +93,9 @@ mod simulated {
     /// The chart's own grid is kept, so any chart is read where it says it
     /// is, and each patch is a neutral as light as the chart expects (a
     /// synthetic level when the chart has no expected XYZ). A chart without
-    /// alignment bars (`DTP70_ALIGNMENT "PATCHES"`) is printed without them.
+    /// alignment bars (`DTP70_ALIGNMENT "PATCHES"`) is printed without them,
+    /// each patch as light as its expected level near 540 nm, which its
+    /// alignment is chosen from.
     #[must_use]
     pub fn printed_sheet(chart: &Chart, page: usize) -> Option<Sheet> {
         printed_page(chart, page).map(|printed| Sheet::letter().with_chart(printed))
@@ -107,6 +109,11 @@ mod simulated {
             .sheet_patches(page)
             .enumerate()
             .map(|(index, patch)| match patch.expected_xyz {
+                // A chart without bars is aligned on its patches' expected level near
+                // 540 nm: printed at that level, the simulated read aligns as on paper.
+                Some(xyz) if sheet.layout.is_some() => {
+                    grey_of(Xyz { y: crate::chart::green_of(xyz), ..xyz })
+                }
                 Some(xyz) => grey_of(xyz),
                 None => synthetic_patch(index % grid.steps.max(1), index / grid.steps.max(1), 0),
             })

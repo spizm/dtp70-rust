@@ -75,31 +75,56 @@ fn area(left: f64, top: f64, width: f64, height: f64, reflectance: f64) -> Print
 /// every column; title strokes from 5 to 13 mm left of the grid beside the last seven
 /// rows.
 fn mounted_target(placement: Placement) -> Sheet {
-    let right = LEFT + PITCH_X * COLS as f64;
-    let bottom = TOP + PITCH_Y * ROWS as f64;
-    let chart = PrintedChart::grid(COLS, ROWS)
-        .without_bars()
-        .pitch(ChartOffset::new(PITCH_X, PITCH_Y))
-        .top_left_at(ChartPoint::new(LEFT, TOP))
-        .patches_from_fn(printed);
-    let mut sheet = Sheet::letter().with_chart(chart).placed(placement).with_area(area(
+    let carrier = Sheet::letter().placed(placement).with_area(area(
         LEFT - 28.4,
         TOP - 22.05,
         193.2,
         264.6,
         TARGET_PAPER,
     ));
+    printed_target(carrier, LEFT, TOP)
+}
+
+/// The target fed on its own: its paper 193.2 x 264.6 mm, centred in the feeder, the grid
+/// 22.05 mm from its leading edge and 28.4 mm from its left edge (8 mm right of the
+/// centre line).
+fn bare_target() -> Sheet {
+    let reference = Placement::default().corner;
+    // A Letter sheet's left edge at the reference placement, moved in by half the
+    // difference in width: the same centre line.
+    let corner = Point::from_xy(reference.x + Millimetres::new((215.9 - 193.2) / 2.0), reference.y);
+    let paper = Sheet::new(Millimetres::new(193.2), Millimetres::new(264.6))
+        .with_paper(flat(TARGET_PAPER))
+        .placed(Placement { corner, rotation: Angle::ZERO });
+    printed_target(paper, BARE_LEFT, BARE_TOP)
+}
+
+/// The grid's top-left corner of the bare target, mm.
+const BARE_LEFT: f64 = 28.4 - 193.2 / 2.0;
+const BARE_TOP: f64 = 22.05;
+
+/// The target's grid, labels and title printed on `sheet` with the grid's top-left
+/// corner at (`left`, `top`).
+fn printed_target(sheet: Sheet, left: f64, top: f64) -> Sheet {
+    let right = left + PITCH_X * COLS as f64;
+    let bottom = top + PITCH_Y * ROWS as f64;
+    let chart = PrintedChart::grid(COLS, ROWS)
+        .without_bars()
+        .pitch(ChartOffset::new(PITCH_X, PITCH_Y))
+        .top_left_at(ChartPoint::new(left, top))
+        .patches_from_fn(printed);
+    let mut sheet = sheet.with_chart(chart);
     for row in 0..ROWS {
-        let centre = TOP + PITCH_Y * (row as f64 + 0.5);
+        let centre = top + PITCH_Y * (row as f64 + 0.5);
         sheet = sheet.with_area(area(right + 3.5, centre - 2.0, 3.0, 4.0, INK));
     }
     for col in 0..COLS {
-        let centre = LEFT + PITCH_X * (col as f64 + 0.5);
+        let centre = left + PITCH_X * (col as f64 + 0.5);
         sheet = sheet.with_area(area(centre - 1.5, bottom + 15.6, 3.0, 2.6, INK));
     }
-    let mut y = TOP + PITCH_Y * 11.0;
+    let mut y = top + PITCH_Y * 11.0;
     while y < bottom {
-        sheet = sheet.with_area(area(LEFT - 13.0, y, 8.0, 1.5, INK));
+        sheet = sheet.with_area(area(left - 13.0, y, 8.0, 1.5, INK));
         y += 3.0;
     }
     sheet
@@ -107,11 +132,16 @@ fn mounted_target(placement: Placement) -> Sheet {
 
 /// The grid as a `.ti2`'s `XY_` keywords give it.
 fn grid() -> ChartGrid {
+    grid_at(LEFT, TOP)
+}
+
+/// The grid with its top-left corner at (`left`, `top`).
+fn grid_at(left: f64, top: f64) -> ChartGrid {
     ChartGrid {
         passes: COLS,
         steps: ROWS,
         patch_count: COLS * ROWS,
-        origin: ChartPoint::new(LEFT + PITCH_X / 2.0, TOP + PITCH_Y / 2.0),
+        origin: ChartPoint::new(left + PITCH_X / 2.0, top + PITCH_Y / 2.0),
         pass_increment: ChartOffset::new(PITCH_X, 0.0),
         pass_offset: ChartOffset::new(0.0, 0.0),
         step_increment: ChartOffset::new(0.0, PITCH_Y),
@@ -128,8 +158,13 @@ fn layout() -> PatchLayout {
 
 /// One sheet held, read and released on `sim`.
 fn read(sim: &SimulatedInstrument) -> SheetReading {
+    read_with(sim, &grid(), &layout())
+}
+
+/// One sheet held, read with `grid` and `layout` and released on `sim`.
+fn read_with(sim: &SimulatedInstrument, grid: &ChartGrid, layout: &PatchLayout) -> SheetReading {
     let mut dtp70 = start(sim, Options::default());
-    let chart = dtp70.check_patch_chart(&grid(), &layout()).unwrap();
+    let chart = dtp70.check_patch_chart(grid, layout).unwrap();
     assert!(!chart.has_bars());
     let mut operator = NoOperator;
     let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
@@ -223,11 +258,97 @@ fn a_layout_without_edges_is_refused_before_anything_is_sent() {
     let sim = SimulatedInstrument::builder().sheet(mounted_target(Placement::default())).build();
     let dtp70 = start(&sim, Options::default());
     let before = sent_count(&sim);
-    // Every cell at the same level: no row boundary differs.
+    // Every cell at the same level: no patch of row 0 has a lighter one below it.
     let flat = PatchLayout::new(vec![Some(0.1); COLS * ROWS], vec![Millimetres::new(25.0); ROWS]);
     assert_eq!(
         dtp70.check_patch_chart(&grid(), &flat).unwrap_err(),
-        ChartError::NoRowEdge { row: 1, ratio: 0.5 }
+        ChartError::NoTopEdgePatch { side: dtp70::ChartSide::Left, max_level: 0.4 }
     );
     assert_eq!(sent_count(&sim), before);
+}
+
+#[test]
+fn a_bare_target_is_refused_for_its_leader() {
+    // The target fed without a carrier: 22.05 mm of paper ahead of the grid, less than
+    // the 30.5 mm leader. After GP the head looks no nearer the leading edge than
+    // Y 274 ticks, about 29 mm, so its first row's top edge could not be scanned.
+    let sim = SimulatedInstrument::builder().sheet(bare_target()).build();
+    let dtp70 = start(&sim, Options::default());
+    assert!(matches!(
+        dtp70.check_patch_chart(&grid_at(BARE_LEFT, BARE_TOP), &layout()),
+        Err(ChartError::LeaderTooShort { .. })
+    ));
+}
+
+#[test]
+fn a_top_edge_scan_that_starts_in_the_grid_finds_no_edge() {
+    // The bare target read as if its grid were 12 mm further on: the top-edge windows,
+    // raised to where GP left the sheet, start inside its first row, and the read stops
+    // rather than take an edge between two rows.
+    let sim = SimulatedInstrument::builder().sheet(bare_target()).build();
+    let mut dtp70 = start(&sim, Options::default());
+    let chart = dtp70.check_patch_chart(&grid_at(BARE_LEFT, BARE_TOP + 12.0), &layout()).unwrap();
+    let mut operator = NoOperator;
+    let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
+    let error = sheet.read(&chart, &mut operator).unwrap_err();
+    assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
+}
+
+#[test]
+fn a_probe_over_a_darker_row_is_never_used() {
+    // A 4 x 3 chart of 10 mm patches 22 mm from the leading edge of a bare sheet, read as
+    // if 12 mm further on: the top-edge windows start inside row 0. Row 0 is 0.3 all
+    // across; below it columns 0 and 3 are darker (0.02), columns 1 and 2 lighter (0.8).
+    // A probe on column 0 would start on 0.3, fall to 0.02 at the boundary between rows 0
+    // and 1, and read the chart a row off; the plan probes columns 1 and 2 only, whose
+    // scans find no edge, and the read stops.
+    let level = |row: usize, col: usize| match (row, col) {
+        (1, 0 | 3) => 0.02,
+        (1, _) => 0.8,
+        // Rows 0 and 2.
+        _ => 0.3,
+    };
+    let (left, top) = (-20.0, 22.0);
+    let chart = PrintedChart::grid(4, 3)
+        .without_bars()
+        .pitch(ChartOffset::new(10.0, 10.0))
+        .top_left_at(ChartPoint::new(left, top))
+        .patches_from_fn(|row, col| flat(level(row, col) * TARGET_PAPER));
+    let reference = Placement::default().corner;
+    let sheet = Sheet::new(Millimetres::new(150.0), Millimetres::new(200.0))
+        .with_paper(flat(TARGET_PAPER))
+        .with_chart(chart)
+        .placed(Placement {
+            corner: Point::from_xy(
+                reference.x + Millimetres::new((215.9 - 150.0) / 2.0),
+                reference.y,
+            ),
+            rotation: Angle::ZERO,
+        });
+    let sim = SimulatedInstrument::builder().sheet(sheet).build();
+    let mut dtp70 = start(&sim, Options::default());
+    let grid = ChartGrid {
+        passes: 4,
+        steps: 3,
+        patch_count: 12,
+        origin: ChartPoint::new(left + 5.0, top + 12.0 + 5.0),
+        pass_increment: ChartOffset::new(10.0, 0.0),
+        pass_offset: ChartOffset::new(0.0, 0.0),
+        step_increment: ChartOffset::new(0.0, 10.0),
+    };
+    let layout = PatchLayout::new(
+        (0..4).flat_map(|col| (0..3).map(move |row| Some(level(row, col)))).collect(),
+        vec![Millimetres::new(25.0); 3],
+    );
+    let chart = dtp70.check_patch_chart(&grid, &layout).unwrap();
+    let mut operator = NoOperator;
+    let mut held = dtp70.hold_sheet(&mut operator).unwrap();
+    let error = held.read(&chart, &mut operator).unwrap_err();
+    assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
+    drop(held);
+    // It stops in the page alignment, the chart not found: not later, a row off.
+    let info = dtp70.last_read_info().unwrap();
+    assert_eq!(info.chart_found, None, "{info:?}");
+    assert_eq!(info.row_info, []);
+    assert_clean(&sim);
 }

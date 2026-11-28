@@ -421,11 +421,12 @@ pub enum ChartError {
         rows: usize,
     },
     /// Check 12, a chart without bars: a half of the first row has no patch known to be
-    /// dark, so the top edge cannot be found there.
+    /// dark with a clearly lighter patch below it, so the top edge cannot be found there
+    /// safely.
     #[error(
         "DTP70 chart without alignment bars: the {side} half of the first row has no patch \
-         expected to read darker than {max_level} of the paper near 540 nm, which the top \
-         edge is found on"
+         expected to read darker than {max_level} of the paper near 540 nm with a clearly \
+         lighter patch below it in the second row, which the top edge is found on"
     )]
     NoTopEdgePatch {
         /// The half of the row.

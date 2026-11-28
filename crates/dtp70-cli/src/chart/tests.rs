@@ -295,27 +295,37 @@ fn negative_increments_put_the_cells_in_sheet_order() {
 
 #[test]
 fn a_barless_chart_gives_the_driver_its_levels() {
-    // Y 9 against the default paper Y of 90 is 0.1; APPROX_WHITE_POINT sets the paper.
+    // Each patch's green_of over the default paper Y of 90; APPROX_WHITE_POINT sets the
+    // paper. The chart's patches have X = Y = Z.
     let y = |pass: usize, step: usize| if pass == 1 && step == 0 { 72.0 } else { 9.0 };
+    let grey = |v: f64| green_of(Xyz { x: v, y: v, z: v });
+    let levels = |paper: f64| -> Vec<Option<f64>> {
+        // B1 is the cell of row 3 (step 1 from the bottom), column 1.
+        (0..12).map(|cell| Some(grey(if cell == 4 + 3 { 72.0 } else { 9.0 }) / paper)).collect()
+    };
+    let margins = vec![dtp70::Millimetres::new(20.0); 4];
     let chart = Chart::parse(&chart_with(3, 4, REVERSED_STEPS, y)).unwrap();
     let layout = chart.sheets()[0].layout.clone().unwrap();
-    let mut levels = vec![Some(0.1); 12];
-    // B1 is the cell of row 3 (step 1 from the bottom), column 1.
-    levels[4 + 3] = Some(0.8);
-    let margins = vec![dtp70::Millimetres::new(20.0); 4];
-    assert_eq!(layout, PatchLayout::new(levels, margins));
+    assert_eq!(layout, PatchLayout::new(levels(90.0), margins.clone()));
     let white = REVERSED_STEPS.to_owned() + "APPROX_WHITE_POINT \"86 80 70\"\n";
     let chart = Chart::parse(&chart_with(3, 4, &white, y)).unwrap();
     let layout = chart.sheets()[0].layout.clone().unwrap();
-    let expected = PatchLayout::new(
-        (0..12).map(|cell| Some(if cell == 7 { 72.0 / 80.0 } else { 9.0 / 80.0 })).collect(),
-        vec![dtp70::Millimetres::new(20.0); 4],
-    );
-    assert_eq!(layout, expected);
+    assert_eq!(layout, PatchLayout::new(levels(80.0), margins));
     // One margin per row, from the leading edge.
     let per_row = REVERSED_STEPS.replace("\"20\"", "\"20 20 4.5 0\"");
     let chart = Chart::parse(&chart_with(3, 4, &per_row, y)).unwrap();
     assert!(chart.sheets()[0].layout.is_some());
+}
+
+#[test]
+fn the_green_of_xyz_estimates_540_nm() {
+    // D50 white keeps its Y; a pink (the i1 target's G1, nominal XYZ 41.01 28.98 32.18)
+    // has far less green than Y; a saturated red none at all.
+    let white = green_of(Xyz { x: 96.42, y: 100.0, z: 82.49 });
+    assert!((white - 100.0).abs() < 0.1, "{white}");
+    let pink = green_of(Xyz { x: 41.01, y: 28.98, z: 32.18 });
+    assert!((pink - 16.47).abs() < 0.01, "{pink}");
+    assert_eq!(green_of(Xyz { x: 40.0, y: 20.0, z: 2.0 }), 0.0);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! sent. One check of an alignment scan's end runs against a scripted reply instead: the
 //! simulated instrument always stops a scan where it was sent.
 
-use super::edge::decode_records;
+use super::edge::{EdgeKind, decode_records};
 use super::mapping::SubTickPosition;
 use super::page::{AlignmentProgress, ChartLocation, ChartSearch, TopEdgeSearch};
 use super::row::{RowCheck, correct_row_offset};
@@ -489,6 +489,7 @@ fn windows_outside_the_limits_send_nothing() {
         centre: ChartPoint::new(x, y),
         length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
+        kind: EdgeKind::Any,
     };
     // X 944 ticks.
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, vertical(106.0, 100.0));
@@ -507,6 +508,7 @@ fn windows_outside_the_limits_send_nothing() {
         mapping: &mapping,
         top_y: Millimetres::new(100.0),
         window: Millimetres::new(20.0),
+        kind: EdgeKind::Any,
     };
     let probes = super::page::bar_probes(Millimetres::new(140.0), Millimetres::new(5.0));
     let (result, scans) = search.search(&mut instrument, &mut NoOperator, &probes);
@@ -533,6 +535,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
         centre: ChartPoint::new(0.0, 40.0),
         length: AxisLength::Y(Millimetres::new(4.0)),
         forward_offset_pair: false,
+        kind: EdgeKind::Any,
     };
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, window).unwrap();
@@ -550,6 +553,7 @@ fn window_plans() {
         centre: ChartPoint::new(-75.0, 160.0),
         length: AxisLength::Y(Millimetres::new(20.0)),
         forward_offset_pair: false,
+        kind: EdgeKind::Any,
     };
     assert_eq!(
         plan_window(&nominal, mechanism, top),
@@ -577,6 +581,7 @@ fn window_plans() {
         centre: ChartPoint::new(-80.0, 165.0),
         length: AxisLength::X(Millimetres::new(-20.0)),
         forward_offset_pair: true,
+        kind: EdgeKind::Any,
     };
     assert_eq!(
         plan_window(&nominal, mechanism, outer),

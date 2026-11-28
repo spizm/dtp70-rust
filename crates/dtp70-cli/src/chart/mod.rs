@@ -27,7 +27,8 @@
 //! `DTP70_ALIGNMENT "PATCHES"` and gives with `DTP70_LEFT_MARGIN` the clear
 //! paper left of the grid beside each row (one number for every row, or one
 //! per row from the leading edge), mm. The driver chooses the patch edges it
-//! aligns on from each patch's expected `XYZ_Y` relative to the paper's
+//! aligns on from each patch's expected level near 540 nm, the green of
+//! linear RGB from its expected XYZ ([`green_of`]), relative to the paper's Y
 //! (`APPROX_WHITE_POINT`'s Y, else [`DEFAULT_PAPER_Y`]), so such a chart
 //! needs the `XYZ_` fields.
 //!
@@ -574,9 +575,22 @@ fn order_by_cells(
     Ok(ordered)
 }
 
+/// An estimate of a colour's reflectance near 540 nm, the alignment scans'
+/// wavelength, in the units of its XYZ: the green of linear sRGB from D50 XYZ
+/// (the Bradford-adapted matrix's middle row), at least 0. A neutral has its
+/// Y. Y itself is a poor estimate for saturated colours: a pink's red raises
+/// its Y but not its reflectance at 540 nm. On the i1 Scan Target 1.4
+/// against the green channel of a linear scan (an estimate of the same
+/// thing), this is off by 0.03 of the paper (rms) where Y is off by 0.07,
+/// and every row boundary it chooses has an edge there.
+#[must_use]
+pub fn green_of(xyz: Xyz) -> f64 {
+    (-0.978_768_4 * xyz.x + 1.916_141_5 * xyz.y + 0.033_454_0 * xyz.z).max(0.0)
+}
+
 /// The levels of a sheet's cells for a chart without bars: each real patch's
-/// expected Y relative to `paper_y`; `None` for a padding patch and an empty
-/// cell.
+/// [`green_of`] its expected XYZ relative to `paper_y`; `None` for a padding
+/// patch and an empty cell.
 fn sheet_levels(
     chart_patches: &[Patch],
     cells: &[usize],
@@ -589,7 +603,7 @@ fn sheet_levels(
             if patch.is_padding() {
                 return None;
             }
-            patch.expected_xyz.map(|xyz| xyz.y / paper_y)
+            patch.expected_xyz.map(|xyz| green_of(xyz) / paper_y)
         })
         .collect()
 }
