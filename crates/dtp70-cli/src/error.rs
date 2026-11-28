@@ -183,13 +183,16 @@ pub enum InputError {
         /// What does not match.
         error: TargetError,
     },
-    /// Two of the files of `dtp70 chart` are one file.
+    /// Two of the files of `dtp70 chart` or `dtp70 target` are one file.
     #[error(
-        "{first} and {second} are the same file: the patch set, the chart and the PDF must be three files",
+        "{first} and {second} are the same file: {rule}",
         first = .first.display(),
         second = .second.display()
     )]
     SameFile {
+        /// The command's rule, such as "the patch set, the chart and the PDF must be
+        /// three files".
+        rule: &'static str,
         /// One path.
         first: PathBuf,
         /// The other.

@@ -139,12 +139,7 @@ pub(crate) fn find_edge(
     // Skip a leading run of the level the edge kind does not start from.
     let start = match kind {
         EdgeKind::Any => 0,
-        EdgeKind::FallingFromBright => {
-            if samples.first()?.level() <= threshold {
-                return None;
-            }
-            0
-        }
+        EdgeKind::FallingFromBright => (samples.first()?.level() > threshold).then_some(0)?,
         EdgeKind::Falling => samples.iter().position(|sample| sample.level() > threshold)?,
         EdgeKind::Rising => samples.iter().position(|sample| sample.level() < threshold)?,
     };

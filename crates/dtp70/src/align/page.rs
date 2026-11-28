@@ -8,7 +8,7 @@ use log::{debug, info};
 use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::{ChartMapping, SubTickPosition};
 use super::scan::AxisLength;
-use super::window::{EdgeWindow, WindowScan, scan_edge_window};
+use super::window::{EdgeScan, EdgeWindow, WindowScan, scan_edge_window};
 use crate::chart::{Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentError, Error};
 use crate::instrument::Instrument;
@@ -106,8 +106,7 @@ impl TopEdgeSearch<'_> {
                 let window = EdgeWindow {
                     centre: ChartPoint::from_xy(probe_x, self.top_y),
                     length: AxisLength::Y(self.window),
-                    forward_offset_pair: false,
-                    kind: self.kind,
+                    scan: EdgeScan::Single(self.kind),
                 };
                 let outcome = scan_edge_window(instrument, self.divisor, self.mapping, window);
                 if matches!(outcome, Ok(WindowScan::Scanned(_) | WindowScan::Pair { .. })) {
@@ -186,14 +185,24 @@ pub(crate) struct ChartSearch {
     pub location: Result<ChartLocation, Error>,
 }
 
-/// Where the page alignment looks for the chart's marks.
+/// Where the rigid fit puts the two top edges along the top line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FitAt {
+    /// At the centres of the two marks, chart x (left, right), wherever the probe was.
+    MarkCentres(Millimetres, Millimetres),
+    /// At the probe each edge was found at.
+    Probes,
+}
+
+/// Where the page alignment looks for the chart's marks, and how.
 #[derive(Debug, Clone, PartialEq)]
 struct PageMarks {
     /// The top-edge probes of the left and the right mark, chart x, in the order tried.
     probes: [Vec<Millimetres>; 2],
-    /// The chart x the fit puts each top edge at: the mark's centre, or `None` for the
-    /// probe it was found at.
-    fit_x: [Option<Millimetres>; 2],
+    /// The edge rule of the top-edge scans.
+    top_edge: EdgeKind,
+    /// Where the fit puts the top edges.
+    fit_at: FitAt,
     /// Where the X origin's edge is expected: the left mark's outer edge at its vertical
     /// middle, or the grid's left edge at row 0's centre line.
     x_edge: ChartPoint,
@@ -216,15 +225,24 @@ impl PageMarks {
                         bar_probes(left_centre, mark_width / 2.0),
                         bar_probes(right_centre, -mark_width / 2.0),
                     ],
-                    fit_x: [Some(left_centre), Some(right_centre)],
+                    top_edge: EdgeKind::Any,
+                    fit_at: FitAt::MarkCentres(left_centre, right_centre),
                     x_edge,
                 }
             }
-            Some(plan) => Self {
-                probes: [plan.left_probes.clone(), plan.right_probes.clone()],
-                fit_x: [None, None],
-                x_edge,
-            },
+            // The probes the plan chose have a lighter cell below them, which is what
+            // makes FallingFromBright find no edge in a scan that starts inside the grid.
+            Some(plan) => {
+                let at = |columns: &[usize]| -> Vec<Millimetres> {
+                    columns.iter().map(|&col| chart.column_centre_x(col)).collect()
+                };
+                Self {
+                    probes: [at(&plan.left_probes), at(&plan.right_probes)],
+                    top_edge: EdgeKind::FallingFromBright,
+                    fit_at: FitAt::Probes,
+                    x_edge,
+                }
+            }
         }
     }
 }
@@ -299,8 +317,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         mapping: &nominal,
         top_y,
         window: tolerances.patch_location() * 2.0,
-        // A top edge of a chart without bars is found only from the paper above the grid.
-        kind: if chart.has_bars() { EdgeKind::Any } else { EdgeKind::FallingFromBright },
+        kind: marks.top_edge,
     };
 
     // 1. The top edges.
@@ -312,11 +329,14 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     let (right, right_probe) = log_scans(right, progress.top_edge_scans)?;
 
     // 2. The fit and the rotation limit.
-    let [left_fit_x, right_fit_x] = marks.fit_x;
+    let (left_fit_x, right_fit_x) = match marks.fit_at {
+        FitAt::MarkCentres(left_centre, right_centre) => (left_centre, right_centre),
+        FitAt::Probes => (left_probe, right_probe),
+    };
     let mut mapping = ChartMapping::fit(
         nominal.scale(),
-        ChartPoint::from_xy(left_fit_x.unwrap_or(left_probe), top_y),
-        ChartPoint::from_xy(right_fit_x.unwrap_or(right_probe), top_y),
+        ChartPoint::from_xy(left_fit_x, top_y),
+        ChartPoint::from_xy(right_fit_x, top_y),
         left,
         right,
     )
@@ -345,8 +365,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     let window = EdgeWindow {
         centre: marks.x_edge,
         length: AxisLength::X(tolerances.patch_offset() * -2.0),
-        forward_offset_pair: true,
-        kind: EdgeKind::Any,
+        scan: EdgeScan::ForwardOffsetPair,
     };
     let (edge, forward_offset) = match scan_edge_window(instrument, divisor, &mapping, window)? {
         WindowScan::Pair { runout, result } => {

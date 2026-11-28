@@ -50,7 +50,7 @@ pub const LEVEL_FLOOR: f64 = 0.05;
 
 /// Most top-edge probes in each half of row 0: the number of X positions the bar layout's
 /// search tries per pass.
-pub(crate) const MAX_PROBES: usize = 8;
+const MAX_PROBES: usize = 8;
 
 /// What a caller knows about a chart without alignment bars beyond its grid.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,10 +72,10 @@ impl PatchLayout {
         Self { levels, left_margins }
     }
 
-    /// The level of the cell at `row`, `col` of `grid`, if known and finite.
+    /// The level of the real patch at `row`, `col` of `grid`, if known and finite; none
+    /// for a padding cell.
     fn level(&self, grid: PatchGrid, row: usize, col: usize) -> Option<f64> {
-        let index = col.checked_mul(grid.rows())?.checked_add(row)?;
-        self.levels.get(index).copied().flatten().filter(|level| level.is_finite())
+        self.levels.get(grid.index(row, col)?).copied().flatten().filter(|level| level.is_finite())
     }
 
     /// Whether the cell at `row`, `col` is known to be dark.
@@ -92,11 +92,10 @@ impl PatchLayout {
 /// The alignment of a chart without bars, as [`plan`] chose it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PatchPlan {
-    /// The top-edge probes of the left half of row 0, outermost first: column centres,
-    /// chart x.
-    pub(crate) left_probes: Vec<Millimetres>,
-    /// The top-edge probes of the right half, outermost first.
-    pub(crate) right_probes: Vec<Millimetres>,
+    /// The columns of the top-edge probes in the left half of row 0, outermost first.
+    pub(crate) left_probes: Vec<usize>,
+    /// The columns of the top-edge probes in the right half, outermost first.
+    pub(crate) right_probes: Vec<usize>,
     /// The checks before row 1, 2, ...: entry `r - 1` for row `r`.
     pub(crate) rows: Vec<RowEdges>,
 }
@@ -119,7 +118,7 @@ fn row_edge(a: f64, b: f64) -> bool {
 /// How far the X origin's scans reach on each side of the grid's left edge: half the
 /// widest window `PatchOffset` allows plus half the spot. The plan holds for every
 /// `PatchOffset` the driver accepts.
-pub(crate) fn x_origin_reach() -> Millimetres {
+fn x_origin_reach() -> Millimetres {
     Millimetres::new(Tolerance::PatchOffset.range().1) + APERTURE / 2.0
 }
 
@@ -130,12 +129,12 @@ pub(crate) fn x_origin_reach() -> Millimetres {
 ///
 /// [`ChartError::PatchLayoutSize`] if the layout does not have one level per cell and
 /// one margin per row; [`ChartError::NoTopEdgePatch`] if a half of row 0 has no dark
-/// cell with a clearly lighter cell below it; [`ChartError::NoXOrigin`] if the grid's left edge at row 0 cannot be scanned;
-/// [`ChartError::NoRowEdge`] for the first row with no usable boundary.
+/// cell with a clearly lighter cell below it; [`ChartError::NoXOrigin`] if the grid's
+/// left edge at row 0 cannot be scanned; [`ChartError::NoRowEdge`] for the first row with
+/// no usable boundary.
 pub(crate) fn plan(
     grid: PatchGrid,
     pitch_x: Millimetres,
-    left_x: Millimetres,
     layout: &PatchLayout,
 ) -> Result<PatchPlan, ChartError> {
     let (rows, cols) = (grid.rows(), grid.cols());
@@ -148,7 +147,6 @@ pub(crate) fn plan(
             rows,
         });
     }
-    let centre_x = |col: usize| left_x + pitch_x * col as f64 + pitch_x / 2.0;
 
     // The top-edge probes: dark cells of row 0 with a clearly lighter cell below (any dark
     // cell on a chart of one row), outermost first, in each half.
@@ -161,11 +159,10 @@ pub(crate) fn plan(
                 ))
     };
     let half = cols / 2;
-    let probes = |columns: &mut dyn Iterator<Item = usize>| -> Vec<Millimetres> {
-        columns.filter(|&col| probe_cell(col)).take(MAX_PROBES).map(centre_x).collect()
-    };
-    let left_probes = probes(&mut (0..half));
-    let right_probes = probes(&mut (half..cols).rev());
+    let left_probes: Vec<usize> =
+        (0..half).filter(|&col| probe_cell(col)).take(MAX_PROBES).collect();
+    let right_probes: Vec<usize> =
+        (half..cols).rev().filter(|&col| probe_cell(col)).take(MAX_PROBES).collect();
     for (side, found) in [(ChartSide::Left, &left_probes), (ChartSide::Right, &right_probes)] {
         if found.is_empty() {
             return Err(ChartError::NoTopEdgePatch { side, max_level: DARK_LEVEL });
@@ -258,7 +255,7 @@ mod tests {
             |row: usize, col: usize| if (row + col).is_multiple_of(2) { 0.1 } else { 0.8 };
         let layout = layout(6, 4, 20.0, checker);
         // Row 0's dark cells: columns 0 and 2; the halves are 0..2 and 2..4.
-        let plan = plan(grid(6, 4), mm(10.0), mm(-20.0), &layout);
+        let plan = plan(grid(6, 4), mm(10.0), &layout);
         // Column 1 of row 0 is light and lies within 11.6 mm of the left edge.
         assert_eq!(plan, Err(ChartError::NoXOrigin { reach: x_origin_reach(), max_level: 0.4 }));
     }
@@ -278,11 +275,11 @@ mod tests {
             _ => unreachable!(),
         };
         let layout = layout(3, 4, 12.0, level);
-        let plan = plan(grid(3, 4), mm(10.0), mm(-20.0), &layout).unwrap();
-        // Probes where row 1 is clearly lighter: in the left half 0..2 column 1 at x -5
-        // (column 0, dark over 0.12, is not one); from the right, column 3 at 15.
-        assert_eq!(plan.left_probes, [mm(-5.0)]);
-        assert_eq!(plan.right_probes, [mm(15.0)]);
+        let plan = plan(grid(3, 4), mm(10.0), &layout).unwrap();
+        // Probes where row 1 is clearly lighter: in the left half 0..2 column 1 (column 0,
+        // dark over 0.12, is not one); from the right, column 3.
+        assert_eq!(plan.left_probes, [1]);
+        assert_eq!(plan.right_probes, [3]);
         // Row 1 after the left to right row 0: from the right, column 3 is the first edge.
         // Row 2 after the right to left row 1: from the left, column 0 (0.12 / 0.9). No X
         // check: its first cell is light.
@@ -298,39 +295,39 @@ mod tests {
         // No level per cell.
         let short = PatchLayout::new(vec![Some(0.1); 5], vec![mm(20.0); 2]);
         assert_eq!(
-            plan(grid(2, 3), mm(10.0), mm(0.0), &short),
+            plan(grid(2, 3), mm(10.0), &short),
             Err(ChartError::PatchLayoutSize { levels: 5, margins: 2, cells: 6, rows: 2 })
         );
         // Every cell dark: no top-edge probe, as no cell of row 1 is lighter.
         assert_eq!(
-            plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, dark)),
+            plan(grid(2, 3), mm(10.0), &layout(2, 3, 20.0, dark)),
             Err(ChartError::NoTopEdgePatch { side: ChartSide::Left, max_level: 0.4 })
         );
         // Rows 1 and 2 alike: no row edge before row 2.
         let two_alike = |row: usize, _: usize| if row == 0 { 0.1 } else { 0.9 };
         assert_eq!(
-            plan(grid(3, 3), mm(10.0), mm(0.0), &layout(3, 3, 20.0, two_alike)),
+            plan(grid(3, 3), mm(10.0), &layout(3, 3, 20.0, two_alike)),
             Err(ChartError::NoRowEdge { row: 2, ratio: 0.5 })
         );
         // A dark cell over a darker one is no probe: a scan starting inside row 0 would
         // find the boundary between the rows.
         let darker_below = |row: usize, _: usize| if row == 0 { 0.3 } else { 0.02 };
         assert!(matches!(
-            plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, darker_below)),
+            plan(grid(2, 3), mm(10.0), &layout(2, 3, 20.0, darker_below)),
             Err(ChartError::NoTopEdgePatch { .. })
         ));
         // A chart of one row takes any dark cell.
-        assert!(plan(grid(1, 3), mm(10.0), mm(0.0), &layout(1, 3, 20.0, dark)).is_ok());
+        assert!(plan(grid(1, 3), mm(10.0), &layout(1, 3, 20.0, dark)).is_ok());
         // A margin narrower than the X origin's reach.
         let rows = |row: usize, _: usize| if row == 0 { 0.1 } else { 0.9 };
-        assert!(plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 20.0, rows)).is_ok());
+        assert!(plan(grid(2, 3), mm(10.0), &layout(2, 3, 20.0, rows)).is_ok());
         assert!(matches!(
-            plan(grid(2, 3), mm(10.0), mm(0.0), &layout(2, 3, 11.5, rows)),
+            plan(grid(2, 3), mm(10.0), &layout(2, 3, 11.5, rows)),
             Err(ChartError::NoXOrigin { .. })
         ));
         // One column: its right half has the only cell, the left half none.
         assert_eq!(
-            plan(grid(2, 1), mm(10.0), mm(0.0), &layout(2, 1, 20.0, rows)),
+            plan(grid(2, 1), mm(10.0), &layout(2, 1, 20.0, rows)),
             Err(ChartError::NoTopEdgePatch { side: ChartSide::Left, max_level: 0.4 })
         );
         // An unknown level is never dark.
@@ -338,7 +335,7 @@ mod tests {
         unknown.levels[2] = None;
         unknown.levels[4] = None;
         assert!(matches!(
-            plan(grid(2, 3), mm(10.0), mm(0.0), &unknown),
+            plan(grid(2, 3), mm(10.0), &unknown),
             Err(ChartError::NoTopEdgePatch { side: ChartSide::Right, .. })
         ));
     }

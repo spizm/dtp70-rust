@@ -12,7 +12,7 @@
 
 mod common;
 
-use common::{PATCH_TOLERANCE, assert_clean, count, sent_count, sent_since, start};
+use common::{PATCH_TOLERANCE, SimDtp70, assert_clean, count, sent_count, sent_since, start};
 use dtp70::geometry::Point;
 use dtp70::protocol::command::Mnemonic;
 use dtp70::sim::{
@@ -20,8 +20,8 @@ use dtp70::sim::{
     Trigger,
 };
 use dtp70::{
-    Angle, Band, ChartError, ChartGrid, ChartOffset, ChartPoint, Millimetres, NoOperator, Options,
-    PatchLayout, SheetReading,
+    Angle, Band, Chart, ChartError, ChartGrid, ChartOffset, ChartPoint, Millimetres, NoOperator,
+    Options, PatchLayout, SheetReading,
 };
 
 /// Columns (passes) and rows (steps).
@@ -89,14 +89,18 @@ fn mounted_target(placement: Placement) -> Sheet {
 /// 22.05 mm from its leading edge and 28.4 mm from its left edge (8 mm right of the
 /// centre line).
 fn bare_target() -> Sheet {
+    printed_target(centred_sheet(193.2, 264.6), BARE_LEFT, BARE_TOP)
+}
+
+/// A sheet of the target's paper, `width` by `length` mm, fed centred: its left edge
+/// where a Letter sheet's is at the reference placement, moved in by half the difference
+/// in width.
+fn centred_sheet(width: f64, length: f64) -> Sheet {
     let reference = Placement::default().corner;
-    // A Letter sheet's left edge at the reference placement, moved in by half the
-    // difference in width: the same centre line.
-    let corner = Point::from_xy(reference.x + Millimetres::new((215.9 - 193.2) / 2.0), reference.y);
-    let paper = Sheet::new(Millimetres::new(193.2), Millimetres::new(264.6))
+    let corner = Point::from_xy(reference.x + Millimetres::new((215.9 - width) / 2.0), reference.y);
+    Sheet::new(Millimetres::new(width), Millimetres::new(length))
         .with_paper(flat(TARGET_PAPER))
-        .placed(Placement { corner, rotation: Angle::ZERO });
-    printed_target(paper, BARE_LEFT, BARE_TOP)
+        .placed(Placement { corner, rotation: Angle::ZERO })
 }
 
 /// The grid's top-left corner of the bare target, mm.
@@ -156,15 +160,10 @@ fn layout() -> PatchLayout {
     PatchLayout::new(levels.collect(), margins.collect())
 }
 
-/// One sheet held, read and released on `sim`.
+/// One sheet held, read with the target's grid and layout and released on `sim`.
 fn read(sim: &SimulatedInstrument) -> SheetReading {
-    read_with(sim, &grid(), &layout())
-}
-
-/// One sheet held, read with `grid` and `layout` and released on `sim`.
-fn read_with(sim: &SimulatedInstrument, grid: &ChartGrid, layout: &PatchLayout) -> SheetReading {
     let mut dtp70 = start(sim, Options::default());
-    let chart = dtp70.check_patch_chart(grid, layout).unwrap();
+    let chart = dtp70.check_patch_chart(&grid(), &layout()).unwrap();
     assert!(!chart.has_bars());
     let mut operator = NoOperator;
     let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
@@ -172,6 +171,13 @@ fn read_with(sim: &SimulatedInstrument, grid: &ChartGrid, layout: &PatchLayout) 
     sheet.release().unwrap();
     dtp70.close().unwrap();
     reading
+}
+
+/// A sheet held and read with `chart` on `dtp70`, which fails: its error.
+fn read_error(dtp70: &mut SimDtp70, chart: &Chart) -> dtp70::Error {
+    let mut operator = NoOperator;
+    let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
+    sheet.read(chart, &mut operator).unwrap_err()
 }
 
 /// The largest difference of a band of a patch from what is printed.
@@ -248,9 +254,7 @@ fn the_bar_layout_finds_no_marks_on_it() {
     let sim = SimulatedInstrument::builder().sheet(mounted_target(Placement::default())).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_chart(&grid()).unwrap();
-    let mut operator = NoOperator;
-    let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
-    assert!(sheet.read(&chart, &mut operator).is_err());
+    read_error(&mut dtp70, &chart);
 }
 
 #[test]
@@ -288,9 +292,7 @@ fn a_top_edge_scan_that_starts_in_the_grid_finds_no_edge() {
     let sim = SimulatedInstrument::builder().sheet(bare_target()).build();
     let mut dtp70 = start(&sim, Options::default());
     let chart = dtp70.check_patch_chart(&grid_at(BARE_LEFT, BARE_TOP + 12.0), &layout()).unwrap();
-    let mut operator = NoOperator;
-    let mut sheet = dtp70.hold_sheet(&mut operator).unwrap();
-    let error = sheet.read(&chart, &mut operator).unwrap_err();
+    let error = read_error(&mut dtp70, &chart);
     assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
 }
 
@@ -314,38 +316,17 @@ fn a_probe_over_a_darker_row_is_never_used() {
         .pitch(ChartOffset::new(10.0, 10.0))
         .top_left_at(ChartPoint::new(left, top))
         .patches_from_fn(|row, col| flat(level(row, col) * TARGET_PAPER));
-    let reference = Placement::default().corner;
-    let sheet = Sheet::new(Millimetres::new(150.0), Millimetres::new(200.0))
-        .with_paper(flat(TARGET_PAPER))
-        .with_chart(chart)
-        .placed(Placement {
-            corner: Point::from_xy(
-                reference.x + Millimetres::new((215.9 - 150.0) / 2.0),
-                reference.y,
-            ),
-            rotation: Angle::ZERO,
-        });
+    let sheet = centred_sheet(150.0, 200.0).with_chart(chart);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
-    let grid = ChartGrid {
-        passes: 4,
-        steps: 3,
-        patch_count: 12,
-        origin: ChartPoint::new(left + 5.0, top + 12.0 + 5.0),
-        pass_increment: ChartOffset::new(10.0, 0.0),
-        pass_offset: ChartOffset::new(0.0, 0.0),
-        step_increment: ChartOffset::new(0.0, 10.0),
-    };
+    let grid = common::grid(4, 3, 12, 10.0, left, top + 12.0);
     let layout = PatchLayout::new(
         (0..4).flat_map(|col| (0..3).map(move |row| Some(level(row, col)))).collect(),
         vec![Millimetres::new(25.0); 3],
     );
     let chart = dtp70.check_patch_chart(&grid, &layout).unwrap();
-    let mut operator = NoOperator;
-    let mut held = dtp70.hold_sheet(&mut operator).unwrap();
-    let error = held.read(&chart, &mut operator).unwrap_err();
+    let error = read_error(&mut dtp70, &chart);
     assert!(matches!(error, dtp70::Error::Alignment(dtp70::AlignmentError::NoEdge)), "{error:?}");
-    drop(held);
     // It stops in the page alignment, the chart not found: not later, a row off.
     let info = dtp70.last_read_info().unwrap();
     assert_eq!(info.chart_found, None, "{info:?}");

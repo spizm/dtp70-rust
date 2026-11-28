@@ -27,6 +27,14 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    /// The sheet's part of a chart's reading order (`first_patch` on,
+    /// `patch_count` of them): its patch indexes in its cell order. Empty if
+    /// `order` is too short.
+    #[must_use]
+    pub fn patches_in<'a>(&self, order: &'a [usize]) -> &'a [usize] {
+        order.get(self.first_patch..self.first_patch + self.patch_count).unwrap_or_default()
+    }
+
     /// The driver's check of the sheet's grid (and layout, without bars)
     /// with `tolerances`, before the instrument is opened. Sends nothing.
     ///

@@ -233,17 +233,19 @@ impl Chart {
     /// [`SHIFT_MARGIN`] or more, the best of them, if any. A shift with
     /// fewer than [`MIN_PATCHES`] cells in common gives no verdict.
     fn check_shift(&self, sheet: usize, measured: &[Xyz]) -> Option<ShiftedSheet> {
-        let page = self.sheets().get(sheet)?;
         let steps = self.steps();
-        let cells = page.patch_count.min(measured.len());
-        let order = self.reading_order().get(page.first_patch..page.first_patch + cells)?;
-        let expected = |cell: usize| {
-            let patch = self.patches().get(*order.get(cell)?)?;
-            patch.expected_xyz.map(Xyz::lightness)
-        };
+        let order = self.sheet_patch_indexes(sheet);
+        let cells = order.len().min(measured.len());
+        // L* once per cell: each is used by up to five correlations.
+        let measured: Vec<f64> = measured.iter().take(cells).map(|xyz| xyz.lightness()).collect();
+        let expected: Vec<Option<f64>> = order
+            .iter()
+            .take(cells)
+            .map(|&index| self.patches().get(index)?.expected_xyz.map(Xyz::lightness))
+            .collect();
         let correlation = |rows: isize, columns: isize| -> Option<f64> {
             let mut sums = Sums::default();
-            for (cell, reading) in measured.iter().take(cells).enumerate() {
+            for (cell, &reading) in measured.iter().enumerate() {
                 let (row, column) = (cell % steps, cell / steps);
                 let Some(row) = row.checked_add_signed(rows).filter(|&row| row < steps) else {
                     continue;
@@ -256,8 +258,8 @@ impl Chart {
                 else {
                     continue;
                 };
-                if let Some(expected) = expected(other) {
-                    sums.add(reading.lightness(), expected);
+                if let Some(&Some(expected)) = expected.get(other) {
+                    sums.add(reading, expected);
                 }
             }
             (sums.count >= MIN_PATCHES).then(|| sums.correlation())

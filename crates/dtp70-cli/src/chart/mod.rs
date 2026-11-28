@@ -28,7 +28,8 @@
 //! paper left of the grid beside each row (one number for every row, or one
 //! per row from the leading edge), mm. The driver chooses the patch edges it
 //! aligns on from each patch's expected level near 540 nm, the green of
-//! linear RGB from its expected XYZ ([`green_of`]), relative to the paper's Y
+//! linear RGB from its expected XYZ ([`Xyz::linear_srgb_green`]), relative to
+//! the paper's Y
 //! (`APPROX_WHITE_POINT`'s Y, else [`DEFAULT_PAPER_Y`]), so such a chart
 //! needs the `XYZ_` fields.
 //!
@@ -561,9 +562,7 @@ fn order_by_cells(
         if sheet.patch_count != sheet.pass_count * steps {
             return Err(ChartError::ReversedPartSheet { sheet: number + 1 });
         }
-        let patches = reading_order
-            .get(sheet.first_patch..sheet.first_patch + sheet.patch_count)
-            .unwrap_or_default();
+        let patches = sheet.patches_in(reading_order);
         for col in 0..sheet.pass_count {
             let pass = if geometry.passes_reversed() { sheet.pass_count - 1 - col } else { col };
             for row in 0..steps {
@@ -575,22 +574,9 @@ fn order_by_cells(
     Ok(ordered)
 }
 
-/// An estimate of a colour's reflectance near 540 nm, the alignment scans'
-/// wavelength, in the units of its XYZ: the green of linear sRGB from D50 XYZ
-/// (the Bradford-adapted matrix's middle row), at least 0. A neutral has its
-/// Y. Y itself is a poor estimate for saturated colours: a pink's red raises
-/// its Y but not its reflectance at 540 nm. On the i1 Scan Target 1.4
-/// against the green channel of a linear scan (an estimate of the same
-/// thing), this is off by 0.03 of the paper (rms) where Y is off by 0.07,
-/// and every row boundary it chooses has an edge there.
-#[must_use]
-pub fn green_of(xyz: Xyz) -> f64 {
-    (-0.978_768_4 * xyz.x + 1.916_141_5 * xyz.y + 0.033_454_0 * xyz.z).max(0.0)
-}
-
-/// The levels of a sheet's cells for a chart without bars: each real patch's
-/// [`green_of`] its expected XYZ relative to `paper_y`; `None` for a padding
-/// patch and an empty cell.
+/// The levels of a sheet's cells for a chart without bars: the
+/// [`Xyz::linear_srgb_green`] of each real patch's expected XYZ relative to
+/// `paper_y`; `None` for a padding patch and an empty cell.
 fn sheet_levels(
     chart_patches: &[Patch],
     cells: &[usize],
@@ -603,7 +589,7 @@ fn sheet_levels(
             if patch.is_padding() {
                 return None;
             }
-            patch.expected_xyz.map(|xyz| green_of(xyz) / paper_y)
+            patch.expected_xyz.map(|xyz| xyz.linear_srgb_green() / paper_y)
         })
         .collect()
 }
@@ -737,9 +723,7 @@ impl Chart {
             }
             let paper_y = paper_y(table);
             for sheet in &mut sheets {
-                let cells = reading_order
-                    .get(sheet.first_patch..sheet.first_patch + sheet.patch_count)
-                    .unwrap_or_default();
+                let cells = sheet.patches_in(&reading_order);
                 let levels = sheet_levels(&patches, cells, sheet.pass_count * steps, paper_y);
                 sheet.layout = Some(PatchLayout::new(levels, margins.clone()));
             }
@@ -833,10 +817,7 @@ impl Chart {
     /// exist.
     #[must_use]
     pub fn sheet_patch_indexes(&self, sheet: usize) -> &[usize] {
-        self.sheets
-            .get(sheet)
-            .and_then(|s| self.reading_order.get(s.first_patch..s.first_patch + s.patch_count))
-            .unwrap_or_default()
+        self.sheets.get(sheet).map_or_default(|s| s.patches_in(&self.reading_order))
     }
 
     /// The patches of a sheet in the sheet's cell order.

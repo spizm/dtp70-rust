@@ -206,10 +206,7 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
     /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
     /// that fails.
     pub fn check_chart(&self, grid: &ChartGrid) -> Result<Chart, ChartError> {
-        match &self.constants.scale {
-            Ok(scale) => Chart::check_for_instrument(grid, &self.options.tolerances, scale),
-            Err(_) => Chart::check(grid, &self.options.tolerances),
-        }
+        self.validate_chart(grid, None)
     }
 
     /// Checks a chart grid printed without alignment bars for this instrument: its
@@ -226,12 +223,17 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         grid: &ChartGrid,
         layout: &PatchLayout,
     ) -> Result<Chart, ChartError> {
-        match &self.constants.scale {
-            Ok(scale) => {
-                Chart::check_patches_for_instrument(grid, layout, &self.options.tolerances, scale)
-            }
-            Err(_) => Chart::check_patches(grid, layout, &self.options.tolerances),
-        }
+        self.validate_chart(grid, Some(layout))
+    }
+
+    /// The checks of [`Dtp70::check_chart`] and [`Dtp70::check_patch_chart`]: check 10
+    /// only with the scale factors loaded.
+    fn validate_chart(
+        &self,
+        grid: &ChartGrid,
+        layout: Option<&PatchLayout>,
+    ) -> Result<Chart, ChartError> {
+        Chart::validate(grid, layout, &self.options.tolerances, self.constants.scale.as_ref().ok())
     }
 
     /// Holds a sheet for reading: waits for the trigger [`Options::trigger`] asks for,

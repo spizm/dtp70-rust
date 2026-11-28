@@ -9,7 +9,7 @@ use super::page::{AlignmentProgress, ChartLocation, ChartSearch, TopEdgeSearch};
 use super::row::{RowCheck, correct_row_offset};
 use super::scan::{AxisLength, ScanRecords, alignment_scan, records_fit_scan};
 use super::window::{
-    EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
+    EdgeScan, EdgeWindow, MIN_SCAN_Y, WindowPlan, WindowScan, plan_window, scan_edge_window,
 };
 use super::*;
 use crate::chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PLAQUE_TO_CENTRE};
@@ -488,8 +488,7 @@ fn windows_outside_the_limits_send_nothing() {
     let vertical = |x: f64, y: f64| EdgeWindow {
         centre: ChartPoint::new(x, y),
         length: AxisLength::Y(Millimetres::new(20.0)),
-        forward_offset_pair: false,
-        kind: EdgeKind::Any,
+        scan: EdgeScan::Single(EdgeKind::Any),
     };
     // X 944 ticks.
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, vertical(106.0, 100.0));
@@ -534,8 +533,7 @@ fn a_window_raised_past_its_end_sends_nothing() {
     let window = EdgeWindow {
         centre: ChartPoint::new(0.0, 40.0),
         length: AxisLength::Y(Millimetres::new(4.0)),
-        forward_offset_pair: false,
-        kind: EdgeKind::Any,
+        scan: EdgeScan::Single(EdgeKind::Any),
     };
     assert_eq!(plan_window(&mapping, instrument.mechanism(), window), WindowPlan::NoEdge);
     let outcome = scan_edge_window(&mut instrument, divisor(), &mapping, window).unwrap();
@@ -552,8 +550,7 @@ fn window_plans() {
     let top = EdgeWindow {
         centre: ChartPoint::new(-75.0, 160.0),
         length: AxisLength::Y(Millimetres::new(20.0)),
-        forward_offset_pair: false,
-        kind: EdgeKind::Any,
+        scan: EdgeScan::Single(EdgeKind::Any),
     };
     assert_eq!(
         plan_window(&nominal, mechanism, top),
@@ -580,8 +577,7 @@ fn window_plans() {
     let outer = EdgeWindow {
         centre: ChartPoint::new(-80.0, 165.0),
         length: AxisLength::X(Millimetres::new(-20.0)),
-        forward_offset_pair: true,
-        kind: EdgeKind::Any,
+        scan: EdgeScan::ForwardOffsetPair,
     };
     assert_eq!(
         plan_window(&nominal, mechanism, outer),
@@ -597,7 +593,7 @@ fn window_plans() {
     assert!(matches!(plan_window(&nominal, mechanism, wide(-29.6)), WindowPlan::Scan { .. }));
     assert_eq!(plan_window(&nominal, mechanism, wide(-29.8)), WindowPlan::NoEdge);
     // As one scan the same window fits.
-    let single = EdgeWindow { forward_offset_pair: false, ..wide(-29.8) };
+    let single = EdgeWindow { scan: EdgeScan::Single(EdgeKind::Any), ..wide(-29.8) };
     assert!(matches!(plan_window(&nominal, mechanism, single), WindowPlan::Scan { .. }));
     // An empty window.
     let empty = EdgeWindow { length: AxisLength::X(Millimetres::new(0.1)), ..single };

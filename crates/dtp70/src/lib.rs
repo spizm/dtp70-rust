@@ -94,7 +94,7 @@ pub use chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PatchGrid, PatchLayou
 pub use device::{Dtp70, HeldSheet};
 pub use error::{
     AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, ChartSide, Constant,
-    Error, FatalError, MeasurementError, OptionError, ProtocolError, SheetError,
+    Error, FatalError, MeasurementError, OptionError, PrintedEdges, ProtocolError, SheetError,
 };
 pub use instrument::Instrument;
 pub use mechanism::{Mechanism, Refusal, SheetAtStart};

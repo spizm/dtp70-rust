@@ -15,6 +15,7 @@ use thiserror::Error;
 
 use crate::cgats::{Cell, Document, Keyword, Table};
 use crate::chart::TARGET_INSTRUMENT;
+use crate::generate::xy;
 
 /// A target `dtp70 target` knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -120,16 +121,17 @@ impl TargetKind {
             .map(|margin| format!("{margin}"))
             .collect();
         // XY_ORIGIN is the centre of A1: number 1 at the left, A the last row.
-        let origin_x = mounting.grid_left.get() + i1::PITCH_X / 2.0;
-        let origin_y = mounting.grid_top.get() + i1::PITCH_Y * (i1::STEPS as f64 - 0.5);
+        let mm = Millimetres::new;
+        let origin_x = mounting.grid_left + mm(i1::PITCH_X / 2.0);
+        let origin_y = mounting.grid_top + mm(i1::PITCH_Y * (i1::STEPS as f64 - 0.5));
         let replaced = ["TARGET_INSTRUMENT", "ORIGINATOR", "DESCRIPTOR"];
         let added = [
             Keyword::new("DESCRIPTOR", format!("{}, laid out for the DTP70", self.name())),
             Keyword::new("ORIGINATOR", "dtp70 target"),
             Keyword::new("TARGET_INSTRUMENT", TARGET_INSTRUMENT),
-            Keyword::new("XY_ORIGIN", format!("{origin_x:.6} {origin_y:.6}")),
-            Keyword::new("XY_PASS_INCREMENT", format!("{:.6} 0.000000", i1::PITCH_X)),
-            Keyword::new("XY_STEP_INCREMENT", format!("0.000000 {:.6}", -i1::PITCH_Y)),
+            Keyword::new("XY_ORIGIN", xy(origin_x, origin_y)),
+            Keyword::new("XY_PASS_INCREMENT", xy(mm(i1::PITCH_X), mm(0.0))),
+            Keyword::new("XY_STEP_INCREMENT", xy(mm(0.0), mm(-i1::PITCH_Y))),
             Keyword::new("DTP70_ALIGNMENT", "PATCHES"),
             Keyword::new("DTP70_LEFT_MARGIN", left_margins.join(" ")),
         ];
@@ -168,12 +170,13 @@ fn check_i1(table: &Table) -> Result<(), String> {
     keyword_is("PASSES_IN_STRIPS2", "16")?;
     keyword_is("INDEX_ORDER", "PATCH_THEN_STRIP")?;
     keyword_is("PATCH_INDEX_PATTERN", "A-Z, A-Z")?;
-    for field in ["SAMPLE_ID", "SAMPLE_LOC", "XYZ_X", "XYZ_Y", "XYZ_Z"] {
+    for field in ["SAMPLE_ID", "XYZ_X", "XYZ_Y", "XYZ_Z"] {
         if table.field_index(field).is_none() {
             return Err(format!("it has no {field} field"));
         }
     }
-    let location = table.field_index("SAMPLE_LOC").unwrap_or_default();
+    let location =
+        table.field_index("SAMPLE_LOC").ok_or_else(|| "it has no SAMPLE_LOC field".to_owned())?;
     let mut seen = vec![false; i1::PASSES * i1::STEPS];
     for row in table.rows() {
         let name = row.get(location).and_then(Cell::as_text).unwrap_or_default();
@@ -197,6 +200,56 @@ fn i1_cell(location: &str) -> Option<usize> {
     let step = usize::from(u8::try_from(letter).ok()? - b'A');
     let number: usize = chars.as_str().parse().ok()?;
     (step < i1::STEPS && (1..=i1::PASSES).contains(&number)).then(|| step * i1::PASSES + number - 1)
+}
+
+/// The text of a `.ti2` laid out as `ArgyllCMS`'s `ref/i1_RGB_Scan_1.4.ti2` (its
+/// keywords, `KEYWORD` lines and tabs) with synthetic values, its first `patches`
+/// patches (288 for all): every device value 50, and X = Y = Z dark on the R row and on
+/// number 1 of every second row from R (the rows an X check is made before), one of nine
+/// levels elsewhere, so that every row boundary of the target fed R end first has an
+/// edge. For tests and demonstrations: no patch data of the real target.
+#[cfg(any(test, feature = "simulate"))]
+#[must_use]
+pub fn synthetic_i1_ti2(patches: usize) -> String {
+    use std::fmt::Write as _;
+
+    let mut text = String::from(
+        "CTI2\t\t\t\t\t\t\t\n\t\t\t\t\t\t\t\n\
+         DESCRIPTOR \"Argyll Calibration Target chart information 2 for Eye-One Scan Target 1.4\"\n\
+         ORIGINATOR \"Argyll printtarg\"         \t\n\
+         CREATED \"Wed Sep 12 00:02:26 2007\"      \t\n\
+         KEYWORD \"TARGET_INSTRUMENT\"          \t\n\
+         TARGET_INSTRUMENT \"GretagMacbeth i1 Pro\"\t\n\
+         KEYWORD \"COLOR_REP\"          \t\nCOLOR_REP \"RGB\"          \t\n\
+         KEYWORD \"STEPS_IN_PASS\"          \t\nSTEPS_IN_PASS \"18\"          \t\n\
+         KEYWORD \"PASSES_IN_STRIPS2\"          \t\nPASSES_IN_STRIPS2 \"16\"          \t\n\
+         KEYWORD \"STRIP_INDEX_PATTERN\"          \t\n\
+         STRIP_INDEX_PATTERN \"0-9,@-9,@-9;1-999\"\t\n\
+         KEYWORD \"PATCH_INDEX_PATTERN\"          \t\n\
+         PATCH_INDEX_PATTERN \"A-Z, A-Z\"\t\n\
+         KEYWORD \"INDEX_ORDER\"          \t\nINDEX_ORDER \"PATCH_THEN_STRIP\"          \t\n\
+         KEYWORD \"SAMPLE_LOC\"          \t\n\
+         NUMBER_OF_FIELDS 8          \t\nBEGIN_DATA_FORMAT           \t\n\
+         SAMPLE_ID SAMPLE_LOC RGB_R RGB_G RGB_B XYZ_X XYZ_Y XYZ_Z    \t\n\
+         END_DATA_FORMAT           \t\n\t\n",
+    );
+    // Writing to a String cannot fail.
+    let _ = writeln!(text, "NUMBER_OF_SETS\t{patches}\t\t\t\t\t\t\nBEGIN_DATA\t\t\t\t\t\t\t");
+    let locations = (0_u32..18)
+        .zip('A'..='R')
+        .flat_map(|(letter, name)| (1_u32..=16).map(move |number| (letter, name, number)));
+    for (id, (letter, name, number)) in (1..=patches).zip(locations) {
+        // Rows from the leading edge, R first; columns from number 1.
+        let (row, col) = (17 - letter, number - 1);
+        let mut k = (row * 7 + col * 11 + (row * col) % 5) % 9;
+        if row == 0 || (col == 0 && row.is_multiple_of(2)) {
+            k %= 4;
+        }
+        let y = (0.03 + 0.1 * f64::from(k)) * 90.0;
+        let _ = writeln!(text, "{id}\t\"{name}{number}\"  \t50\t50\t50\t{y}\t{y}\t{y}");
+    }
+    text.push_str("END_DATA\t\t\t\t\t\t\t\n");
+    text
 }
 
 #[cfg(test)]

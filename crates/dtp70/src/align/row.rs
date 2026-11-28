@@ -167,14 +167,13 @@ impl RowMarks {
     /// The checks before row `row` of `chart`, the previous row having ended at
     /// `row_end` (a bar centre on its centre line).
     fn of(chart: &Chart, row: usize, row_end: ChartPoint) -> Self {
+        let expected_x = chart.x_reference_edge();
         let Some(plan) = chart.patch_plan() else {
             // The bars, every row: the bar where the previous row ended, and on even rows
             // the left bar's outer edge.
             return Self {
                 y_start: row_end,
-                x_check: row
-                    .is_multiple_of(2)
-                    .then(|| XCheck { start: None, expected_x: chart.left_bar_outer_x() }),
+                x_check: row.is_multiple_of(2).then_some(XCheck { start: None, expected_x }),
             };
         };
         // The plan has an entry for every row from row 1; the fallback, the first column
@@ -189,7 +188,7 @@ impl RowMarks {
             start: (edges.y_column != 0).then(|| {
                 ChartPoint::from_xy(chart.column_centre_x(0), row_end.y + chart.pitch_y())
             }),
-            expected_x: chart.left_x(),
+            expected_x,
         });
         Self { y_start, x_check }
     }

@@ -169,7 +169,7 @@ fn passes_per_sheet(total_passes: usize, layout: &PageLayout) -> Vec<usize> {
 }
 
 /// Two lengths as an `XY_` keyword holds them, in mm.
-fn xy(x: Millimetres, y: Millimetres) -> String {
+pub(crate) fn xy(x: Millimetres, y: Millimetres) -> String {
     format!("{:.6} {:.6}", x.get(), y.get())
 }
 
@@ -358,7 +358,8 @@ pub(crate) fn generate(
         ));
     }
     for (index, sheet) in chart.sheets().iter().enumerate() {
-        dtp70::Chart::check(&sheet.grid, &Tolerances::default())
+        sheet
+            .check(&Tolerances::default())
             .map_err(|error| GenerateError::Unreadable(format!("sheet {}: {error}", index + 1)))?;
     }
 

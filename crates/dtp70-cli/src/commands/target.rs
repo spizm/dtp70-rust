@@ -9,7 +9,7 @@ use crate::chart::Chart;
 use crate::cli::TargetArgs;
 use crate::console::Console;
 use crate::error::{CliError, InputError};
-use crate::files::{self, same_file};
+use crate::files;
 use crate::target::Mounting;
 
 /// `dtp70 target`: reads the target's `.ti2`, makes its DTP70 chart, checks
@@ -27,19 +27,12 @@ use crate::target::Mounting;
 /// text.
 pub(crate) fn target<K: Console>(args: &TargetArgs, console: &mut K) -> Result<(), CliError> {
     let chart_path = &args.chart;
-    if same_file(&args.source, chart_path) {
-        return Err(InputError::SameFile {
-            first: args.source.clone(),
-            second: chart_path.clone(),
-        }
-        .into());
-    }
-    if files::is_other_than_file(chart_path) {
-        return Err(InputError::OutputNotAFile { output: chart_path.clone() }.into());
-    }
-    if !args.force && files::exists(chart_path) {
-        return Err(InputError::OutputExists { path: chart_path.clone() }.into());
-    }
+    super::check_files(
+        &[&args.source],
+        &[chart_path],
+        args.force,
+        "the target's .ti2 and the chart must be two files",
+    )?;
 
     let text = files::read_text(&args.source).map_err(InputError::File)?;
     let source = Document::parse(&text)

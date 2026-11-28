@@ -4,41 +4,15 @@
 
 mod common;
 
-use std::fmt::Write as _;
-
 use common::flow::{Work, printing, run_command};
 use dtp70_cli::chart::Chart;
 use dtp70_cli::connect::SimConnect;
 use dtp70_cli::console::{Key, ScriptedConsole};
 use dtp70_cli::error::{CliError, InputError};
 
-/// A `.ti2` laid out as `ArgyllCMS`'s `ref/i1_RGB_Scan_1.4.ti2`, its Y dark on
-/// the R row and on number 1 of every second row from R, one of nine levels
-/// elsewhere.
-#[expect(clippy::unwrap_used, reason = "a test helper: a failure stops the test where it happens")]
+/// The synthetic i1 `.ti2`, every patch.
 fn i1_source() -> String {
-    let mut text = String::from(
-        "CTI2\n\nDESCRIPTOR \"Eye-One Scan Target 1.4\"\nORIGINATOR \"Argyll printtarg\"\n\
-         KEYWORD \"TARGET_INSTRUMENT\"\nTARGET_INSTRUMENT \"GretagMacbeth i1 Pro\"\n\
-         COLOR_REP \"RGB\"\nSTEPS_IN_PASS \"18\"\nPASSES_IN_STRIPS2 \"16\"\n\
-         STRIP_INDEX_PATTERN \"0-9,@-9,@-9;1-999\"\nPATCH_INDEX_PATTERN \"A-Z, A-Z\"\n\
-         INDEX_ORDER \"PATCH_THEN_STRIP\"\n\nNUMBER_OF_FIELDS 8\nBEGIN_DATA_FORMAT\n\
-         SAMPLE_ID SAMPLE_LOC RGB_R RGB_G RGB_B XYZ_X XYZ_Y XYZ_Z\nEND_DATA_FORMAT\n\n\
-         NUMBER_OF_SETS 288\nBEGIN_DATA\n",
-    );
-    for index in 0..288_usize {
-        let (letter, number) = (index / 16, index % 16 + 1);
-        let (row, col) = (17 - letter, number - 1);
-        let mut k = (row * 7 + col * 11 + (row * col) % 5) % 9;
-        if row == 0 || (col == 0 && row.is_multiple_of(2)) {
-            k %= 4;
-        }
-        let y = (0.03 + 0.1 * f64::from(u8::try_from(k).unwrap())) * 90.0;
-        let name = format!("{}{number}", char::from(b'A' + u8::try_from(letter).unwrap()));
-        writeln!(text, "{} \"{name}\" 50 50 50 {y} {y} {y}", index + 1).unwrap();
-    }
-    text.push_str("END_DATA\n");
-    text
+    dtp70_cli::target::synthetic_i1_ti2(288)
 }
 
 /// Runs `dtp70 target ARGS...`; no instrument is opened.
@@ -83,7 +57,10 @@ fn an_existing_chart_is_kept_without_force() {
     assert_eq!(work.read("i1.ti2"), "kept");
     target(&["--force", &source, &chart]).result.unwrap();
     // Another file is refused with what does not match.
-    let other = work.write("other.ti2", &i1_source().replace("\"16\"", "\"8\""));
+    let other = work.write(
+        "other.ti2",
+        &i1_source().replace("PASSES_IN_STRIPS2 \"16\"", "PASSES_IN_STRIPS2 \"8\""),
+    );
     let run = target(&[&other, &work.arg("x.ti2")]);
     let Err(CliError::Input(error @ InputError::Target { .. })) = &run.result else {
         panic!("{:?}", run.result.err());

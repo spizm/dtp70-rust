@@ -28,7 +28,7 @@ mod patches;
 pub use patches::{DARK_LEVEL, LEVEL_FLOOR, PatchLayout, ROW_EDGE_RATIO};
 pub(crate) use patches::{PatchPlan, RowEdges};
 
-use crate::error::ChartError;
+use crate::error::{ChartError, PrintedEdges};
 use crate::geometry::{ChartFrame, Offset, Point};
 use crate::mechanism::{X_MAX, X_MIN};
 use crate::options::Tolerances;
@@ -315,7 +315,7 @@ impl Chart {
     /// The unit grid, then checks 1 to 11 in order (check 10 only with `scale`), then
     /// check 12 for a chart without bars (`layout`). Check 1 comes first so that no later
     /// comparison sees a NaN or an infinity.
-    fn validate(
+    pub(crate) fn validate(
         grid: &ChartGrid,
         layout: Option<&PatchLayout>,
         tolerances: &Tolerances,
@@ -334,7 +334,7 @@ impl Chart {
             // Until check 12.
             alignment: Alignment::Bars,
         };
-        let barless = layout.is_some();
+        let edges = if layout.is_some() { PrintedEdges::Grid } else { PrintedEdges::Bars };
 
         // 1. Every length finite.
         let lengths = [
@@ -410,17 +410,17 @@ impl Chart {
 
         // 9. Both bars' outer edges (without bars, the grid's edges) within half the
         // widest sheet.
-        let (left, right) = chart.outer_edges_from(Millimetres::new(0.0), barless);
+        let (left, right) = chart.outer_edges_from(Millimetres::new(0.0), edges);
         if left < -MAX_HALF_WIDTH || right > MAX_HALF_WIDTH {
-            return Err(ChartError::WiderThanSheet { left, right, max: MAX_HALF_WIDTH });
+            return Err(ChartError::WiderThanSheet { edges, left, right, max: MAX_HALF_WIDTH });
         }
 
         // 10. and 11.
-        chart.check_with_layout(tolerances, scale, barless)?;
+        chart.check_with_edges(tolerances, scale, edges)?;
 
         // 12. Without bars: the edges that stand in for them.
         if let Some(layout) = layout {
-            let plan = patches::plan(chart.grid, chart.pitch_x(), chart.left_x(), layout)?;
+            let plan = patches::plan(chart.grid, chart.pitch_x(), layout)?;
             chart.alignment = Alignment::Patches(Box::new(plan));
         }
         Ok(chart)
@@ -438,26 +438,28 @@ impl Chart {
         tolerances: &Tolerances,
         scale: Option<&ScaleFactors>,
     ) -> Result<(), ChartError> {
-        self.check_with_layout(tolerances, scale, !self.has_bars())
+        let edges = if self.has_bars() { PrintedEdges::Bars } else { PrintedEdges::Grid };
+        self.check_with_edges(tolerances, scale, edges)
     }
 
-    /// Checks 10 (only with `scale`) and 11, `barless` saying which edges check 10 takes.
-    fn check_with_layout(
+    /// Checks 10 (only with `scale`) and 11, check 10 on `edges`.
+    fn check_with_edges(
         &self,
         tolerances: &Tolerances,
         scale: Option<&ScaleFactors>,
-        barless: bool,
+        edges: PrintedEdges,
     ) -> Result<(), ChartError> {
         // 10. The bars' outer edges (without bars, the grid's edges), at the nominal
         // position (centre line at the plaque's X plus 122 mm, the plaque at its nominal
         // X), within the head's X range.
         if let Some(scale) = scale {
             let centre_line = nominal_centre_line_x(PLAQUE_NOMINAL_X, scale);
-            let (left, right) = self.outer_edges_from(centre_line, barless);
+            let (left, right) = self.outer_edges_from(centre_line, edges);
             let left: XSubTicks = scale.to_ticks(left);
             let right: XSubTicks = scale.to_ticks(right);
             if left < XSubTicks::from(X_MIN) || right > XSubTicks::from(X_MAX) {
                 return Err(ChartError::OutsideHeadTravel {
+                    edges,
                     left,
                     right,
                     min_x: X_MIN,
@@ -582,12 +584,17 @@ impl Chart {
     }
 
     /// The left and right edges of what is printed across the feed: the bars' outer
-    /// edges, or with `barless` the grid's edges.
-    fn outer_edges_from(&self, origin_x: Millimetres, barless: bool) -> (Millimetres, Millimetres) {
-        if barless {
-            (origin_x + self.left_x(), self.right_bar_inner_x_from(origin_x))
-        } else {
-            (self.left_bar_outer_x_from(origin_x), self.right_bar_outer_x_from(origin_x))
+    /// edges, or the grid's edges.
+    fn outer_edges_from(
+        &self,
+        origin_x: Millimetres,
+        edges: PrintedEdges,
+    ) -> (Millimetres, Millimetres) {
+        match edges {
+            PrintedEdges::Bars => {
+                (self.left_bar_outer_x_from(origin_x), self.right_bar_outer_x_from(origin_x))
+            }
+            PrintedEdges::Grid => (origin_x + self.left_x(), self.right_bar_inner_x_from(origin_x)),
         }
     }
 
@@ -795,20 +802,17 @@ mod tests {
             (
                 "left bar beyond 112.5 mm",
                 grid(14, 6, 84, -110.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                "an alignment bar's outer edge (the grid's edge on a chart without bars) is more than \
-                 112.5 mm from the sheet's centre line",
+                "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre line",
             ),
             (
                 "right bar beyond 112.5 mm",
                 grid(14, 6, 84, -20.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                "an alignment bar's outer edge (the grid's edge on a chart without bars) is more than \
-                 112.5 mm from the sheet's centre line",
+                "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre line",
             ),
             (
                 "right bar beyond head X 940",
                 grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0),
-                "the alignment bars (the grid on a chart without bars) lie outside the head's X range \
-                 (-10 .. 940 ticks)",
+                "the alignment bars lie outside the head's X range (-10 .. 940 ticks)",
             ),
             (
                 "rotated (ay)",

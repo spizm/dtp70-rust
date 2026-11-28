@@ -112,7 +112,7 @@ mod simulated {
                 // A chart without bars is aligned on its patches' expected level near
                 // 540 nm: printed at that level, the simulated read aligns as on paper.
                 Some(xyz) if sheet.layout.is_some() => {
-                    grey_of(Xyz { y: crate::chart::green_of(xyz), ..xyz })
+                    grey_of(Xyz { y: xyz.linear_srgb_green(), ..xyz })
                 }
                 Some(xyz) => grey_of(xyz),
                 None => synthetic_patch(index % grid.steps.max(1), index / grid.steps.max(1), 0),
