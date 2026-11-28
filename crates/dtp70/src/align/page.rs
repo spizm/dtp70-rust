@@ -1,5 +1,7 @@
 //! The page alignment, once per page: the nominal mapping from the plaque, `AF`, then the
-//! search for the marks' top edges, the rigid fit and the left mark's outer edge.
+//! search for the marks' top edges, the rigid fit and the left mark's outer edge. On a
+//! chart without bars the marks are patches of the first row and the outer edge is the
+//! grid's left edge (`chart::patches`).
 
 use log::{debug, info};
 
@@ -73,27 +75,32 @@ pub(super) struct TopEdgeSearch<'a> {
     pub(super) window: Millimetres,
 }
 
+/// The X positions the top-edge search for a bar's mark tries, in order: `centre_x + k
+/// probe_step`, k = 0, +1, -1, +2, -2, +3, -3, +4.
+pub(super) fn bar_probes(centre_x: Millimetres, probe_step: Millimetres) -> Vec<Millimetres> {
+    TOP_EDGE_PROBE_MULTIPLES.iter().map(|&multiple| centre_x + probe_step * multiple).collect()
+}
+
 impl TopEdgeSearch<'_> {
     /// The search for one mark: scans top to bottom over the window centred on the top
-    /// line, at up to 8 X positions `centre_x + k probe_step`, k = 0, +1, -1, +2, -2, +3,
-    /// -3, +4, then 8 more with the window doubled. A window outside the limits is
-    /// skipped, nothing sent. A pending abort is checked after each position without an
-    /// edge. **Moves the head and the paper** (forward and back).
+    /// line at each of `probes` (chart x) in turn, then at each again with the window
+    /// doubled. A window outside the limits is skipped, nothing sent. A pending abort is
+    /// checked after each position without an edge. **Moves the head and the paper**
+    /// (forward and back).
     ///
-    /// Returns the edge in ticks and the number of positions scanned.
+    /// Returns the edge in ticks with the probe it was found at, and the number of
+    /// positions scanned.
     pub(super) fn search<T: Transport, C: Clock>(
         &mut self,
         instrument: &mut Instrument<T, C>,
         operator: &mut impl Operator,
-        centre_x: Millimetres,
-        probe_step: Millimetres,
-    ) -> (Result<SubTickPosition, Error>, u32) {
+        probes: &[Millimetres],
+    ) -> (Result<(SubTickPosition, Millimetres), Error>, u32) {
         let mut scans = 0_u32;
         let mut last_refusal = None;
         let mut any_tried = false;
         for _ in 0..TOP_EDGE_SEARCH_PASSES {
-            for multiple in TOP_EDGE_PROBE_MULTIPLES {
-                let probe_x = centre_x + probe_step * multiple;
+            for &probe_x in probes {
                 let window = EdgeWindow {
                     centre: ChartPoint::from_xy(probe_x, self.top_y),
                     length: AxisLength::Y(self.window),
@@ -116,7 +123,7 @@ impl TopEdgeSearch<'_> {
                             edge.x.get(),
                             edge.y.get()
                         );
-                        return (Ok(edge), scans);
+                        return (Ok((edge, probe_x)), scans);
                     }
                     // The top edges are never searched with the pair.
                     Ok(
@@ -176,8 +183,52 @@ pub(crate) struct ChartSearch {
     pub location: Result<ChartLocation, Error>,
 }
 
+/// Where the page alignment looks for the chart's marks.
+#[derive(Debug, Clone, PartialEq)]
+struct PageMarks {
+    /// The top-edge probes of the left and the right mark, chart x, in the order tried.
+    probes: [Vec<Millimetres>; 2],
+    /// The chart x the fit puts each top edge at: the mark's centre, or `None` for the
+    /// probe it was found at.
+    fit_x: [Option<Millimetres>; 2],
+    /// Where the X origin's edge is expected: the left mark's outer edge at its vertical
+    /// middle, or the grid's left edge at row 0's centre line.
+    x_edge: ChartPoint,
+}
+
+impl PageMarks {
+    /// The marks of `chart`: its bars' first segments, or the patches the chart's plan
+    /// chose.
+    fn of(chart: &Chart) -> Self {
+        let mark_width = chart.pitch_x();
+        let x_edge =
+            ChartPoint::from_xy(chart.x_reference_edge(), chart.top_y() + chart.pitch_y() / 2.0);
+        match chart.patch_plan() {
+            None => {
+                let left_centre = chart.left_bar_outer_x() + mark_width / 2.0;
+                let right_centre = chart.right_bar_inner_x() + mark_width / 2.0;
+                // The first probe of each mark moves toward the grid.
+                Self {
+                    probes: [
+                        bar_probes(left_centre, mark_width / 2.0),
+                        bar_probes(right_centre, -mark_width / 2.0),
+                    ],
+                    fit_x: [Some(left_centre), Some(right_centre)],
+                    x_edge,
+                }
+            }
+            Some(plan) => Self {
+                probes: [plan.left_probes.clone(), plan.right_probes.clone()],
+                fit_x: [None, None],
+                x_edge,
+            },
+        }
+    }
+}
+
 /// The page alignment, once per page: locates the chart from the first (black) segments
-/// of its two bars, the marks. Starting from `nominal` ([`nominal_mapping`]):
+/// of its two bars, the marks (on a chart without bars, from dark patches of its first
+/// row and the grid's left edge). Starting from `nominal` ([`nominal_mapping`]):
 ///
 /// 1. the top edge of the left mark, then of the right mark (the paper is fed back to
 ///    above the top line first), each scanned top to bottom over a window of
@@ -236,12 +287,10 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     tolerances: &Tolerances,
     progress: &mut AlignmentProgress,
 ) -> Result<ChartLocation, Error> {
-    info!(" Locating the chart");
-    let mark_width = chart.pitch_x();
+    info!(" Locating the chart{}", if chart.has_bars() { "" } else { " (no bars: patch edges)" });
     let top_y = chart.top_y();
-    let left_mark_x = chart.left_bar_outer_x();
-    let left_centre = left_mark_x + mark_width / 2.0;
-    let right_centre = chart.right_bar_inner_x() + mark_width / 2.0;
+    let marks = PageMarks::of(chart);
+    let [left_probes, right_probes] = &marks.probes;
     let mut search = TopEdgeSearch {
         divisor,
         mapping: &nominal,
@@ -249,19 +298,20 @@ fn locate_chart_recording<T: Transport, C: Clock>(
         window: tolerances.patch_location() * 2.0,
     };
 
-    // 1. The top edges: the first probe of each mark moves toward the grid.
-    let (left, scans) = search.search(instrument, operator, left_centre, mark_width / 2.0);
+    // 1. The top edges.
+    let (left, scans) = search.search(instrument, operator, left_probes);
     progress.top_edge_scans[0] = scans;
-    let left = log_scans(left, progress.top_edge_scans)?;
-    let (right, scans) = search.search(instrument, operator, right_centre, -mark_width / 2.0);
+    let (left, left_probe) = log_scans(left, progress.top_edge_scans)?;
+    let (right, scans) = search.search(instrument, operator, right_probes);
     progress.top_edge_scans[1] = scans;
-    let right = log_scans(right, progress.top_edge_scans)?;
+    let (right, right_probe) = log_scans(right, progress.top_edge_scans)?;
 
     // 2. The fit and the rotation limit.
+    let [left_fit_x, right_fit_x] = marks.fit_x;
     let mut mapping = ChartMapping::fit(
         nominal.scale(),
-        ChartPoint::from_xy(left_centre, top_y),
-        ChartPoint::from_xy(right_centre, top_y),
+        ChartPoint::from_xy(left_fit_x.unwrap_or(left_probe), top_y),
+        ChartPoint::from_xy(right_fit_x.unwrap_or(right_probe), top_y),
         left,
         right,
     )
@@ -284,9 +334,11 @@ fn locate_chart_recording<T: Transport, C: Clock>(
     // 3. A pending abort.
     check_abort(instrument, operator)?;
 
-    // 4. The outer edge of the left mark: the X origin and the forward offset.
+    // 4. The outer edge of the left mark (the grid's left edge): the X origin and the
+    // forward offset.
+    let left_mark_x = marks.x_edge.x;
     let window = EdgeWindow {
-        centre: ChartPoint::from_xy(left_mark_x, top_y + chart.pitch_y() / 2.0),
+        centre: marks.x_edge,
         length: AxisLength::X(tolerances.patch_offset() * -2.0),
         forward_offset_pair: true,
     };
@@ -321,10 +373,7 @@ fn locate_chart_recording<T: Transport, C: Clock>(
 }
 
 /// Logs the scans sent for the top edges when a search fails.
-fn log_scans(
-    result: Result<SubTickPosition, Error>,
-    scans: [u32; 2],
-) -> Result<SubTickPosition, Error> {
+fn log_scans<V>(result: Result<V, Error>, scans: [u32; 2]) -> Result<V, Error> {
     if result.is_err() {
         debug!("top edge scans sent: {} + {}", scans[0], scans[1]);
     }

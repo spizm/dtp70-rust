@@ -64,6 +64,7 @@ pub fn run<C: Connect, K: Console>(cli: &Cli, app: &mut App<C, K>) -> Result<(),
             read::read(&plan, &mut app.connect, &mut app.console, app.now)
         }
         Command::Chart(args) => commands::generate::chart(args, &mut app.console, app.now),
+        Command::Target(args) => commands::target::target(args, &mut app.console),
         Command::Info(args) => commands::info(args, &mut app.connect, &mut app.console),
         Command::List(args) => commands::list(args, &mut app.connect, &mut app.console),
         Command::Eject(args) => commands::eject(args, &mut app.connect, &mut app.console),

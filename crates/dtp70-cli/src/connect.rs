@@ -92,7 +92,8 @@ mod simulated {
     ///
     /// The chart's own grid is kept, so any chart is read where it says it
     /// is, and each patch is a neutral as light as the chart expects (a
-    /// synthetic level when the chart has no expected XYZ).
+    /// synthetic level when the chart has no expected XYZ). A chart without
+    /// alignment bars (`DTP70_ALIGNMENT "PATCHES"`) is printed without them.
     #[must_use]
     pub fn printed_sheet(chart: &Chart, page: usize) -> Option<Sheet> {
         printed_page(chart, page).map(|printed| Sheet::letter().with_chart(printed))
@@ -111,8 +112,10 @@ mod simulated {
             })
             .collect();
         let steps = grid.steps.max(1);
+        let printed = PrintedChart::grid(grid.passes, grid.steps);
+        let printed = if sheet.layout.is_some() { printed.without_bars() } else { printed };
         Some(
-            PrintedChart::grid(grid.passes, grid.steps)
+            printed
                 .pitch(ChartOffset::from_xy(
                     grid.pass_increment.x.abs(),
                     grid.step_increment.y.abs(),

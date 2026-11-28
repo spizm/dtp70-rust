@@ -15,6 +15,22 @@
 //!   serve every sheet, so a short last sheet keeps the others' left
 //!   position.
 //!
+//! `XY_ORIGIN` is the centre of the first patch in reading order. A negative
+//! `XY_STEP_INCREMENT` y means the steps run toward the leading edge, a
+//! negative `XY_PASS_INCREMENT` x that the passes run right to left: the
+//! reading order is then put in the order of the cells on the sheet (row 0
+//! at the leading edge, column 0 at the left), and the grid flipped to
+//! match, so that patch `i` of a sheet is still the cell of row `i % steps`
+//! and column `i / steps`. Every sheet of such a chart must be full.
+//!
+//! A chart printed without alignment bars says so with
+//! `DTP70_ALIGNMENT "PATCHES"` and gives with `DTP70_LEFT_MARGIN` the clear
+//! paper left of the grid beside each row (one number for every row, or one
+//! per row from the leading edge), mm. The driver chooses the patch edges it
+//! aligns on from each patch's expected `XYZ_Y` relative to the paper's
+//! (`APPROX_WHITE_POINT`'s Y, else [`DEFAULT_PAPER_Y`]), so such a chart
+//! needs the `XYZ_` fields.
+//!
 //! A chart that cannot be read is refused with a [`ChartError`] that says
 //! which keyword or patch is at fault.
 
@@ -23,7 +39,7 @@ mod pattern;
 mod sheets;
 
 pub(crate) use check::SheetCheck;
-use dtp70::{ChartGrid, ChartOffset, ChartPoint};
+use dtp70::{ChartGrid, ChartOffset, ChartPoint, Millimetres, PatchLayout};
 use pattern::{IndexOrder, IndexPattern, LocationScheme};
 pub use sheets::Sheet;
 use thiserror::Error;
@@ -56,6 +72,12 @@ pub(crate) const TARGET_INSTRUMENT: &str = "X-Rite DTP70";
 
 /// Another spelling of the instrument that Argyll versions have written.
 const TARGET_INSTRUMENT_ALTERNATIVE: &str = "Xrite DTP70";
+
+/// The paper's Y (percent) the levels of a chart without bars are taken
+/// against when it has no `APPROX_WHITE_POINT`: a typical uncoated paper.
+/// Lower than most papers, so that a patch looks lighter, never darker, than
+/// it is.
+pub const DEFAULT_PAPER_Y: f64 = 90.0;
 
 /// The `SAMPLE_ID` of a padding patch, which `chartread` leaves out of the
 /// `.ti3`.
@@ -189,6 +211,45 @@ pub enum ChartError {
         second: usize,
         /// The location.
         location: String,
+    },
+    /// `DTP70_ALIGNMENT` is neither `BARS` nor `PATCHES`.
+    #[error("DTP70_ALIGNMENT \"{value}\" is neither BARS nor PATCHES")]
+    BadAlignment {
+        /// The keyword's value.
+        value: String,
+    },
+    /// A chart without bars has no `DTP70_LEFT_MARGIN`.
+    #[error(
+        "the chart has DTP70_ALIGNMENT \"PATCHES\" but no DTP70_LEFT_MARGIN keyword (the clear \
+         paper left of the grid, mm)"
+    )]
+    NoLeftMargin,
+    /// `DTP70_LEFT_MARGIN` is not one number, or one per row, each 0 or more.
+    #[error(
+        "DTP70_LEFT_MARGIN \"{value}\" is not one number of mm, or {rows} (one per row), each 0 \
+         or more"
+    )]
+    BadLeftMargin {
+        /// The keyword's value.
+        value: String,
+        /// Rows of the chart.
+        rows: usize,
+    },
+    /// A chart without bars has no expected XYZ, which its alignment is
+    /// chosen from.
+    #[error(
+        "the chart has DTP70_ALIGNMENT \"PATCHES\" but not the XYZ_X, XYZ_Y and XYZ_Z fields \
+         its alignment is chosen from"
+    )]
+    PatchesNeedXyz,
+    /// A chart with a negative increment has a sheet that is not full.
+    #[error(
+        "sheet {sheet} of the chart is not full, which a chart with a negative XY_PASS_INCREMENT \
+         x or XY_STEP_INCREMENT y needs"
+    )]
+    ReversedPartSheet {
+        /// The 1-based sheet.
+        sheet: usize,
     },
 }
 
@@ -408,6 +469,131 @@ struct Geometry {
     step_increment: XyMm,
 }
 
+impl Geometry {
+    /// Whether the steps run toward the leading edge.
+    fn steps_reversed(&self) -> bool {
+        self.step_increment.y_mm < 0.0
+    }
+
+    /// Whether the passes run right to left.
+    fn passes_reversed(&self) -> bool {
+        self.pass_increment.x_mm < 0.0
+    }
+
+    /// The grid of a sheet of `pass_count` passes of `steps` steps with
+    /// `patch_count` real patches: the origin moved to row 0, column 0 and
+    /// the increments made positive where they are negative.
+    fn grid(&self, pass_count: usize, steps: usize, patch_count: usize) -> ChartGrid {
+        let XyMm { x_mm: mut ox, y_mm: mut oy } = self.origin;
+        let XyMm { x_mm: mut ax, y_mm: ay } = self.pass_increment;
+        let XyMm { x_mm: px, y_mm: mut py } = self.step_increment;
+        if self.passes_reversed() {
+            ox += ax * pass_count.saturating_sub(1) as f64;
+            ax = -ax;
+        }
+        if self.steps_reversed() {
+            oy += py * steps.saturating_sub(1) as f64;
+            py = -py;
+        }
+        ChartGrid {
+            passes: pass_count,
+            steps,
+            patch_count,
+            origin: ChartPoint::new(ox, oy),
+            pass_increment: ChartOffset::new(ax, ay),
+            pass_offset: ChartOffset::new(0.0, 0.0),
+            step_increment: ChartOffset::new(px, py),
+        }
+    }
+}
+
+/// `DTP70_ALIGNMENT`: whether the chart is printed with alignment bars.
+fn has_bars(table: &Table) -> Result<bool, ChartError> {
+    match table.keyword("DTP70_ALIGNMENT") {
+        None | Some("BARS") => Ok(true),
+        Some("PATCHES") => Ok(false),
+        Some(value) => Err(ChartError::BadAlignment { value: value.to_owned() }),
+    }
+}
+
+/// `DTP70_LEFT_MARGIN`: the clear paper left of the grid beside each of the
+/// `rows` rows, from the leading edge.
+fn left_margins(table: &Table, rows: usize) -> Result<Vec<Millimetres>, ChartError> {
+    let value = table.keyword("DTP70_LEFT_MARGIN").ok_or(ChartError::NoLeftMargin)?;
+    let bad = || ChartError::BadLeftMargin { value: value.to_owned(), rows };
+    let numbers = cgats::parse_numbers(value).map_err(|_| bad())?;
+    if !numbers.iter().all(|margin| margin.is_finite() && *margin >= 0.0) {
+        return Err(bad());
+    }
+    match numbers.as_slice() {
+        [margin] => Ok(vec![Millimetres::new(*margin); rows]),
+        margins if margins.len() == rows => {
+            Ok(margins.iter().map(|&margin| Millimetres::new(margin)).collect())
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// The paper's Y the levels of a chart without bars are taken against:
+/// `APPROX_WHITE_POINT`'s Y if it is a positive number, else
+/// [`DEFAULT_PAPER_Y`].
+fn paper_y(table: &Table) -> f64 {
+    table
+        .keyword("APPROX_WHITE_POINT")
+        .and_then(|value| cgats::parse_numbers(value).ok())
+        .and_then(|numbers| numbers.get(1).copied())
+        .filter(|y| y.is_finite() && *y > 0.0)
+        .unwrap_or(DEFAULT_PAPER_Y)
+}
+
+/// The reading order put in the order of the cells on each sheet: within a
+/// full sheet, cell (row, col) takes the patch of step `steps - 1 - row` if
+/// the steps are reversed and of pass `passes - 1 - col` if the passes are.
+fn order_by_cells(
+    reading_order: &[usize],
+    sheets: &[Sheet],
+    steps: usize,
+    geometry: &Geometry,
+) -> Result<Vec<usize>, ChartError> {
+    let mut ordered = Vec::with_capacity(reading_order.len());
+    for (number, sheet) in sheets.iter().enumerate() {
+        if sheet.patch_count != sheet.pass_count * steps {
+            return Err(ChartError::ReversedPartSheet { sheet: number + 1 });
+        }
+        let patches = reading_order
+            .get(sheet.first_patch..sheet.first_patch + sheet.patch_count)
+            .unwrap_or_default();
+        for col in 0..sheet.pass_count {
+            let pass = if geometry.passes_reversed() { sheet.pass_count - 1 - col } else { col };
+            for row in 0..steps {
+                let step = if geometry.steps_reversed() { steps - 1 - row } else { row };
+                ordered.extend(patches.get(pass * steps + step));
+            }
+        }
+    }
+    Ok(ordered)
+}
+
+/// The levels of a sheet's cells for a chart without bars: each real patch's
+/// expected Y relative to `paper_y`; `None` for a padding patch and an empty
+/// cell.
+fn sheet_levels(
+    chart_patches: &[Patch],
+    cells: &[usize],
+    cell_count: usize,
+    paper_y: f64,
+) -> Vec<Option<f64>> {
+    (0..cell_count)
+        .map(|cell| {
+            let patch = cells.get(cell).and_then(|&index| chart_patches.get(index))?;
+            if patch.is_padding() {
+                return None;
+            }
+            patch.expected_xyz.map(|xyz| xyz.y / paper_y)
+        })
+        .collect()
+}
+
 /// The patches of the first table, in file order, and the names of the
 /// device fields.
 fn read_patches(table: &Table) -> Result<(Vec<Patch>, Vec<String>), ChartError> {
@@ -453,7 +639,8 @@ fn read_patches(table: &Table) -> Result<(Vec<Patch>, Vec<String>), ChartError> 
 
 /// The sheets: each takes the next `passes x steps` patches of the reading
 /// order, the last what is left. One grid origin and increments serve every
-/// sheet, so a short last sheet keeps the others' left position.
+/// sheet, so a short last sheet keeps the others' left position (unless the
+/// passes are reversed: then each sheet's first column is its last pass).
 fn derive_sheets(
     passes: &[usize],
     steps: usize,
@@ -469,21 +656,8 @@ fn derive_sheets(
             patch_count: sheet_patches,
             first_patch: next_patch,
             first_pass: next_pass,
-            grid: ChartGrid {
-                passes: pass_count,
-                steps,
-                patch_count: sheet_patches,
-                origin: ChartPoint::new(geometry.origin.x_mm, geometry.origin.y_mm),
-                pass_increment: ChartOffset::new(
-                    geometry.pass_increment.x_mm,
-                    geometry.pass_increment.y_mm,
-                ),
-                pass_offset: ChartOffset::new(0.0, 0.0),
-                step_increment: ChartOffset::new(
-                    geometry.step_increment.x_mm,
-                    geometry.step_increment.y_mm,
-                ),
-            },
+            grid: geometry.grid(pass_count, steps, sheet_patches),
+            layout: None,
         });
         next_patch += sheet_patches;
         next_pass += pass_count;
@@ -537,8 +711,25 @@ impl Chart {
             step_increment: xy_keyword(table, "XY_STEP_INCREMENT")?,
         };
         let (patches, device_fields) = read_patches(table)?;
-        let (reading_order, sorted_by_location) = reading_order(table, &patches)?;
-        let sheets = derive_sheets(&passes, steps, patch_count, &geometry);
+        let (mut reading_order, sorted_by_location) = reading_order(table, &patches)?;
+        let mut sheets = derive_sheets(&passes, steps, patch_count, &geometry);
+        if geometry.steps_reversed() || geometry.passes_reversed() {
+            reading_order = order_by_cells(&reading_order, &sheets, steps, &geometry)?;
+        }
+        if !has_bars(table)? {
+            let margins = left_margins(table, steps)?;
+            if !patches.iter().all(|patch| patch.expected_xyz.is_some()) {
+                return Err(ChartError::PatchesNeedXyz);
+            }
+            let paper_y = paper_y(table);
+            for sheet in &mut sheets {
+                let cells = reading_order
+                    .get(sheet.first_patch..sheet.first_patch + sheet.patch_count)
+                    .unwrap_or_default();
+                let levels = sheet_levels(&patches, cells, sheet.pass_count * steps, paper_y);
+                sheet.layout = Some(PatchLayout::new(levels, margins.clone()));
+            }
+        }
 
         let carried_keywords = CARRIED_KEYWORDS
             .iter()

@@ -129,6 +129,7 @@ dtp70 [-v | -q] <command> [options]
 |---|---|
 | `dtp70 chart PATCHES.ti1 CHART.ti2` | Make a chart to print: `CHART.ti2` and `CHART.pdf` (opens no instrument) |
 | `dtp70 read CHART.ti2 OUTPUT` | Read a chart and write the measurements |
+| `dtp70 target i1-scan-1.4 SOURCE.ti2 CHART.ti2` | Make the chart of a target printed without alignment bars, here the i1 Scan Target 1.4, from ArgyllCMS's `.ti2` for it (opens no instrument) |
 | `dtp70 list` | List the attached DTP70s (sends nothing to them) |
 | `dtp70 info` | Show the instrument's model, firmware, serial number and calibration state |
 | `dtp70 eject` | Eject a sheet left in the instrument |
@@ -148,6 +149,20 @@ dtp70 [-v | -q] <command> [options]
 | `-f`, `--force` | Replace an existing chart and PDF. Sheets printed from the old chart can't be read with the new one |
 | `--no-random` | Keep the patches in the `.ti1`'s order instead of shuffling them |
 | `--seed N` | Shuffle from this number, so the same inputs give the same chart |
+
+### Options for `target`
+
+| Option | Effect |
+|---|---|
+| `--grid-top MM` | Where the target's grid starts, from the leading edge of the sheet fed (default 40) |
+| `--grid-left MM` | Where its left edge is, from the sheet's centre line (default -76.2: centred) |
+| `-f`, `--force` | Replace an existing chart |
+
+The i1 Scan Target has too little paper ahead of its patches for the
+instrument to grip it while it reads the first row, so it is fed taped to a
+longer carrier sheet, R end first; see
+[`dtp70 target`](docs/reference.md#dtp70-target). Reading a chart without
+alignment bars has not yet been tried on the instrument.
 
 ### Options for `read`
 

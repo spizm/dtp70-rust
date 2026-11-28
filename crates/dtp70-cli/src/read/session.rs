@@ -174,6 +174,9 @@ impl<'a, K: Console> Reading<'a, K> {
         let check = self.chart.check_sheet(sheet, &measured, |patch| {
             self.measurement.reading(patch).map(|reading| reading.xyz)
         });
+        if let Some(shifted) = check.shifted {
+            log::warn!("sheet {}: {shifted}", sheet + 1);
+        }
         let verdict = if check.is_clear() {
             Verdict::Keep
         } else {

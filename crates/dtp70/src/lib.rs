@@ -90,11 +90,11 @@ mod test_support;
 pub use calibration::{
     BackerCheck, CalibrationConstants, CalibrationInfo, HealthCheck, LoadedConstants, UvFilterCheck,
 };
-pub use chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PatchGrid};
+pub use chart::{Chart, ChartGrid, ChartOffset, ChartPoint, PatchGrid, PatchLayout};
 pub use device::{Dtp70, HeldSheet};
 pub use error::{
-    AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, Constant, Error,
-    FatalError, MeasurementError, OptionError, ProtocolError, SheetError,
+    AbortSource, AlignmentAxis, AlignmentError, CalibrationError, ChartError, ChartSide, Constant,
+    Error, FatalError, MeasurementError, OptionError, ProtocolError, SheetError,
 };
 pub use instrument::Instrument;
 pub use mechanism::{Mechanism, Refusal, SheetAtStart};

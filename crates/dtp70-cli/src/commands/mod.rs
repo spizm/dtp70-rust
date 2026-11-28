@@ -1,7 +1,9 @@
 //! The commands: `dtp70 info`, `list`, `eject` and `head` here, `dtp70 chart`
-//! in `generate`, and `dtp70 read` in [`crate::read`].
+//! in `generate`, `dtp70 target` in `target`, and `dtp70 read` in
+//! [`crate::read`].
 
 pub(crate) mod generate;
+pub(crate) mod target;
 
 use std::fmt::Write as _;
 

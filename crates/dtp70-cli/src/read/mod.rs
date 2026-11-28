@@ -32,7 +32,7 @@ use dtp70::{Options, TriggerMode};
 
 use self::session::{LoopEnd, Reading};
 use crate::cgats::Document;
-use crate::chart::{Chart, ChartError, TI2_IDENTIFIER};
+use crate::chart::{Chart, ChartError, Sheet, TI2_IDENTIFIER};
 use crate::cli::{ReadArgs, output_format};
 use crate::colorimetry::CalibrationStandard;
 use crate::connect::Connect;
@@ -309,9 +309,7 @@ pub(crate) fn read<C: Connect, K: Console>(
         return finish(plan, &chart, &measurement, 0, LoopEnd::Done, console, now);
     }
     check_files(plan)?;
-    check_grids(plan, &chart, &to_read, |grid| {
-        dtp70::Chart::check(grid, &plan.options.tolerances)
-    })?;
+    check_grids(plan, &chart, &to_read, |sheet| sheet.check(&plan.options.tolerances))?;
     if plan.discard_partial {
         discard_partial(plan, console)?;
     }
@@ -321,7 +319,11 @@ pub(crate) fn read<C: Connect, K: Console>(
     connect.prepare(&chart, &sheets);
     let mut session = open_session(connect, console, &plan.selector, plan.options)?;
     // Now the scale constants are known, check 10 (the head's X range) runs too.
-    let grids = match check_grids(plan, &chart, &to_read, |grid| session.dtp70.check_chart(grid)) {
+    let checked = |sheet: &Sheet| match &sheet.layout {
+        None => session.dtp70.check_chart(&sheet.grid),
+        Some(layout) => session.dtp70.check_patch_chart(&sheet.grid, layout),
+    };
+    let grids = match check_grids(plan, &chart, &to_read, checked) {
         Ok(grids) => grids,
         Err(error) => {
             warn_on_close_error(close_session(session));
@@ -346,7 +348,7 @@ fn check_grids(
     plan: &ReadPlan,
     chart: &Chart,
     to_read: &[bool],
-    check: impl Fn(&dtp70::ChartGrid) -> Result<dtp70::Chart, dtp70::ChartError>,
+    check: impl Fn(&Sheet) -> Result<dtp70::Chart, dtp70::ChartError>,
 ) -> Result<Vec<Option<dtp70::Chart>>, InputError> {
     chart
         .sheets()
@@ -357,7 +359,7 @@ fn check_grids(
             if !wanted {
                 return Ok(None);
             }
-            check(&sheet.grid).map(Some).map_err(|error| InputError::Sheet {
+            check(sheet).map(Some).map_err(|error| InputError::Sheet {
                 path: plan.chart.clone(),
                 sheet: index + 1,
                 error,

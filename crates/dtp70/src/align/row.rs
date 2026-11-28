@@ -1,5 +1,8 @@
 //! The alignment before each row from row 1 on: the Y offset from a bar segment boundary,
-//! and on even rows the X offset from the left bar's outer edge.
+//! and on even rows the X offset from the left bar's outer edge. On a chart without bars
+//! the Y offset is taken from a boundary between two patches of the column the chart's
+//! plan chose, and the X offset, on the even rows the plan names, from the grid's left
+//! edge.
 
 use log::{debug, info};
 
@@ -7,7 +10,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
 use super::scan::{AxisLength, scan_direction, scan_for_edge};
-use crate::chart::{APERTURE, APERTURE_MARGIN, Chart, ChartOffset, ChartPoint};
+use crate::chart::{APERTURE, APERTURE_MARGIN, Chart, ChartOffset, ChartPoint, RowEdges};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::protocol::command::{AlignmentScan, ScanDirection};
@@ -140,12 +143,73 @@ fn measured_offset(result: &Result<Millimetres, Error>) -> Option<Millimetres> {
     }
 }
 
-/// The alignment before row `row` (1 or more): a move to `row_end`, the bar centre where
-/// the previous row ended (on its centre line); the Y check down one row pitch across the
-/// boundary between bar segments `row - 1` and `row`, expected at `boundary_y`; and on
-/// even rows (after a right to left row, so at the left bar) the X check right to left
-/// over one bar width across the left bar's outer edge. Each offset corrects `mapping`.
-/// **Moves the head and the paper** and lights the lamp.
+/// Where the checks before a row are made.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RowMarks {
+    /// Where the Y check starts: on the previous row's centre line, at the bar centre
+    /// where it ended or at the centre of the chosen column.
+    y_start: ChartPoint,
+    /// The X check, if made.
+    x_check: Option<XCheck>,
+}
+
+/// The X check before a row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct XCheck {
+    /// Where to move first: `None` to scan from where the Y check left the head (the bar
+    /// centre, or the first column's centre), else the centre of the row's first cell.
+    start: Option<ChartPoint>,
+    /// Where the edge should be, chart x.
+    expected_x: Millimetres,
+}
+
+impl RowMarks {
+    /// The checks before row `row` of `chart`, the previous row having ended at
+    /// `row_end` (a bar centre on its centre line).
+    fn of(chart: &Chart, row: usize, row_end: ChartPoint) -> Self {
+        let Some(plan) = chart.patch_plan() else {
+            // The bars, every row: the bar where the previous row ended, and on even rows
+            // the left bar's outer edge.
+            return Self {
+                y_start: row_end,
+                x_check: row
+                    .is_multiple_of(2)
+                    .then(|| XCheck { start: None, expected_x: chart.left_bar_outer_x() }),
+            };
+        };
+        // The plan has an entry for every row from row 1; the fallback, the first column
+        // without an X check, is never taken.
+        let edges = row
+            .checked_sub(1)
+            .and_then(|index| plan.rows.get(index))
+            .copied()
+            .unwrap_or(RowEdges { y_column: 0, x_check: false });
+        let y_start = ChartPoint::from_xy(chart.column_centre_x(edges.y_column), row_end.y);
+        let x_check = edges.x_check.then(|| XCheck {
+            start: (edges.y_column != 0).then(|| {
+                ChartPoint::from_xy(chart.column_centre_x(0), row_end.y + chart.pitch_y())
+            }),
+            expected_x: chart.left_x(),
+        });
+        Self { y_start, x_check }
+    }
+}
+
+/// The alignment before row `row` (1 or more), the previous row having ended at
+/// `row_end`, the bar centre on its centre line.
+///
+/// With bars: a move to `row_end`; the Y check down one row pitch across the boundary
+/// between bar segments `row - 1` and `row`, expected at `boundary_y`; and on even rows
+/// (after a right to left row, so at the left bar) the X check right to left over one bar
+/// width across the left bar's outer edge.
+///
+/// Without bars: a move to the centre of the plan's column on the previous row's centre
+/// line; the Y check down one row pitch across the boundary between its cells in rows
+/// `row - 1` and `row`, expected at `boundary_y`; and where the plan says so (even rows
+/// only) the X check right to left over one pitch from the centre of the row's first cell
+/// (moved to first if the Y check was in another column) across the grid's left edge.
+///
+/// Each offset corrects `mapping`. **Moves the head and the paper** and lights the lamp.
 ///
 /// The result's error is as [`move_to_chart_point`] and [`correct_row_offset`]; the
 /// offsets measured before it are kept (one beyond its limit included).
@@ -158,13 +222,14 @@ pub(crate) fn align_before_row<T: Transport, C: Clock>(
     row_end: ChartPoint,
     boundary_y: Millimetres,
 ) -> RowAlignment {
-    let measure_x = row.is_multiple_of(2);
+    let marks = RowMarks::of(chart, row, row_end);
     info!(
-        " Row alignment before row {row}: move to the bar, AS T->B (Y){}",
-        if measure_x { ", AS R->L (X)" } else { "" }
+        " Row alignment before row {row}: move to the {}, AS T->B (Y){}",
+        if chart.has_bars() { "bar" } else { "patch boundary" },
+        if marks.x_check.is_some() { ", AS R->L (X)" } else { "" }
     );
     let mut offsets = RowOffsets::default();
-    if let Err(error) = move_to_chart_point(instrument, mapping, row_end) {
+    if let Err(error) = move_to_chart_point(instrument, mapping, marks.y_start) {
         return RowAlignment { offsets, result: Err(error) };
     }
     let y = correct_row_offset(
@@ -177,12 +242,17 @@ pub(crate) fn align_before_row<T: Transport, C: Clock>(
     if let Err(error) = y {
         return RowAlignment { offsets, result: Err(error) };
     }
-    if measure_x {
+    if let Some(XCheck { start, expected_x }) = marks.x_check {
+        if let Some(start) = start
+            && let Err(error) = move_to_chart_point(instrument, mapping, start)
+        {
+            return RowAlignment { offsets, result: Err(error) };
+        }
         let x = correct_row_offset(
             instrument,
             mapping,
             divisor,
-            RowCheck::X { length: chart.pitch_x(), expected_x: chart.left_bar_outer_x() },
+            RowCheck::X { length: chart.pitch_x(), expected_x },
         );
         offsets.x = measured_offset(&x);
         if let Err(error) = x {

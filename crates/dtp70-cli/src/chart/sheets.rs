@@ -1,10 +1,10 @@
 //! Sheets: how a chart's patches are split over pages, and the grid each
 //! page is read with.
 
-use dtp70::ChartGrid;
+use dtp70::{ChartGrid, PatchLayout, Tolerances};
 
 /// One sheet (one page) of a chart.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
     /// Passes (columns) on the sheet.
     pub pass_count: usize,
@@ -20,4 +20,23 @@ pub struct Sheet {
     /// of a sheet is the cell of row `i % steps` and column `i / steps` (pass
     /// major). The passes are not staggered: the pass offset is zero.
     pub grid: ChartGrid,
+    /// For a chart printed without alignment bars (`DTP70_ALIGNMENT
+    /// "PATCHES"`), the levels and margins the driver chooses its alignment
+    /// from; `None` for a chart with bars.
+    pub layout: Option<PatchLayout>,
+}
+
+impl Sheet {
+    /// The driver's check of the sheet's grid (and layout, without bars)
+    /// with `tolerances`, before the instrument is opened. Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// The first check that fails.
+    pub fn check(&self, tolerances: &Tolerances) -> Result<dtp70::Chart, dtp70::ChartError> {
+        match &self.layout {
+            None => dtp70::Chart::check(&self.grid, tolerances),
+            Some(layout) => dtp70::Chart::check_patches(&self.grid, layout, tolerances),
+        }
+    }
 }

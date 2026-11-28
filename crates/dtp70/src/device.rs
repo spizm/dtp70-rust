@@ -14,7 +14,7 @@ use log::{debug, info, warn};
 
 use crate::align::AlignmentDivisor;
 use crate::calibration::{CalibrationConstants, LoadedConstants, load_constants};
-use crate::chart::{Chart, ChartGrid};
+use crate::chart::{Chart, ChartGrid, PatchLayout};
 use crate::error::{ChartError, Error, OptionError, SheetError};
 use crate::instrument::Instrument;
 use crate::mechanism::{Busy, CleaningPosition, Refusal, Sheet};
@@ -209,6 +209,28 @@ impl<T: Transport, C: Clock> Dtp70<T, C> {
         match &self.constants.scale {
             Ok(scale) => Chart::check_for_instrument(grid, &self.options.tolerances, scale),
             Err(_) => Chart::check(grid, &self.options.tolerances),
+        }
+    }
+
+    /// Checks a chart grid printed without alignment bars for this instrument: its
+    /// geometry, with the scale factors loaded that the grid lies within the head's
+    /// travel, and the choice of the edges that stand in for the bars from `layout`
+    /// ([`Chart::check_patches`]). Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ChartError::NoGeometry`] for the placeholder unit grid; otherwise the first check
+    /// that fails.
+    pub fn check_patch_chart(
+        &self,
+        grid: &ChartGrid,
+        layout: &PatchLayout,
+    ) -> Result<Chart, ChartError> {
+        match &self.constants.scale {
+            Ok(scale) => {
+                Chart::check_patches_for_instrument(grid, layout, &self.options.tolerances, scale)
+            }
+            Err(_) => Chart::check_patches(grid, layout, &self.options.tolerances),
         }
     }
 
