@@ -3,7 +3,8 @@
 //! chart without bars (module `patches`) both come out as these, so the alignment reads
 //! one description whatever the chart has printed beside its grid. Pure.
 
-use crate::chart::{Alignment, Chart, ChartPoint, RowEdges};
+use super::patches::RowEdges;
+use super::{Alignment, Chart, ChartPoint};
 use crate::units::Millimetres;
 
 /// The X positions the top-edge search for a bar's mark tries, in probe steps from the

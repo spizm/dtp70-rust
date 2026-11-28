@@ -25,14 +25,11 @@
 //!
 //! Pure: no I/O.
 
-mod marks;
+pub(crate) mod marks;
 mod patches;
 
-#[cfg(test)]
-pub(crate) use marks::bar_probes;
-pub(crate) use marks::{FitAt, TopEdgeRule, XCheck};
+use patches::PatchPlan;
 pub use patches::{DARK_LEVEL, LEVEL_FLOOR, PatchLayout, ROW_EDGE_RATIO};
-pub(crate) use patches::{PatchPlan, RowEdges};
 
 use crate::error::{ChartError, PrintedEdges};
 use crate::geometry::{ChartFrame, Offset, Point};
@@ -243,11 +240,11 @@ pub enum ChartAlignment {
 
 /// What the alignment finds a checked chart by.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Alignment {
+enum Alignment {
     /// An alignment bar on each side of the grid.
     Bars,
     /// No bars: the edges [`patches::plan`] chose.
-    Patches(Box<PatchPlan>),
+    Patches(PatchPlan),
 }
 
 impl Alignment {
@@ -334,8 +331,8 @@ impl Chart {
             ChartAlignment::Bars => (Alignment::Bars, None),
             ChartAlignment::Patches(layout) => {
                 match patches::plan(patch_grid, grid.pass_increment.x, layout) {
-                    Ok(plan) => (Alignment::Patches(Box::new(plan)), None),
-                    Err(error) => (Alignment::Patches(Box::default()), Some(error)),
+                    Ok(plan) => (Alignment::Patches(plan), None),
+                    Err(error) => (Alignment::Patches(PatchPlan::default()), Some(error)),
                 }
             }
         };
@@ -494,10 +491,7 @@ impl Chart {
     /// outer edge, or without bars the grid's left edge.
     #[must_use]
     fn x_reference_edge(&self) -> Millimetres {
-        match self.alignment {
-            Alignment::Bars => self.left_bar_outer_x(),
-            Alignment::Patches(_) => self.left_x(),
-        }
+        self.outer_edges_from(Millimetres::new(0.0)).0
     }
 
     /// The cells of the grid and which of them are real patches.
@@ -643,6 +637,9 @@ impl Chart {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A chart with alignment bars.
+    const BARS: ChartAlignment = ChartAlignment::Bars;
     use crate::options::Tolerance;
     use crate::test_support::{letter_grid, unit_scale};
     use crate::units::XTicks;
@@ -674,12 +671,7 @@ mod tests {
     }
 
     fn check(grid: &ChartGrid) -> Result<Chart, ChartError> {
-        Chart::check_for_instrument(
-            grid,
-            &ChartAlignment::Bars,
-            &Tolerances::default(),
-            &unit_scale(),
-        )
+        Chart::check_for_instrument(grid, &BARS, &Tolerances::default(), &unit_scale())
     }
 
     #[test]
@@ -704,10 +696,7 @@ mod tests {
         assert!(((centre - 80.0) / scale.x_mm_per_tick() - 199.9).abs() < 0.05);
         assert!(((centre + 80.0) / scale.x_mm_per_tick() - 839.4).abs() < 0.05);
         // Without the scale (before the initialisation) the same chart passes.
-        assert_eq!(
-            Chart::check(&letter_grid(), &ChartAlignment::Bars, &Tolerances::default()).unwrap(),
-            chart
-        );
+        assert_eq!(Chart::check(&letter_grid(), &BARS, &Tolerances::default()).unwrap(), chart);
     }
 
     #[test]
@@ -752,10 +741,7 @@ mod tests {
         // The unit grid: origin (0, 0), increments of 1 mm.
         let unit = grid(14, 6, 84, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
         assert_eq!(check(&unit), Err(ChartError::NoGeometry));
-        assert_eq!(
-            Chart::check(&unit, &ChartAlignment::Bars, &Tolerances::default()),
-            Err(ChartError::NoGeometry)
-        );
+        assert_eq!(Chart::check(&unit, &BARS, &Tolerances::default()), Err(ChartError::NoGeometry));
         assert_eq!(
             ChartError::NoGeometry.to_string(),
             "The chart file has no DTP70 geometry: use a chart made for the DTP70"
@@ -963,16 +949,11 @@ mod tests {
         // 6 mm patches, the right bar's outer edge at 110 mm (959 ticks nominal).
         let narrow_far_right = grid(14, 6, 84, 23.0, 165.0, 6.0, 0.0, 0.0, 0.0, 0.0, 10.0);
         assert!(matches!(
-            Chart::check_for_instrument(
-                &narrow_far_right,
-                &ChartAlignment::Bars,
-                &tolerances,
-                &unit_scale()
-            ),
+            Chart::check_for_instrument(&narrow_far_right, &BARS, &tolerances, &unit_scale()),
             Err(ChartError::OutsideHeadTravel { .. })
         ));
         assert!(matches!(
-            Chart::check(&narrow_far_right, &ChartAlignment::Bars, &tolerances),
+            Chart::check(&narrow_far_right, &BARS, &tolerances),
             Err(ChartError::NoPatchWindow { .. })
         ));
         // Check 12 after the others although its plan is made first: a chart without bars
@@ -999,7 +980,7 @@ mod tests {
     fn check_10_needs_the_scale() {
         // The bars beyond head X 940 at the nominal position: refused only with SF.
         let far_right = grid(14, 6, 84, -35.0, 165.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0);
-        assert!(Chart::check(&far_right, &ChartAlignment::Bars, &Tolerances::default()).is_ok());
+        assert!(Chart::check(&far_right, &BARS, &Tolerances::default()).is_ok());
         assert!(matches!(check(&far_right), Err(ChartError::OutsideHeadTravel { .. })));
         // The right bar's outer edge at 105 mm is (130.006 + 105) / 0.25018 = 939.3
         // ticks, inside; at 105.3 mm it is 940.5, outside. (With check 9 passed the left
@@ -1022,8 +1003,7 @@ mod tests {
         six.pass_increment.x = Millimetres::new(6.0);
         six.origin.x = Millimetres::new(-67.0);
         let error =
-            Chart::check_for_instrument(&six, &ChartAlignment::Bars, &tolerances, &unit_scale())
-                .unwrap_err();
+            Chart::check_for_instrument(&six, &BARS, &tolerances, &unit_scale()).unwrap_err();
         assert!(matches!(error, ChartError::NoPatchWindow { .. }));
         assert!(reason(&error).starts_with(
             "the patch width leaves no window for readings with the HeadSlowdown and \
@@ -1031,11 +1011,11 @@ mod tests {
              above 0)"
         ));
         // 10 mm patches leave 3.6 mm; with PatchExclusion as well, nothing.
-        assert!(Chart::check(&letter_grid(), &ChartAlignment::Bars, &tolerances).is_ok());
+        assert!(Chart::check(&letter_grid(), &BARS, &tolerances).is_ok());
         assert!((patch_window(Millimetres::new(10.0), &tolerances).get() - 3.6).abs() < 1e-12);
         tolerances.set(Tolerance::PatchExclusion, 3.6).unwrap();
         assert!(matches!(
-            Chart::check(&letter_grid(), &ChartAlignment::Bars, &tolerances),
+            Chart::check(&letter_grid(), &BARS, &tolerances),
             Err(ChartError::NoPatchWindow { .. })
         ));
         // With the defaults every pitch check 5 accepts leaves a window.

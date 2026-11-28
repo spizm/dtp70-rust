@@ -182,15 +182,13 @@ pub enum Command {
     /// finds the grid by the top edge of its first row, its left edge, and an
     /// edge between two patches before each row.
     ///
-    /// i1-scan-1.4, the Eye-One Scan Target 1.4 (ArgyllCMS's
-    /// ref/i1_RGB_Scan_1.4.ti2), is fed R end first, printed side up. Its
-    /// 22 mm of paper ahead of the grid are less than the 30.5 mm the
-    /// instrument needs, so tape it to a longer carrier sheet: square to the
-    /// carrier's edges, its R edge 18 mm behind the carrier's leading edge
-    /// (the grid top 40 mm from it, --grid-top) and its grid centred
-    /// (--grid-left; on a Letter carrier the target's left edge 3.4 mm from
-    /// the carrier's). Tape it at the back or at the side away from the grid,
-    /// not within 28 mm left of the grid.
+    /// A target with less paper ahead of its grid than the 30.5 mm the
+    /// instrument needs (the i1 Scan Target has 22 mm) is taped to a longer
+    /// carrier sheet, square to its edges, with nothing on the front left of
+    /// the grid or ahead of it. --grid-top and --grid-left say where its grid
+    /// then lies; by default where the target's recommended mounting puts it.
+    /// The command prints that position and how to feed the target. See
+    /// docs/reference.md for each target's mounting.
     #[expect(
         clippy::doc_markdown,
         reason = "this doc comment is the help text, which names programs, files and keywords as they are written"
@@ -639,15 +637,14 @@ pub struct TargetArgs {
 
     /// The grid's top edge from the leading edge of the sheet fed, mm
     ///
-    /// By default the target's recommended mounting: 40 for i1-scan-1.4.
+    /// By default the target's recommended mounting.
     #[arg(long, value_name = "MM", value_parser = parse_millimetres)]
     pub grid_top: Option<Millimetres>,
 
     /// The grid's left edge from the centre line of the sheet fed, mm
     /// (negative: left of it)
     ///
-    /// By default the target's recommended mounting, the grid centred: -76.2
-    /// for i1-scan-1.4.
+    /// By default the target's recommended mounting.
     #[arg(long, value_name = "MM", value_parser = parse_millimetres, allow_hyphen_values = true)]
     pub grid_left: Option<Millimetres>,
 

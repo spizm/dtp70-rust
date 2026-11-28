@@ -73,6 +73,12 @@ impl PatchLayout {
         Self { levels, left_margins }
     }
 
+    /// The cells' levels, pass major, as given.
+    #[must_use]
+    pub fn levels(&self) -> &[Option<f64>] {
+        &self.levels
+    }
+
     /// The level of the real patch at `row`, `col` of `grid`, if known and finite; none
     /// for a padding cell.
     fn level(&self, grid: PatchGrid, row: usize, col: usize) -> Option<f64> {
@@ -92,22 +98,22 @@ impl PatchLayout {
 
 /// The alignment of a chart without bars, as [`plan`] chose it.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct PatchPlan {
+pub(super) struct PatchPlan {
     /// The columns of the top-edge probes in the left half of row 0, outermost first.
-    pub(crate) left_probes: Vec<usize>,
+    pub(super) left_probes: Vec<usize>,
     /// The columns of the top-edge probes in the right half, outermost first.
-    pub(crate) right_probes: Vec<usize>,
+    pub(super) right_probes: Vec<usize>,
     /// The checks before row 1, 2, ...: entry `r - 1` for row `r`.
-    pub(crate) rows: Vec<RowEdges>,
+    pub(super) rows: Vec<RowEdges>,
 }
 
 /// The alignment before a row of a chart without bars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RowEdges {
+pub(super) struct RowEdges {
     /// The column whose boundary with the row before the Y check crosses.
-    pub(crate) y_column: usize,
+    pub(super) y_column: usize,
     /// Whether the X check at the grid's left edge is made (even rows only).
-    pub(crate) x_check: bool,
+    pub(super) x_check: bool,
 }
 
 /// Whether two levels differ enough for a row edge.
@@ -133,7 +139,7 @@ fn x_origin_reach() -> Millimetres {
 /// cell with a clearly lighter cell below it; [`ChartError::NoXOrigin`] if the grid's
 /// left edge at row 0 cannot be scanned; [`ChartError::NoRowEdge`] for the first row with
 /// no usable boundary.
-pub(crate) fn plan(
+pub(super) fn plan(
     grid: PatchGrid,
     pitch_x: Millimetres,
     layout: &PatchLayout,

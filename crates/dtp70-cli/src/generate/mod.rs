@@ -357,11 +357,9 @@ pub(crate) fn generate(
             "the patches do not come off the sheets in the order they were placed in".to_owned(),
         ));
     }
-    for (index, sheet) in chart.sheets().iter().enumerate() {
-        sheet
-            .check(&Tolerances::default())
-            .map_err(|error| GenerateError::Unreadable(format!("sheet {}: {error}", index + 1)))?;
-    }
+    chart
+        .check_sheets(&Tolerances::default())
+        .map_err(|(sheet, error)| GenerateError::Unreadable(format!("sheet {sheet}: {error}")))?;
 
     let producer = concat!("dtp70 ", env!("CARGO_PKG_VERSION"));
     let pages = pages(set, layout, &chart, name, &label_tail(order, created));

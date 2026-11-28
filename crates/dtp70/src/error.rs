@@ -725,8 +725,7 @@ pub enum PrintedEdges {
 
 impl PrintedEdges {
     /// One of the edges, as a message names it.
-    #[must_use]
-    pub const fn one(self) -> &'static str {
+    const fn one(self) -> &'static str {
         match self {
             Self::Bars => "an alignment bar's outer edge",
             Self::Grid => "an edge of the grid",
@@ -734,8 +733,7 @@ impl PrintedEdges {
     }
 
     /// Both edges, as a message names them.
-    #[must_use]
-    pub const fn all(self) -> &'static str {
+    const fn all(self) -> &'static str {
         match self {
             Self::Bars => "the bars",
             Self::Grid => "the grid's edges",
@@ -743,8 +741,7 @@ impl PrintedEdges {
     }
 
     /// What is printed, as a message names it.
-    #[must_use]
-    pub const fn printed(self) -> &'static str {
+    const fn printed(self) -> &'static str {
         match self {
             Self::Bars => "the alignment bars",
             Self::Grid => "the grid's edges",

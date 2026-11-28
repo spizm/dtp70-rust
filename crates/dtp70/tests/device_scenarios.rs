@@ -14,8 +14,8 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, assert_patches_match, count, find, grid,
-    letter, letter_grid, patch_error, sent_count, sent_since, start,
+    BARS, PATCH_TOLERANCE, SimDtp70, TestOperator, assert_clean, assert_patches_match, count, find,
+    grid, letter, letter_grid, patch_error, sent_count, sent_since, start,
 };
 use dtp70::geometry::Point;
 use dtp70::mechanism::{Busy, CleaningPosition};
@@ -111,9 +111,7 @@ fn the_short_last_page_of_an_a4_chart() {
         .placed(Placement { corner: Point::new(24.15, 1.4), rotation: Angle::ZERO });
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
-    let last = dtp70
-        .check_chart(&grid(3, 25, 60, 10.0, -85.0, 32.0), &dtp70::ChartAlignment::Bars)
-        .unwrap();
+    let last = dtp70.check_chart(&grid(3, 25, 60, 10.0, -85.0, 32.0), &BARS).unwrap();
     let reading = read_and_release(&mut dtp70, &last).unwrap();
     assert_eq!((reading.rows(), reading.cols(), reading.patch_count()), (25, 3, 60));
     assert_patches_match(&reading, 1);
@@ -142,9 +140,7 @@ fn a_chart_longer_than_a4() {
         .placed(placement);
     let sim = SimulatedInstrument::builder().sheet(sheet).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70
-        .check_chart(&grid(6, 33, 6 * 33, 10.0, -30.0, 32.0), &dtp70::ChartAlignment::Bars)
-        .unwrap();
+    let chart = dtp70.check_chart(&grid(6, 33, 6 * 33, 10.0, -30.0, 32.0), &BARS).unwrap();
     assert!(chart.bottom_with_trailer().get() > 297.0);
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     assert_eq!((reading.rows(), reading.cols()), (33, 6));
@@ -185,9 +181,7 @@ fn the_head_speed_options() {
     );
     let sim = SimulatedInstrument::builder().sheet(large).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70
-        .check_chart(&grid(7, 3, 21, 20.0, -70.0, 160.0), &dtp70::ChartAlignment::Bars)
-        .unwrap();
+    let chart = dtp70.check_chart(&grid(7, 3, 21, 20.0, -70.0, 160.0), &BARS).unwrap();
     dtp70.options_mut().set_max_head_speed(1000).unwrap();
     let reading = read_and_release(&mut dtp70, &chart).unwrap();
     assert!(reading.info().head_speed.unwrap() > HeadSpeed::DEFAULT_ROW_MAX);
@@ -646,11 +640,8 @@ fn a_chart_refused_with_a_sheet_held_ejects_it() {
     // Bars from -112 to 108 mm: on the sheet, but beyond X 940 at the nominal position.
     let wide = grid(20, 6, 120, 10.0, -102.0, 160.0);
     let options = Options::default();
-    let unchecked = Chart::check(&wide, &dtp70::ChartAlignment::Bars, &options.tolerances).unwrap();
-    assert!(matches!(
-        dtp70.check_chart(&wide, &dtp70::ChartAlignment::Bars),
-        Err(ChartError::OutsideHeadTravel { .. })
-    ));
+    let unchecked = Chart::check(&wide, &BARS, &options.tolerances).unwrap();
+    assert!(matches!(dtp70.check_chart(&wide, &BARS), Err(ChartError::OutsideHeadTravel { .. })));
     let mut sheet = dtp70.hold_sheet(&mut NoOperator).unwrap();
     let before = sent_count(&sim);
     let error = sheet.read(&unchecked, &mut NoOperator).unwrap_err();
@@ -672,12 +663,12 @@ fn a_chart_refused_with_a_sheet_held_ejects_it() {
     drop(sheet);
     assert!(sent_count(&sim) > before);
     assert!(matches!(
-        dtp70.check_chart(&letter_grid(), &dtp70::ChartAlignment::Bars),
+        dtp70.check_chart(&letter_grid(), &BARS),
         Err(ChartError::NoPatchWindow { .. })
     ));
     // The unit grid: no geometry; nothing sent.
     let unit = grid(14, 6, 84, 1.0, -0.5, -0.5);
-    assert_eq!(dtp70.check_chart(&unit, &dtp70::ChartAlignment::Bars), Err(ChartError::NoGeometry));
+    assert_eq!(dtp70.check_chart(&unit, &BARS), Err(ChartError::NoGeometry));
     dtp70.close().unwrap();
     assert_clean(&sim);
 }
@@ -695,7 +686,7 @@ fn missing_constants_refuse_the_sheet() {
     assert!(matches!(error, Error::Calibration(CalibrationError::ImplausibleScale(_))));
     assert_eq!(sent_count(&sim), before);
     // Without SF the chart is checked without check 10.
-    assert!(dtp70.check_chart(&letter_grid(), &dtp70::ChartAlignment::Bars).is_ok());
+    assert!(dtp70.check_chart(&letter_grid(), &BARS).is_ok());
     dtp70.close().unwrap();
 
     let sim = SimulatedInstrument::new();

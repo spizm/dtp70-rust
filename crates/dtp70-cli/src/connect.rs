@@ -76,7 +76,7 @@ pub use simulated::{SimConnect, printed_sheet};
 #[cfg(feature = "simulate")]
 mod simulated {
     use dtp70::sim::{PrintedChart, Reflectance, Sheet, SimulatedInstrument, synthetic_patch};
-    use dtp70::{ChartOffset, ChartPoint};
+    use dtp70::{ChartAlignment, ChartOffset, ChartPoint};
 
     use super::{Chart, Connect, DeviceInfo, DeviceSelector, Dtp70, Error, Options, UsbError};
     use crate::colorimetry::Xyz;
@@ -94,8 +94,8 @@ mod simulated {
     /// is, and each patch is a neutral as light as the chart expects (a
     /// synthetic level when the chart has no expected XYZ). A chart without
     /// alignment bars (`DTP70_ALIGNMENT "PATCHES"`) is printed without them,
-    /// each patch as light as its expected level near 540 nm, which its
-    /// alignment is chosen from.
+    /// each patch at the level its alignment is chosen from (relative to the
+    /// paper).
     #[must_use]
     pub fn printed_sheet(chart: &Chart, page: usize) -> Option<Sheet> {
         printed_page(chart, page).map(|printed| Sheet::letter().with_chart(printed))
@@ -105,17 +105,21 @@ mod simulated {
     fn printed_page(chart: &Chart, page: usize) -> Option<PrintedChart> {
         let sheet = chart.sheets().get(page)?;
         let grid = &sheet.grid;
+        let paper = *Sheet::letter().paper();
         let truth: Vec<Reflectance> = chart
             .sheet_patches(page)
             .enumerate()
-            .map(|(index, patch)| match patch.expected_xyz {
-                // A chart without bars is aligned on its patches' expected level near
-                // 540 nm: printed at that level, the simulated read aligns as on paper.
-                Some(xyz) if !sheet.has_bars() => {
-                    grey_of(Xyz { y: xyz.linear_srgb_green(), ..xyz })
+            .map(|(index, patch)| match (&sheet.alignment, patch.expected_xyz) {
+                // A chart without bars is printed at the levels its alignment is chosen
+                // from, relative to the simulated paper, so that it aligns as on paper.
+                (ChartAlignment::Patches(layout), _) => {
+                    let level = layout.levels().get(index).copied().flatten().unwrap_or(1.0);
+                    Reflectance::from_fn(|band| (level * paper[band]).clamp(0.0, 1.0))
                 }
-                Some(xyz) => grey_of(xyz),
-                None => synthetic_patch(index % grid.steps.max(1), index / grid.steps.max(1), 0),
+                (ChartAlignment::Bars, Some(xyz)) => grey_of(xyz),
+                (ChartAlignment::Bars, None) => {
+                    synthetic_patch(index % grid.steps.max(1), index / grid.steps.max(1), 0)
+                }
             })
             .collect();
         let steps = grid.steps.max(1);

@@ -46,13 +46,11 @@ pub(crate) fn target<K: Console>(args: &TargetArgs, console: &mut K) -> Result<(
     // The checks `dtp70 read` makes before it opens the instrument.
     let chart = Chart::parse(&ti2)
         .map_err(|error| InputError::Chart { path: chart_path.clone(), error })?;
-    for (index, sheet) in chart.sheets().iter().enumerate() {
-        sheet.check(&Tolerances::default()).map_err(|error| InputError::Sheet {
-            path: chart_path.clone(),
-            sheet: index + 1,
-            error,
-        })?;
-    }
+    chart.check_sheets(&Tolerances::default()).map_err(|(sheet, error)| InputError::Sheet {
+        path: chart_path.clone(),
+        sheet,
+        error,
+    })?;
 
     files::write_atomically(chart_path, ti2.as_bytes()).map_err(CliError::NotWritten)?;
     console.say(&format!(

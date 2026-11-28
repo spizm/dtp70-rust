@@ -515,7 +515,7 @@ fn windows_outside_the_limits_send_nothing() {
         window: Millimetres::new(20.0),
         kind: EdgeKind::Any,
     };
-    let probes = crate::chart::bar_probes(Millimetres::new(140.0), Millimetres::new(5.0));
+    let probes = crate::chart::marks::bar_probes(Millimetres::new(140.0), Millimetres::new(5.0));
     let (result, scans) = search.search(&mut instrument, &mut NoOperator, &probes);
     let error = result.unwrap_err();
     assert!(matches!(error, Error::Alignment(AlignmentError::EdgeWindowOutsideLimits { .. })));

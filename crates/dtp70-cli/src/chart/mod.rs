@@ -728,13 +728,11 @@ impl Chart {
                 return Err(ChartError::PatchesNeedXyz);
             }
             let paper_y = paper_y(table);
-            // The margins are cloned for every sheet but the last, which takes them.
-            let sheet_count = sheets.len();
-            for (sheet, margins) in sheets.iter_mut().zip(std::iter::repeat_n(margins, sheet_count))
-            {
+            for sheet in &mut sheets {
                 let cells = sheet.patches_in(&reading_order);
                 let levels = sheet_levels(&patches, cells, sheet.pass_count * steps, paper_y);
-                sheet.alignment = ChartAlignment::Patches(PatchLayout::new(levels, margins));
+                sheet.alignment =
+                    ChartAlignment::Patches(PatchLayout::new(levels, margins.clone()));
             }
         }
 
@@ -808,7 +806,10 @@ impl Chart {
     }
 
     /// The patch indexes in reading order: sheet after sheet, on each sheet
-    /// pass after pass and step after step.
+    /// pass after pass and step after step, in the order of the cells on the
+    /// sheet (row 0 at the leading edge, column 0 at the left). For a chart
+    /// with a negative `XY_` increment that is the reverse of the order of
+    /// its locations along that index.
     #[must_use]
     pub fn reading_order(&self) -> &[usize] {
         &self.reading_order
@@ -832,6 +833,22 @@ impl Chart {
     /// The patches of a sheet in the sheet's cell order.
     pub fn sheet_patches(&self, sheet: usize) -> impl Iterator<Item = &Patch> {
         self.sheet_patch_indexes(sheet).iter().filter_map(|&index| self.patches.get(index))
+    }
+
+    /// The driver's check of every sheet (see [`Sheet::check`]) with
+    /// `tolerances`, before anything is read. Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// The first sheet that fails, numbered from 1, with its error.
+    pub fn check_sheets(
+        &self,
+        tolerances: &dtp70::Tolerances,
+    ) -> Result<Vec<dtp70::Chart>, (usize, dtp70::ChartError)> {
+        (1..)
+            .zip(&self.sheets)
+            .map(|(number, sheet)| sheet.check(tolerances).map_err(|error| (number, error)))
+            .collect()
     }
 
     /// Whether every patch has an expected XYZ, which the wrong-sheet check
