@@ -20,6 +20,7 @@ use crate::generate::patches::PatchSetError;
 use crate::output::OutputError;
 use crate::output::partial::PartialError;
 use crate::read::SheetNumber;
+use crate::target::TargetError;
 
 /// How the program ends. The numbers are part of the interface and are listed
 /// in `dtp70 --help` and `docs/reference.md`.
@@ -174,13 +175,24 @@ pub enum InputError {
         /// Why.
         error: TooManyPasses,
     },
-    /// Two of the files of `dtp70 chart` are one file.
+    /// The source `.ti2` of `dtp70 target` is not the target's.
+    #[error("{path}: {error}", path = .path.display())]
+    Target {
+        /// The target's `.ti2`.
+        path: PathBuf,
+        /// What does not match.
+        error: TargetError,
+    },
+    /// Two of the files of `dtp70 chart` or `dtp70 target` are one file.
     #[error(
-        "{first} and {second} are the same file: the patch set, the chart and the PDF must be three files",
+        "{first} and {second} are the same file: {rule}",
         first = .first.display(),
         second = .second.display()
     )]
     SameFile {
+        /// The command's rule, such as "the patch set, the chart and the PDF must be
+        /// three files".
+        rule: &'static str,
         /// One path.
         first: PathBuf,
         /// The other.

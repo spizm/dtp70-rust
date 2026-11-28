@@ -342,39 +342,46 @@ pub enum ChartError {
         /// The longest sheet ([`MAX_SHEET_LENGTH`](crate::chart::MAX_SHEET_LENGTH)).
         max: Millimetres,
     },
-    /// Check 9: a bar's outer edge is further from the centre line than half the widest
-    /// sheet.
+    /// Check 9: a bar's outer edge (on a chart without bars, the grid's edge) is further
+    /// from the centre line than half the widest sheet.
     #[error(
-        "DTP70 chart geometry invalid or doesn't fit the instrument: an alignment bar's outer \
-         edge is more than {} mm from the sheet's centre line (wider than the widest sheet \
-         the DTP70 takes); the bars reach from {:.2} to {:.2} mm",
+        "DTP70 chart geometry invalid or doesn't fit the instrument: {} is more than {} mm \
+         from the sheet's centre line (wider than the widest sheet the DTP70 takes); {} \
+         reach from {:.2} to {:.2} mm",
+        .edges.one(),
         .max.get(),
+        .edges.all(),
         .left.get(),
         .right.get()
     )]
     WiderThanSheet {
-        /// The left bar's outer edge.
+        /// Which edges were checked.
+        edges: PrintedEdges,
+        /// The left bar's outer edge, or the grid's left edge.
         left: Millimetres,
-        /// The right bar's outer edge.
+        /// The right bar's outer edge, or the grid's right edge.
         right: Millimetres,
         /// Half the widest sheet ([`MAX_HALF_WIDTH`](crate::chart::MAX_HALF_WIDTH)).
         max: Millimetres,
     },
-    /// Check 10: at the nominal position the bars' outer edges lie outside the head's X
-    /// range.
+    /// Check 10: at the nominal position the bars' outer edges (on a chart without bars,
+    /// the grid's edges) lie outside the head's X range.
     #[error(
-        "DTP70 chart geometry invalid or doesn't fit the instrument: the alignment bars lie \
-         outside the head's X range ({} .. {} ticks); at the nominal position they reach \
-         {:.0} .. {:.0} ticks",
+        "DTP70 chart geometry invalid or doesn't fit the instrument: {} lie outside the \
+         head's X range ({} .. {} ticks); at the nominal position they reach {:.0} .. {:.0} \
+         ticks",
+        .edges.printed(),
         .min_x.get(),
         .max_x.get(),
         .left.get(),
         .right.get()
     )]
     OutsideHeadTravel {
-        /// The left bar's outer edge, head X, not rounded.
+        /// Which edges were checked.
+        edges: PrintedEdges,
+        /// The left bar's outer edge (or the grid's left edge), head X, not rounded.
         left: XSubTicks,
-        /// The right bar's outer edge, head X, not rounded.
+        /// The right bar's outer edge (or the grid's right edge), head X, not rounded.
         right: XSubTicks,
         /// The lowest head X of the travel.
         min_x: XTicks,
@@ -402,6 +409,68 @@ pub enum ChartError {
         /// The margin the driver adds to the measuring spot, which the window leaves out as
         /// well.
         margin: Millimetres,
+    },
+    /// Check 12, a chart without bars: the layout does not have one level per cell and
+    /// one left margin per row.
+    #[error(
+        "DTP70 chart without alignment bars: the patch layout has {levels} levels and \
+         {margins} margins for a grid of {cells} cells in {rows} rows"
+    )]
+    PatchLayoutSize {
+        /// Levels given.
+        levels: usize,
+        /// Left margins given.
+        margins: usize,
+        /// Cells of the grid.
+        cells: usize,
+        /// Rows of the grid.
+        rows: usize,
+    },
+    /// Check 12, a chart without bars: a half of the first row has no patch known to be
+    /// dark with a clearly lighter patch below it, so the top edge cannot be found there
+    /// safely.
+    #[error(
+        "DTP70 chart without alignment bars: the {side} half of the first row has no patch \
+         expected to read darker than {max_level} of the paper near 540 nm with a clearly \
+         lighter patch below it in the second row, which the top edge is found on"
+    )]
+    NoTopEdgePatch {
+        /// The half of the row.
+        side: ChartSide,
+        /// The highest level taken as dark ([`DARK_LEVEL`](crate::chart::DARK_LEVEL)).
+        max_level: f64,
+    },
+    /// Check 12, a chart without bars: the grid's left edge at the first row, where the X
+    /// origin is taken, cannot be scanned.
+    #[error(
+        "DTP70 chart without alignment bars: the X origin is taken at the grid's left edge \
+         on the first row, which needs the patches within {:.1} mm of it expected to read \
+         darker than {max_level} of the paper near 540 nm and {:.1} mm of clear paper left \
+         of it",
+        .reach.get(),
+        .reach.get()
+    )]
+    NoXOrigin {
+        /// How far the scans reach on each side of the edge.
+        reach: Millimetres,
+        /// The highest level taken as dark ([`DARK_LEVEL`](crate::chart::DARK_LEVEL)).
+        max_level: f64,
+    },
+    /// Check 12, a chart without bars: no column's boundary between a row and the one
+    /// before it differs enough for the alignment before the row.
+    #[error(
+        "DTP70 chart without alignment bars: no column has patches in rows {} and {} that \
+         differ enough near 540 nm (darker + 0.05 at most {ratio} of lighter + 0.05) for the \
+         alignment before row {}",
+        .row,
+        .row + 1,
+        .row + 1
+    )]
+    NoRowEdge {
+        /// The row, from 0.
+        row: usize,
+        /// The largest ratio accepted ([`ROW_EDGE_RATIO`](crate::chart::ROW_EDGE_RATIO)).
+        ratio: f64,
     },
     /// A row, with its run-up, would take the head outside its X travel where the sheet
     /// lies (checked in the read, from the chart's position found on the sheet; nothing
@@ -645,12 +714,67 @@ fn ceiling_text(ceiling: Option<YTicks>) -> String {
     ceiling.map_or_else(String::new, |ceiling| format!(" or pass Y {}", ceiling.get()))
 }
 
+/// What a chart has printed outermost across the feed, which checks 9 and 10 take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PrintedEdges {
+    /// The alignment bars' outer edges.
+    Bars,
+    /// The grid's own left and right edges: a chart without bars.
+    Grid,
+}
+
+impl PrintedEdges {
+    /// One of the edges, as a message names it.
+    const fn one(self) -> &'static str {
+        match self {
+            Self::Bars => "an alignment bar's outer edge",
+            Self::Grid => "an edge of the grid",
+        }
+    }
+
+    /// Both edges, as a message names them.
+    const fn all(self) -> &'static str {
+        match self {
+            Self::Bars => "the bars",
+            Self::Grid => "the grid's edges",
+        }
+    }
+
+    /// What is printed, as a message names it.
+    const fn printed(self) -> &'static str {
+        match self {
+            Self::Bars => "the alignment bars",
+            Self::Grid => "the grid's edges",
+        }
+    }
+}
+
+/// A half of a chart's row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChartSide {
+    /// The left half.
+    Left,
+    /// The right half.
+    Right,
+}
+
+impl std::fmt::Display for ChartSide {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        })
+    }
+}
+
 /// The axis an alignment check before a row measures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlignmentAxis {
-    /// Along the feed: a bar segment boundary, scanned top to bottom.
+    /// Along the feed: a bar segment boundary (without bars, a boundary between two
+    /// patches), scanned top to bottom.
     Y,
-    /// Across the feed: the left bar's outer edge, scanned right to left.
+    /// Across the feed: the left bar's outer edge (without bars, the grid's left edge),
+    /// scanned right to left.
     X,
 }
 
@@ -863,13 +987,30 @@ mod tests {
                  edge (longer than the longest sheet the DTP70 takes); it is 381.5 mm",
             ),
             (
-                ChartError::WiderThanSheet { left: mm(-115.0), right: mm(25.0), max: mm(112.5) },
+                ChartError::WiderThanSheet {
+                    edges: PrintedEdges::Bars,
+                    left: mm(-115.0),
+                    right: mm(25.0),
+                    max: mm(112.5),
+                },
                 "an alignment bar's outer edge is more than 112.5 mm from the sheet's centre \
                  line (wider than the widest sheet the DTP70 takes); the bars reach from \
                  -115.00 to 25.00 mm",
             ),
             (
+                ChartError::WiderThanSheet {
+                    edges: PrintedEdges::Grid,
+                    left: mm(-115.0),
+                    right: mm(25.0),
+                    max: mm(112.5),
+                },
+                "an edge of the grid is more than 112.5 mm from the sheet's centre line (wider \
+                 than the widest sheet the DTP70 takes); the grid's edges reach from -115.00 to \
+                 25.00 mm",
+            ),
+            (
                 ChartError::OutsideHeadTravel {
+                    edges: PrintedEdges::Bars,
                     left: XSubTicks::new(320.4),
                     right: XSubTicks::new(959.4),
                     min_x: XTicks::new(-10),

@@ -11,7 +11,7 @@
 
 mod common;
 
-use common::{SimDtp70, assert_clean, assert_patches_match, grid, letter, start};
+use common::{BARS, SimDtp70, assert_clean, assert_patches_match, grid, letter, start};
 use dtp70::geometry::Point;
 use dtp70::protocol::command::Mnemonic;
 use dtp70::sim::{
@@ -148,7 +148,7 @@ fn a_wide_chart_shortens_the_run_up() {
     );
     let sim = SimulatedInstrument::builder().sheet(wide).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70.check_chart(&grid(18, 6, 108, 10.0, -90.0, 160.0)).unwrap();
+    let chart = dtp70.check_chart(&grid(18, 6, 108, 10.0, -90.0, 160.0), &BARS).unwrap();
     let mut steps = Steps::after_start(&sim);
     let reading = page(&mut dtp70, &mut steps, &chart, "wide").unwrap();
     assert_eq!(reading.info().runups_shortened(), 3);
@@ -228,7 +228,7 @@ fn a_long_page_updates_the_calibration_mid_page() {
         .placed(Placement { corner: Point::new(24.15, 1.4), rotation: Angle::ZERO });
     let sim = SimulatedInstrument::builder().sheet(a4).build();
     let mut dtp70 = start(&sim, Options::default());
-    let chart = dtp70.check_chart(&grid(17, 25, 17 * 25, 10.0, -85.0, 32.0)).unwrap();
+    let chart = dtp70.check_chart(&grid(17, 25, 17 * 25, 10.0, -85.0, 32.0), &BARS).unwrap();
     let mut steps = Steps::after_start(&sim);
     let reading = page(&mut dtp70, &mut steps, &chart, "a4").unwrap();
     assert_patches_match(&reading, 0);

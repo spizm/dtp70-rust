@@ -1,7 +1,11 @@
 //! The commands: `dtp70 info`, `list`, `eject` and `head` here, `dtp70 chart`
-//! in `generate`, and `dtp70 read` in [`crate::read`].
+//! in `generate`, `dtp70 target` in `target`, and `dtp70 read` in
+//! [`crate::read`].
 
 pub(crate) mod generate;
+pub(crate) mod target;
+
+use std::path::PathBuf;
 
 use std::fmt::Write as _;
 
@@ -12,9 +16,48 @@ use serde::Serialize;
 use crate::cli::{HeadAction, InfoArgs, ListArgs, SessionArgs};
 use crate::connect::Connect;
 use crate::console::Console;
-use crate::error::CliError;
+use crate::error::{CliError, InputError};
+use crate::files::{self, same_file};
 use crate::info::InfoReport;
 use crate::session::{close_session, open_session, warn_on_close_error};
+
+/// The checks of the files a command that makes files reads and writes,
+/// before anything is read: no two of `inputs` and `outputs` the same file
+/// (`rule` says what the command needs), every output a file or absent, and
+/// absent unless `force`.
+///
+/// # Errors
+///
+/// [`InputError::SameFile`], [`InputError::OutputNotAFile`] or
+/// [`InputError::OutputExists`] for the first that fails.
+pub(crate) fn check_files(
+    inputs: &[&PathBuf],
+    outputs: &[&PathBuf],
+    force: bool,
+    rule: &'static str,
+) -> Result<(), InputError> {
+    let all: Vec<&PathBuf> = inputs.iter().chain(outputs).copied().collect();
+    for (index, first) in all.iter().enumerate() {
+        for second in all.iter().skip(index + 1) {
+            if same_file(first, second) {
+                return Err(InputError::SameFile {
+                    rule,
+                    first: (*first).clone(),
+                    second: (*second).clone(),
+                });
+            }
+        }
+    }
+    for output in outputs {
+        if files::is_other_than_file(output) {
+            return Err(InputError::OutputNotAFile { output: (*output).clone() });
+        }
+        if !force && files::exists(output) {
+            return Err(InputError::OutputExists { path: (*output).clone() });
+        }
+    }
+    Ok(())
+}
 
 /// `dtp70 info`: opens the instrument, prints what it found and the settings,
 /// closes it.

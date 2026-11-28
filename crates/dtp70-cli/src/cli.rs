@@ -20,6 +20,7 @@ use crate::generate::MAX_SEED;
 use crate::generate::layout::{DEFAULT_MARGIN, DEFAULT_PATCH, Paper};
 use crate::output::OutputFormat;
 use crate::read::SheetNumber;
+use crate::target::{Mounting, TargetKind};
 
 /// What `--version` prints after the name.
 const LONG_VERSION: &str = concat!(
@@ -35,6 +36,8 @@ Examples:
   dtp70 list                              see whether the instrument is attached
   dtp70 info                              identity, calibration constants, settings
   dtp70 chart set.ti1 chart.ti2           lay a targen patch set out: chart.ti2, chart.pdf
+  dtp70 target i1-scan-1.4 i1_RGB_Scan_1.4.ti2 i1.ti2
+                                          the i1 Scan Target 1.4, read without bars
   dtp70 read chart.ti2 chart.ti3          read a chart, one prompt per sheet
   dtp70 read chart.ti2 chart.json         the same, as JSON
   dtp70 read -v chart.ti2 chart.ti3       also show what the instrument is doing
@@ -79,11 +82,12 @@ fn after_long_help() -> String {
         `dtp70 chart` lays a patch set (the .ti1 ArgyllCMS's `targen` writes) out as a chart \
         the instrument can read: a .ti2 and a PDF to print. `dtp70 read` reads such a chart, \
         sheet by sheet, and writes the spectrum and D50 XYZ of every patch as the .ti3 file \
-        ArgyllCMS's `chartread` writes (which `colprof` reads), or as JSON or CSV. `info`, \
-        `list` and `eject` look at, and clear, the instrument; `head` moves the head for \
-        cleaning.\n\n\
-        Only `--help`, `--version`, `chart` and `list` leave the instrument alone: `read`, \
-        `info`, `eject` and `head` open it.",
+        ArgyllCMS's `chartread` writes (which `colprof` reads), or as JSON or CSV. `target` \
+        makes the chart of a target printed without alignment bars, such as the i1 Scan \
+        Target, from ArgyllCMS's .ti2 for it. `info`, `list` and `eject` look at, and clear, \
+        the instrument; `head` moves the head for cleaning.\n\n\
+        Only `--help`, `--version`, `chart`, `target` and `list` leave the instrument alone: \
+        `read`, `info`, `eject` and `head` open it.",
     after_help = "Run `dtp70 <command> --help` for a command's options.",
     after_long_help = after_long_help(),
     propagate_version = true,
@@ -169,6 +173,27 @@ pub enum Command {
         reason = "this doc comment is the help text, which names programs and colour spaces as they are written"
     )]
     Chart(ChartArgs),
+    /// Make the chart of a target printed without alignment bars
+    ///
+    /// Writes CHART.ti2, which `dtp70 read` reads the target with, from the
+    /// .ti2 ArgyllCMS ships for it: the same patches, with the target's grid
+    /// geometry and DTP70_ALIGNMENT "PATCHES" added. It touches no
+    /// instrument. The patches stand in for the alignment bars: the read
+    /// finds the grid by the top edge of its first row, its left edge, and an
+    /// edge between two patches before each row.
+    ///
+    /// A target with less paper ahead of its grid than the 30.5 mm the
+    /// instrument needs (the i1 Scan Target has 22 mm) is taped to a longer
+    /// carrier sheet, square to its edges, with nothing on the front left of
+    /// the grid or ahead of it. --grid-top and --grid-left say where its grid
+    /// then lies; by default where the target's recommended mounting puts it.
+    /// The command prints that position and how to feed the target. See
+    /// docs/reference.md for each target's mounting.
+    #[expect(
+        clippy::doc_markdown,
+        reason = "this doc comment is the help text, which names programs, files and keywords as they are written"
+    )]
+    Target(TargetArgs),
     /// Print the instrument's identity, constants and settings
     ///
     /// Opens the instrument, starts a session as a read does (the identity
@@ -212,7 +237,7 @@ impl Command {
     pub(crate) const fn opens_instrument(&self) -> bool {
         match self {
             Self::Read(_) | Self::Info(_) | Self::Eject(_) | Self::Head(_) => true,
-            Self::Chart(_) | Self::List(_) => false,
+            Self::Chart(_) | Self::Target(_) | Self::List(_) => false,
         }
     }
 }
@@ -590,6 +615,55 @@ pub struct ChartArgs {
         help_heading = "Patch order"
     )]
     pub seed: Option<u32>,
+}
+
+/// `dtp70 target`.
+#[derive(Debug, Clone, Args)]
+pub struct TargetArgs {
+    /// The target
+    #[arg(value_enum)]
+    pub target: TargetKind,
+
+    /// The target's .ti2 as ArgyllCMS ships it, such as
+    /// ref/i1_RGB_Scan_1.4.ti2
+    #[expect(
+        clippy::doc_markdown,
+        reason = "this doc comment is the help text, which names a program and a file as they are written"
+    )]
+    pub source: PathBuf,
+
+    /// The chart to write, for `dtp70 read`
+    pub chart: PathBuf,
+
+    /// The grid's top edge from the leading edge of the sheet fed, mm
+    ///
+    /// By default the target's recommended mounting.
+    #[arg(long, value_name = "MM", value_parser = parse_millimetres)]
+    pub grid_top: Option<Millimetres>,
+
+    /// The grid's left edge from the centre line of the sheet fed, mm
+    /// (negative: left of it)
+    ///
+    /// By default the target's recommended mounting.
+    #[arg(long, value_name = "MM", value_parser = parse_millimetres, allow_hyphen_values = true)]
+    pub grid_left: Option<Millimetres>,
+
+    /// Replace CHART if it exists
+    #[arg(short, long)]
+    pub force: bool,
+}
+
+impl TargetArgs {
+    /// Where the grid lies on the sheet fed: the target's recommended
+    /// mounting, unless `--grid-top` or `--grid-left` says otherwise.
+    #[must_use]
+    pub fn mounting(&self) -> Mounting {
+        let recommended = self.target.recommended_mounting();
+        Mounting {
+            grid_top: self.grid_top.unwrap_or(recommended.grid_top),
+            grid_left: self.grid_left.unwrap_or(recommended.grid_left),
+        }
+    }
 }
 
 /// `dtp70 info`.

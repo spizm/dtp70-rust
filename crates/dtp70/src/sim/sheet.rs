@@ -1,4 +1,5 @@
-//! The printed sheet: paper, chart grid, alignment bars, and where it lies in the feeder.
+//! The printed sheet: paper, chart grid, alignment bars, other printed areas (labels,
+//! titles, or a target mounted on a carrier sheet), and where it lies in the feeder.
 //!
 //! Chart geometry is given in the driver's [`ChartFrame`](crate::geometry::ChartFrame).
 //! The rendering works in [`PaperFrame`], which the placement maps
@@ -240,6 +241,26 @@ impl PrintedChart {
     }
 }
 
+/// A rectangle printed on a sheet outside the chart's grid, square to the sheet: a label,
+/// a title, or the paper of a target mounted on the sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrintedArea {
+    /// The top-left corner on the chart: x from the centre line, y from the leading edge.
+    pub top_left: ChartPoint,
+    /// Width (x) and height (y).
+    pub size: ChartOffset,
+    /// What it reflects.
+    pub reflectance: Reflectance,
+}
+
+impl PrintedArea {
+    /// Whether chart point (`x`, `y`) lies on it.
+    fn contains(&self, x: Millimetres, y: Millimetres) -> bool {
+        let Point { x: left, y: top, .. } = self.top_left;
+        x >= left && x < left + self.size.x && y >= top && y < top + self.size.y
+    }
+}
+
 /// A sheet of paper, with or without a printed chart, and where it lies in the feeder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
@@ -247,6 +268,8 @@ pub struct Sheet {
     length: Millimetres,
     paper: Reflectance,
     chart: Option<PrintedChart>,
+    /// Printed areas outside the grid; a later one covers an earlier one.
+    areas: Vec<PrintedArea>,
     placement: Placement,
 }
 
@@ -255,7 +278,14 @@ impl Sheet {
     /// placement.
     #[must_use]
     pub fn new(width: Millimetres, length: Millimetres) -> Self {
-        Self { width, length, paper: default_paper(), chart: None, placement: Placement::REFERENCE }
+        Self {
+            width,
+            length,
+            paper: default_paper(),
+            chart: None,
+            areas: Vec::new(),
+            placement: Placement::REFERENCE,
+        }
     }
 
     /// A blank US Letter sheet.
@@ -281,6 +311,21 @@ impl Sheet {
     #[must_use]
     pub fn with_chart(mut self, chart: PrintedChart) -> Self {
         self.chart = Some(chart);
+        self
+    }
+
+    /// The sheet with `area` printed on it, over the paper and earlier areas but not over
+    /// the chart's grid or bars.
+    #[must_use]
+    pub fn with_area(mut self, area: PrintedArea) -> Self {
+        self.areas.push(area);
+        self
+    }
+
+    /// The sheet with `paper` as its paper colour.
+    #[must_use]
+    pub fn with_paper(mut self, paper: Reflectance) -> Self {
+        self.paper = paper;
         self
     }
 
@@ -369,6 +414,8 @@ pub(crate) enum Surface {
     Bar,
     /// The patch with this pass-major index.
     Patch(usize),
+    /// The printed area with this index.
+    Area(usize),
 }
 
 /// A sheet with its placement resolved.
@@ -408,6 +455,24 @@ impl SheetView<'_> {
         if x < zero || x > sheet.width || y < zero || y > sheet.length {
             return Surface::Beyond;
         }
+        match self.chart_surface(point) {
+            Surface::Paper => {
+                let on_chart = sheet.paper_to_chart(point);
+                sheet
+                    .areas
+                    .iter()
+                    .rposition(|area| area.contains(on_chart.x, on_chart.y))
+                    .map_or(Surface::Paper, Surface::Area)
+            }
+            surface => surface,
+        }
+    }
+
+    /// What the chart puts at paper point `point` on the sheet: paper outside its grid and
+    /// bars.
+    fn chart_surface(&self, point: Point<PaperFrame>) -> Surface {
+        let sheet = self.sheet;
+        let Point { x, y, .. } = point;
         let Some(chart) = &sheet.chart else {
             return Surface::Paper;
         };
@@ -440,6 +505,11 @@ impl SheetView<'_> {
             Surface::Beyond => beyond,
             Surface::Bar => BAR_REFLECTANCE,
             Surface::Paper => self.sheet.paper[band],
+            Surface::Area(index) => self
+                .sheet
+                .areas
+                .get(index)
+                .map_or(self.sheet.paper[band], |area| area.reflectance[band]),
             Surface::Patch(index) => self
                 .sheet
                 .chart
@@ -502,6 +572,34 @@ mod tests {
         let part = PrintedChart::grid(2, 3).patch_count(4);
         assert!(part.patch(0, 1).is_some() && part.patch(1, 1).is_none());
         assert!(!PrintedChart::grid(2, 2).without_bars().bars);
+    }
+
+    #[test]
+    fn areas_lie_over_the_paper_and_under_the_grid() {
+        let grey = PerBand::from_fn(|_| 0.5);
+        let black = PerBand::from_fn(|_| 0.02);
+        let sheet = Sheet::letter_calibration()
+            .placed(Placement { corner: Point::new(0.0, 0.0), rotation: Angle::ZERO })
+            // Over the whole sheet, then a label left of the grid's first row.
+            .with_area(PrintedArea {
+                top_left: ChartPoint::new(-107.95, 0.0),
+                size: ChartOffset::new(215.9, 279.4),
+                reflectance: grey,
+            })
+            .with_area(PrintedArea {
+                top_left: ChartPoint::new(-90.0, 162.0),
+                size: ChartOffset::new(3.0, 4.0),
+                reflectance: black,
+            });
+        let view = sheet.view();
+        // The grid and the bars stay on top; elsewhere the last area that covers a point.
+        assert_eq!(view.surface(paper(37.96, 160.01)), Surface::Patch(0));
+        assert_eq!(view.surface(paper(37.94, 160.01)), Surface::Bar);
+        assert_eq!(view.surface(paper(37.94, 170.01)), Surface::Area(0));
+        assert_eq!(view.surface(paper(107.95 - 89.0, 163.0)), Surface::Area(1));
+        assert_eq!(view.surface(paper(107.95 - 86.9, 163.0)), Surface::Area(0));
+        assert_eq!(view.surface(paper(-0.1, 100.0)), Surface::Beyond);
+        assert!((view.reflectance(Surface::Area(1), Band::ALL[3], 0.0) - 0.02).abs() < 1e-15);
     }
 
     #[test]

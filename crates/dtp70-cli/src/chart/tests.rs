@@ -52,7 +52,7 @@ fn small_chart_is_sorted_and_split_into_sheets() {
     assert_eq!(chart.sheet_patch_indexes(1), [0]);
     assert_eq!(chart.sheet_patch_indexes(2), [] as [usize; 0]);
     // Patch 3 of the first sheet is the cell of step (row) 1, pass (column) 1.
-    let grid = dtp70::Chart::check(&sheets[0].grid, &dtp70::Tolerances::default()).unwrap().grid();
+    let grid = sheets[0].check(&dtp70::Tolerances::default()).unwrap().grid();
     assert_eq!(grid.patch_cells().nth(3), Some((1, 1)));
     assert_eq!(chart.color_rep(), "RGB");
     assert_eq!(chart.device_fields(), [] as [String; 0]);
@@ -235,4 +235,143 @@ fn nothing_is_checked_without_expected_xyz_or_with_one_sheet() {
     let one_sheet = Chart::parse(&SMALL_CHART.replace("2,1", "3")).unwrap();
     assert!(one_sheet.check_sheet(0, &[], |_| None).is_clear());
     assert!(checkable_chart().check_sheet(9, &[], |_| None).is_clear());
+}
+
+/// A chart of `passes` x `steps` patches on one sheet, the passes lettered
+/// and the steps numbered, each patch's Y from `y(pass, step)`, with
+/// `keywords` added (XY_ keywords included).
+fn chart_with(
+    passes: usize,
+    steps: usize,
+    keywords: &str,
+    y: impl Fn(usize, usize) -> f64,
+) -> String {
+    let mut text = format!(
+        "CTI2\nCOLOR_REP \"RGB\"\nSTEPS_IN_PASS \"{steps}\"\nPASSES_IN_STRIPS2 \"{passes}\"\n\
+         {keywords}NUMBER_OF_FIELDS 5\nBEGIN_DATA_FORMAT\nSAMPLE_ID SAMPLE_LOC XYZ_X XYZ_Y XYZ_Z\n\
+         END_DATA_FORMAT\nBEGIN_DATA\n"
+    );
+    for pass in 0..passes {
+        for step in 0..steps {
+            let letter = char::from(b'A' + u8::try_from(pass).unwrap());
+            let y = y(pass, step);
+            writeln!(text, "{} \"{letter}{}\" {y} {y} {y}", pass * steps + step + 1, step + 1)
+                .unwrap();
+        }
+    }
+    text.push_str("END_DATA\n");
+    text
+}
+
+/// Barless keywords: the steps run toward the leading edge.
+const REVERSED_STEPS: &str = "XY_ORIGIN \"-15 70\"\nXY_PASS_INCREMENT \"10 0\"\n\
+    XY_STEP_INCREMENT \"0 -10\"\nDTP70_ALIGNMENT \"PATCHES\"\nDTP70_LEFT_MARGIN \"20\"\n";
+
+#[test]
+fn negative_increments_put_the_cells_in_sheet_order() {
+    // Steps 1..4 from the bottom up: step 4 is row 0. XY_ORIGIN is A1's centre.
+    let chart = Chart::parse(&chart_with(3, 4, REVERSED_STEPS, |_, _| 45.0)).unwrap();
+    let sheet = &chart.sheets()[0];
+    assert_eq!(sheet.grid.origin, ChartPoint::new(-15.0, 40.0));
+    assert_eq!(sheet.grid.step_increment, ChartOffset::new(0.0, 10.0));
+    let cells: Vec<&str> = chart.sheet_patches(0).map(|p| p.location.as_str()).collect();
+    assert_eq!(cells[..5], ["A4", "A3", "A2", "A1", "B4"]);
+    // The passes right to left as well: C is column 0, its origin moved by two passes.
+    let both = REVERSED_STEPS.replace("\"10 0\"", "\"-10 0\"");
+    let chart = Chart::parse(&chart_with(3, 4, &both, |_, _| 45.0)).unwrap();
+    let sheet = &chart.sheets()[0];
+    assert_eq!(sheet.grid.origin, ChartPoint::new(-35.0, 40.0));
+    assert_eq!(sheet.grid.pass_increment, ChartOffset::new(10.0, 0.0));
+    let cells: Vec<&str> = chart.sheet_patches(0).map(|p| p.location.as_str()).collect();
+    assert_eq!(cells[..5], ["C4", "C3", "C2", "C1", "B4"]);
+    // A chart with bars and positive increments is as it was: no layout.
+    let bars = REVERSED_STEPS
+        .replace("\"0 -10\"", "\"0 10\"")
+        .replace("DTP70_ALIGNMENT \"PATCHES\"\n", "");
+    let chart = Chart::parse(&chart_with(3, 4, &bars, |_, _| 45.0)).unwrap();
+    assert!(chart.sheets()[0].has_bars());
+    assert_eq!(chart.sheet_patches(0).next().unwrap().location, "A1");
+}
+
+#[test]
+fn a_barless_chart_gives_the_driver_its_levels() {
+    // Each patch's linear sRGB green over the default paper Y of 90; APPROX_WHITE_POINT sets the
+    // paper. The chart's patches have X = Y = Z.
+    let y = |pass: usize, step: usize| if pass == 1 && step == 0 { 72.0 } else { 9.0 };
+    let grey = |v: f64| Xyz { x: v, y: v, z: v }.linear_srgb_green();
+    let levels = |paper: f64| -> Vec<Option<f64>> {
+        // B1 is the cell of row 3 (step 1 from the bottom), column 1.
+        (0..12).map(|cell| Some(grey(if cell == 4 + 3 { 72.0 } else { 9.0 }) / paper)).collect()
+    };
+    let margins = vec![dtp70::Millimetres::new(20.0); 4];
+    let chart = Chart::parse(&chart_with(3, 4, REVERSED_STEPS, y)).unwrap();
+    let alignment = &chart.sheets()[0].alignment;
+    assert_eq!(
+        *alignment,
+        ChartAlignment::Patches(PatchLayout::new(levels(90.0), margins.clone()))
+    );
+    let white = REVERSED_STEPS.to_owned() + "APPROX_WHITE_POINT \"86 80 70\"\n";
+    let chart = Chart::parse(&chart_with(3, 4, &white, y)).unwrap();
+    let alignment = &chart.sheets()[0].alignment;
+    assert_eq!(*alignment, ChartAlignment::Patches(PatchLayout::new(levels(80.0), margins)));
+    // One margin per row, from the leading edge.
+    let per_row = REVERSED_STEPS.replace("\"20\"", "\"20 20 4.5 0\"");
+    let chart = Chart::parse(&chart_with(3, 4, &per_row, y)).unwrap();
+    assert!(!chart.sheets()[0].has_bars());
+}
+
+#[test]
+fn barless_and_reversed_charts_are_refused_with_the_keyword() {
+    let parse = |keywords: &str| Chart::parse(&chart_with(3, 4, keywords, |_, _| 9.0));
+    assert_eq!(
+        parse(&REVERSED_STEPS.replace("PATCHES", "MARKS")),
+        Err(ChartError::BadAlignment { value: "MARKS".into() })
+    );
+    assert_eq!(
+        parse(&REVERSED_STEPS.replace("DTP70_LEFT_MARGIN \"20\"\n", "")),
+        Err(ChartError::NoLeftMargin)
+    );
+    for margin in ["20 20", "-1", "a"] {
+        assert_eq!(
+            parse(&REVERSED_STEPS.replace("\"20\"", &format!("\"{margin}\""))),
+            Err(ChartError::BadLeftMargin { value: margin.into(), rows: 4 })
+        );
+    }
+    let no_xyz = chart_with(3, 4, REVERSED_STEPS, |_, _| 9.0)
+        .replace("SAMPLE_LOC XYZ_X XYZ_Y XYZ_Z", "SAMPLE_LOC RGB_R RGB_G RGB_B");
+    assert_eq!(Chart::parse(&no_xyz), Err(ChartError::PatchesNeedXyz));
+    // 11 patches of 3 passes x 4 steps: the last pass is part filled.
+    let mut part = chart_with(3, 4, REVERSED_STEPS, |_, _| 9.0);
+    part = part.replace("12 \"C4\" 9 9 9\n", "");
+    assert_eq!(Chart::parse(&part), Err(ChartError::ReversedPartSheet { sheet: 1 }));
+}
+
+#[test]
+fn a_sheet_read_a_row_off_is_recognised() {
+    // One sheet of 4 passes x 6 steps, every Y different.
+    let y = |pass: usize, step: usize| ((pass * 6 + step) * 7 % 24) as f64 * 3.5 + 2.0;
+    let keywords = "XY_ORIGIN \"0 50\"\nXY_PASS_INCREMENT \"10 0\"\nXY_STEP_INCREMENT \"0 10\"\n";
+    let chart = Chart::parse(&chart_with(4, 6, keywords, y)).unwrap();
+    let expected = expected_xyz(&chart, 0);
+    let check = chart.check_sheet(0, &expected, |_| None);
+    assert_eq!(check.shifted, None);
+    // Each cell read with the patch one row further on: the readings fit the
+    // expected values one row toward the trailing edge.
+    let shifted: Vec<Xyz> = (0..24)
+        .map(|cell| if cell % 6 == 5 { expected[cell] } else { expected[cell + 1] })
+        .collect();
+    let check = chart.check_sheet(0, &shifted, |_| None);
+    let found = check.shifted.unwrap();
+    assert_eq!((found.rows, found.columns), (1, 0));
+    assert!(found.shifted_correlation > 0.99 && found.own_correlation < 0.5, "{found:?}");
+    // Only a warning: the sheet's check is still clear.
+    assert!(check.is_clear());
+    assert!(found.to_string().starts_with(
+        "the readings fit the chart's expected lightness one row toward the trailing edge"
+    ));
+    // A column to the right.
+    let shifted: Vec<Xyz> =
+        (0..24).map(|cell| if cell >= 18 { expected[cell] } else { expected[cell + 6] }).collect();
+    let found = chart.check_sheet(0, &shifted, |_| None).shifted.unwrap();
+    assert_eq!((found.rows, found.columns), (0, 1));
 }

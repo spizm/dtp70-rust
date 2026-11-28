@@ -225,6 +225,18 @@ impl Xyz {
         let y = self.y / PERCENT_PER_FRACTION;
         if y > THRESHOLD { SCALE * y.cbrt() - OFFSET } else { LINEAR_SLOPE * y }
     }
+
+    /// The green of linear sRGB from this D50 XYZ (the Bradford-adapted matrix's middle
+    /// row), at least 0, in the units of the XYZ: a neutral's is its Y. An estimate of the
+    /// colour's reflectance near 540 nm, the DTP70's alignment wavelength. Y itself is a
+    /// poor one for saturated colours: a pink's red raises its Y but not its reflectance
+    /// at 540 nm. On the i1 Scan Target 1.4, against the green channel of a linear scan
+    /// (an estimate of the same thing), this is off by 0.03 of the paper (rms) where Y is
+    /// off by 0.07.
+    #[must_use]
+    pub fn linear_srgb_green(self) -> f64 {
+        (-0.978_768_4 * self.x + 1.916_141_5 * self.y + 0.033_454_0 * self.z).max(0.0)
+    }
 }
 
 #[cfg(test)]

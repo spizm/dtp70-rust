@@ -602,3 +602,14 @@ fn the_cubic_is_the_lagrange_cubic_through_the_four_bands_around_it() {
         assert!((at - values[band]).abs() < 1e-15, "{band}");
     }
 }
+
+#[test]
+fn the_linear_srgb_green_estimates_540_nm() {
+    // D50 white keeps its Y; a pink (the i1 target's G1, nominal XYZ 41.01 28.98 32.18)
+    // has far less green than Y; a saturated red none at all.
+    let white = Xyz { x: 96.42, y: 100.0, z: 82.49 }.linear_srgb_green();
+    assert!((white - 100.0).abs() < 0.1, "{white}");
+    let pink = Xyz { x: 41.01, y: 28.98, z: 32.18 }.linear_srgb_green();
+    assert!((pink - 16.47).abs() < 0.01, "{pink}");
+    assert_eq!(Xyz { x: 40.0, y: 20.0, z: 2.0 }.linear_srgb_green(), 0.0);
+}

@@ -67,6 +67,8 @@ code-signing certificate). *Not tried.*
 dtp70 [-v|-vv|-vvv] [-q] <command>
 
   chart  <PATCHES.ti1> <CHART.ti2>   make a chart: the .ti2 and a PDF to print
+  target <TARGET> <SOURCE.ti2> <CHART.ti2>
+                                the chart of a target printed without alignment bars
   read   <CHART.ti2> <OUTPUT>   read a chart and write the result
   info                          print the instrument's identity, constants and settings
   list                          list the attached DTP70s without opening them
@@ -80,7 +82,7 @@ only; the default adds warnings (`warning: ...`, every command's); `-v` adds a
 line per step of the instrument; `-vv` every command and reply; `-vvv` every
 USB packet. They work before or after the subcommand. `RUST_LOG` is not read. `dtp70 --help`,
 `dtp70 <command> --help` and `dtp70 --version` touch neither a file nor USB;
-`dtp70 chart` reads and writes files and never opens USB.
+`dtp70 chart` and `dtp70 target` read and write files and never open USB.
 
 Which instrument, when several are attached (`read`, `info`, `eject`, `head`):
 `--serial SERIAL`, or `--bus BUS --address N` as `dtp70 list` shows them.
@@ -263,6 +265,80 @@ instrument.* Its geometry is the layout that has been (the `.ti2` keywords for
 Letter and A4 are the same numbers), the file passes `qpdf --check`, and its
 pages have been looked at as rendered by Ghostscript.
 
+### `dtp70 target`
+
+```
+dtp70 target [options] i1-scan-1.4 SOURCE.ti2 CHART.ti2
+```
+
+Makes the chart of a target printed without alignment bars (see
+[Charts without alignment bars](#charts-without-alignment-bars)) from the
+`.ti2` ArgyllCMS ships for it. The one target it knows is `i1-scan-1.4`, the
+GretagMacbeth Eye-One (i1) Scan Target 1.4, whose `.ti2` is ArgyllCMS's
+`ref/i1_RGB_Scan_1.4.ti2`. It opens no instrument.
+
+`CHART.ti2` has the source's patches as they are (ids, locations, device
+values, expected XYZ) and its keywords, with `DESCRIPTOR`, `ORIGINATOR` and
+`TARGET_INSTRUMENT` replaced and the layout added: `XY_ORIGIN`,
+`XY_PASS_INCREMENT`, `XY_STEP_INCREMENT`, `DTP70_ALIGNMENT "PATCHES"` and
+`DTP70_LEFT_MARGIN`. The source must be the target's: 18 steps (the letters
+A to R) of 16 passes (the numbers 1 to 16), one patch at each location from
+A1 to R16 as the file's own index patterns spell them, with `XYZ_` fields;
+anything else is refused with what does not match (exit status 3). Before it is written, the chart is read back as
+`dtp70 read` reads it and put through the driver's checks, which refuse a
+mounting that leaves less than the 30.5 mm leader. `CHART.ti2` is not
+replaced unless `--force` is given.
+
+| Option | Meaning |
+|---|---|
+| `--grid-top MM` | The grid's top edge from the leading edge of the sheet fed; by default the target's recommended mounting (40 for `i1-scan-1.4`) |
+| `--grid-left MM` | The grid's left edge from the sheet's centre line, negative to the left; by default the recommended mounting (-76.2 for `i1-scan-1.4`, the grid centred) |
+| `-f`, `--force` | Replace `CHART.ti2` if it exists |
+
+**The i1 Scan Target.** Its grid is 16 patches of 27 points (9.525 mm)
+across by 18 of 34 points (11.994 mm) along, 152.4 x 215.9 mm, the patches
+touching. On the one target measured (a 300 dpi scan), the paper is about
+193 x 265 mm; with the R end leading, 22 mm of paper lie ahead of the grid,
+28.4 mm left of it and 12.4 mm right of it; the letter labels run 1 to 12 mm
+right of the grid on every row, and the title lies from 5 mm left of the grid
+beside the last seven rows (G to A). The chart reads it **R end first,
+printed side up**: the left margin is then clear where the X origin is taken,
+and the letter labels lie on the side the read never scans across an edge.
+`DTP70_LEFT_MARGIN` is 25 mm beside rows R to H and 4.5 mm beside G to A.
+
+22 mm of paper ahead of the grid is less than the instrument's 30.5 mm: once
+it has gripped a sheet, the instrument reads no nearer its leading edge than
+about 29 mm (Y 274 ticks after `GP`, which the driver never feeds back past),
+so the first row's top edge could not be scanned. The target is fed on a
+**carrier**: a longer sheet (A4, or Letter with the
+target overhanging its end by a few mm) with the target taped to it:
+
+- square to the carrier's edges, within 0.5 degrees (1.7 mm over the
+  target's width): the read refuses a sheet turned more than 1 degree;
+- its R edge 18 mm behind the carrier's leading edge, which puts the grid top
+  40 mm from it (`--grid-top`); the alignment finds the grid within about
+  10 mm of that along the feed (20 mm on its second try);
+- its grid centred on the carrier (`--grid-left`): on a Letter carrier, the
+  target's left (title) edge 3.4 mm from the carrier's left edge. The
+  alignment finds the grid within about 10 mm of where the chart puts it
+  across the feed. A target centred on the carrier instead puts the grid
+  8 mm right of the centre line: give `--grid-left -68.2`; its rows then
+  reach close to the head's travel, and their run-up is shortened;
+- taped at the back, or at its right side or trailing end: no tape, card or
+  mark within 28 mm left of the grid or in the 20 mm ahead of it;
+- target and carrier together at most 0.36 mm thick, the thickest medium the
+  instrument takes. If they are thicker, butt a strip of paper against the
+  target's leading edge instead and tape the joint at the back.
+
+Fed bare, the target could not be read: once it has gripped the sheet, the
+head saw row R's first patch already, and the top edge never came under it.
+Taped to a Letter carrier it was read whole, with UV excluded detected, the
+sheet turned 0.22 degrees and every row's offset within 0.45 mm. The `XY_`
+position must be within about 10 mm of where the read finds the grid along
+the feed; where it is not, the read stops at the page alignment with no edge
+or with a rotation over 1 degree, and `-vv` logs where each top-edge scan
+found its edge.
+
 ### `dtp70 read`
 
 ```
@@ -343,6 +419,16 @@ Hit 'r' to read sheet 1 again, Esc or 'q' to give up, any other key to keep thes
 
 The check needs the `.ti2`'s `XYZ_` fields, which `dtp70 chart` carries over
 from the `.ti1` (and `printtarg` writes).
+
+**Misregistration**: after every sheet of a chart with expected XYZ, its
+measured L\* is also correlated with the expected L\* of the cells one row
+and one column away from where each patch was read. If one of those fits
+better by 0.2 or more, a warning says the sheet may have been read a row or
+column off (a sheet fed wrongly, or a chart whose `XY_` position is wrong);
+the readings are kept. The expected values of a chart made from a `targen`
+patch set correlate only 0.7 to 0.99 with a correct read, so the check
+compares the positions rather than judge the correlation itself; read one row
+off, the shifted fit is near 1 and the own fit near 0 or below.
 
 **Stopping, resuming and single sheets.** A read that ends before the chart is
 complete (you gave up, you skipped a sheet, or `--sheet` left sheets out) writes
@@ -425,6 +511,55 @@ message is printed, and a sheet being read is released as the stack unwinds
 (lamp off, sheet ejected); the session is not closed, so the LED is not set
 idle.
 
+### Charts without alignment bars
+
+A chart printed without the bars `dtp70 chart` lays out, such as a scanner
+target, can be read if its `.ti2` describes it (`dtp70 target` writes such a
+`.ti2` for the i1 Scan Target):
+
+- `DTP70_ALIGNMENT "PATCHES"` (absent, or `"BARS"`: the chart has bars);
+- the `XY_` keywords as for any chart: `XY_ORIGIN` the centre of the first
+  patch in reading order. A **negative** `XY_STEP_INCREMENT` y means the
+  steps run toward the leading edge, a negative `XY_PASS_INCREMENT` x that
+  the passes run right to left; every sheet of such a chart must be full;
+- `DTP70_LEFT_MARGIN`: the clear paper left of the grid beside each row, mm,
+  one number for every row or one per row from the leading edge (labels and
+  titles beside the grid are not in the `.ti2`);
+- the `XYZ_X`, `XYZ_Y` and `XYZ_Z` fields: each patch's level near 540 nm,
+  the alignment's wavelength, is estimated as the green of linear sRGB from
+  its expected XYZ (D50, Bradford), over the paper's Y
+  (`APPROX_WHITE_POINT`'s Y, else 90). Y alone misjudges saturated colours: a
+  pink reads far darker at 540 nm than its Y says.
+
+The read is the same as for a chart with bars, with the marks taken from the
+patches. The top edge of the first row is found at the dark patches (level
+0.4 or less) of each half of the row whose patch in the second row is
+clearly lighter, outermost first, up to 8 a side, and only by a scan that
+starts lighter than it ends. A scan that starts on the paper above the grid
+finds the top edge; one that starts inside the first row, short of the paper
+(the grid nearer the leading edge than the chart says), starts on the dark
+patch with only lighter ones after it and finds no edge, so the read stops
+instead of reading the chart a row off. The
+grid's left edge at the first row's centre line, scanned both ways as the left
+bar's outer edge is, gives the X origin and the forward offset. Before each
+later row, the Y offset is measured across the boundary between that row and
+the one before in the column nearest the end the last row finished at whose
+two patches differ enough ((darker + 0.05) at most half of (lighter + 0.05));
+before every second row, the X offset at the grid's left edge, where the
+row's first patch is dark and 3.4 mm of the margin are clear. The rows run
+from half a pitch left of the grid to half a pitch right of it, as they run
+between the bars' centres. The paper above the grid must be clear for 20 mm.
+
+Before anything is sent, the chart is refused (exit status 3) if a half of the
+first row has no dark patch with a clearly lighter patch below it, if the first row's patches within 11.6 mm of the
+grid's left edge are not all dark or the margin beside it is narrower than
+that, or if a row has no column whose boundary with the row before differs
+enough; the message names which.
+
+*Not yet run on the instrument:* the choice of top-edge probes by the patch
+below them (the read of the i1 Scan Target above probed any dark patch of
+the first row).
+
 ## At the instrument
 
 What the operator needs to know, from the instrument's manuals.
@@ -433,7 +568,9 @@ What the operator needs to know, from the instrument's manuals.
 381 mm long (320 mm if the chart is aligned once on a bar and not row by row),
 on media 0.08 to 0.36 mm thick. Leave at least 30.5 mm (32 mm is
 recommended) above the first row, so that the instrument keeps its grip on the
-sheet while it scans it, and at least 6.35 mm on the other three sides.
+sheet while it scans it, and at least 6.35 mm on the other three sides. A
+target with less paper above its patches is fed taped to a longer carrier
+sheet (see [`dtp70 target`](#dtp70-target)).
 Patches are at least 6 mm square; patches under 10 mm need an alignment column
 on both sides of the grid, black and white alternating with the top one black,
 as `dtp70 chart` lays out. The driver accepts a chart whose last row plus
@@ -472,6 +609,11 @@ as Argyll's `xsp2cie` does. The `.ti3` rounds to 6 significant digits, as
 Argyll does; JSON and CSV keep every digit.
 
 ### `.ti3`
+
+A `.ti3` can serve as the reference values of a scanner target in
+ArgyllCMS's `scanin` (where a `.cie` file goes): `scanin` matches its patches
+to the `.cht` by `SAMPLE_LOC`, so the numeric `SAMPLE_ID`s of a target's
+`.ti2` do no harm.
 
 The CGATS file `chartread` writes: identifier `CTI3`, the same keywords in the
 same order (`DESCRIPTOR`, `ORIGINATOR`, `CREATED`, `DEVICE_CLASS`, the chart's

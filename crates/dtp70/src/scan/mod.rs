@@ -9,11 +9,13 @@
 //! 2. the nominal origin (`ML 01`, `XY`) and `AF`, once per session;
 //! 3. the page alignment ([`locate_chart`]): the top edges of both marks give the
 //!    rotation and translation, the left mark's outer edge the X origin and the forward
-//!    offset;
+//!    offset (on a chart without bars, dark patches of the first row and the grid's left
+//!    edge);
 //! 4. the row head speed (`HS v`, [`row::row_head_speed`]);
 //! 5. the rows, alternately left to right and right to left. Row 0 starts with `ML 00`
 //!    and the full calibration. Before every later row the Y offset is measured again on
-//!    a bar, before every even row the X offset too. A left to right row gets a 61 tick
+//!    a bar (without bars, across a boundary between two patches), before every even row
+//!    the X offset too (where the chart's plan says so). A left to right row gets a 61 tick
 //!    run-up at both ends. Each row is one moving scan (`MS`), checked and cut into
 //!    patches; a row with a real patch that got no reading is scanned again more slowly
 //!    (if [`Options::rescan_rows`]). After every second row except the last, a mid-page

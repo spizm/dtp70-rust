@@ -9,7 +9,7 @@ use crate::chart::Chart;
 use crate::cli::ChartArgs;
 use crate::console::Console;
 use crate::error::{CliError, InputError};
-use crate::files::{self, same_file};
+use crate::files;
 use crate::generate::layout::PageLayout;
 use crate::generate::patches::PatchSet;
 use crate::generate::{GenerateError, MAX_SEED, PatchOrder, generate};
@@ -93,25 +93,14 @@ pub(crate) fn chart<K: Console>(
         .map_err(|error| CliError::Usage(error.to_string()))?;
     let chart_path = &args.chart;
     let pdf_path = &args.pdf.clone().unwrap_or_else(|| chart_path.with_extension("pdf"));
-    for (first, second) in
-        [(&args.patches, chart_path), (&args.patches, pdf_path), (chart_path, pdf_path)]
-    {
-        if same_file(first, second) {
-            return Err(
-                InputError::SameFile { first: first.clone(), second: second.clone() }.into()
-            );
-        }
-    }
-    for output in [chart_path, pdf_path] {
-        if files::is_other_than_file(output) {
-            return Err(InputError::OutputNotAFile { output: output.clone() }.into());
-        }
-        // A chart made again has another order (or another layout): sheets printed
-        // from the one replaced would be read as the wrong patches.
-        if !args.force && files::exists(output) {
-            return Err(InputError::OutputExists { path: output.clone() }.into());
-        }
-    }
+    // A chart made again has another order (or another layout): sheets printed from the
+    // one replaced would be read as the wrong patches, so it is replaced only with --force.
+    super::check_files(
+        &[&args.patches],
+        &[chart_path, pdf_path],
+        args.force,
+        "the patch set, the chart and the PDF must be three files",
+    )?;
 
     let text = files::read_text(&args.patches).map_err(InputError::File)?;
     let set = PatchSet::parse(&text)

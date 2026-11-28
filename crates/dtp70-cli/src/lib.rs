@@ -13,6 +13,7 @@
 //! | [`output`] | The measurement result as `.ti3`, JSON or CSV; the partial file for resume |
 //! | [`files`] | Reading and atomically writing the files |
 //! | [`generate`] | `dtp70 chart`: a `.ti1` laid out as a chart, its `.ti2` and the PDF to print |
+//! | [`target`] | `dtp70 target`: the `.ti2` of a target printed without alignment bars, from `ArgyllCMS`'s `.ti2` for it |
 //!
 //! The other half is the commands, written against two small traits so that
 //! every flow runs in a test against the simulated instrument and a scripted
@@ -29,7 +30,7 @@
 //! | `stderr_line` | How a line on standard error ends and starts while a prompt has the terminal: what `terminal` records and `logger` and `signals` follow |
 //! | `session` | A command's session with the instrument: opened unless interrupted, closed with the hold of `signals` |
 //! | [`read`] | `dtp70 read`: the sheet loop, prompts, retry, wrong-sheet check, partial file |
-//! | [`commands`], `info` | `dtp70 info`, `list`, `eject` and `head`; `dtp70 chart` (`commands::generate`), which needs neither trait's instrument: it only reads and writes files |
+//! | [`commands`], `info` | `dtp70 info`, `list`, `eject` and `head`; `dtp70 chart` (`commands::generate`) and `dtp70 target` (`commands::target`), which need neither trait's instrument: they only read and write files |
 //! | [`error`] | [`error::CliError`] and the exit status of each |
 //! | `logger` | The log on standard error, from `-v` and `-q` |
 
@@ -51,4 +52,5 @@ pub mod read;
 mod session;
 mod signals;
 mod stderr_line;
+pub mod target;
 mod terminal;

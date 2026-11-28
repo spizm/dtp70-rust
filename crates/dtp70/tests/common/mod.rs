@@ -5,10 +5,10 @@
 #![allow(dead_code, reason = "each test file uses part of this")]
 
 use dtp70::protocol::command::{HeadMove, MeasurementRecord, TickOffset};
-use dtp70::sim::{SimulatedInstrument, synthetic_patch};
+use dtp70::sim::{Reflectance, SimulatedInstrument, synthetic_patch};
 use dtp70::{
-    Armed, Band, Chart, ChartGrid, ChartOffset, ChartPoint, Dtp70, Instrument, Measuring, Operator,
-    Options, SheetAtStart, SheetReading, XTicks, YTicks,
+    Armed, Band, Chart, ChartAlignment, ChartGrid, ChartOffset, ChartPoint, Dtp70, Instrument,
+    Measuring, Operator, Options, SheetAtStart, SheetReading, XTicks, YTicks,
 };
 
 /// The driver's `Instrument` on the simulated instrument.
@@ -61,16 +61,32 @@ pub(crate) fn grid(
     left: f64,
     top: f64,
 ) -> ChartGrid {
+    grid_with_pitch(passes, steps, patch_count, ChartOffset::new(pitch, pitch), left, top)
+}
+
+/// A grid as [`grid`] with a pitch of its own across (x) and along (y) the feed.
+pub(crate) fn grid_with_pitch(
+    passes: usize,
+    steps: usize,
+    patch_count: usize,
+    pitch: ChartOffset,
+    left: f64,
+    top: f64,
+) -> ChartGrid {
+    let (pitch_x, pitch_y) = (pitch.x.get(), pitch.y.get());
     ChartGrid {
         passes,
         steps,
         patch_count,
-        origin: ChartPoint::new(left + pitch / 2.0, top + pitch / 2.0),
-        pass_increment: ChartOffset::new(pitch, 0.0),
+        origin: ChartPoint::new(left + pitch_x / 2.0, top + pitch_y / 2.0),
+        pass_increment: ChartOffset::new(pitch_x, 0.0),
         pass_offset: ChartOffset::new(0.0, 0.0),
-        step_increment: ChartOffset::new(0.0, pitch),
+        step_increment: ChartOffset::new(0.0, pitch_y),
     }
 }
+
+/// A chart with alignment bars, as the driver's checks take it.
+pub(crate) const BARS: ChartAlignment = ChartAlignment::Bars;
 
 /// A session on `sim` with `options`.
 pub(crate) fn start(sim: &SimulatedInstrument, options: Options) -> SimDtp70 {
@@ -79,15 +95,24 @@ pub(crate) fn start(sim: &SimulatedInstrument, options: Options) -> SimDtp70 {
 
 /// The Letter chart, checked for the session.
 pub(crate) fn letter(dtp70: &SimDtp70) -> Chart {
-    dtp70.check_chart(&letter_grid()).unwrap()
+    dtp70.check_chart(&letter_grid(), &BARS).unwrap()
 }
 
 /// The largest difference of a band of a real patch from the synthetic chart of `shift`.
 pub(crate) fn patch_error(reading: &SheetReading, shift: i64) -> f64 {
+    patch_error_against(reading, |row, col| synthetic_patch(row, col, shift))
+}
+
+/// The largest difference of a band of a real patch from what `printed` says the cell of
+/// (row, column) is.
+pub(crate) fn patch_error_against(
+    reading: &SheetReading,
+    printed: impl Fn(usize, usize) -> Reflectance,
+) -> f64 {
     reading
         .patches()
         .flat_map(|patch| {
-            let truth = synthetic_patch(patch.row, patch.col, shift);
+            let truth = printed(patch.row, patch.col);
             Band::ALL.map(|band| (patch.spectrum[band] - truth[band]).abs())
         })
         .fold(0.0, f64::max)
