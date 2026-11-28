@@ -7,7 +7,7 @@ use super::edge::{AlignmentDivisor, EdgeKind};
 use super::mapping::ChartMapping;
 use super::moves::move_to_chart_point;
 use super::scan::{AxisLength, scan_direction, scan_for_edge};
-use crate::chart::{APERTURE, Chart, ChartOffset, ChartPoint};
+use crate::chart::{APERTURE, APERTURE_MARGIN, Chart, ChartOffset, ChartPoint};
 use crate::error::{AlignmentAxis, AlignmentError, Error};
 use crate::instrument::Instrument;
 use crate::protocol::command::{AlignmentScan, ScanDirection};
@@ -38,9 +38,9 @@ pub(super) enum RowCheck {
 /// One alignment check before a row: `XY`, one `AS` from where the head is (top to
 /// bottom for [`RowCheck::Y`], right to left for [`RowCheck::X`]), [`EdgeKind::Any`],
 /// and the edge, truncated to whole ticks and converted to chart mm, compared with where
-/// the chart puts it. If the offset is within half the scan's length less the aperture,
-/// it is added to the mapping. No retry, no widened window. **Moves the head or the
-/// paper** and lights the lamp.
+/// the chart puts it. If the offset is within half the scan's length less the measuring
+/// spot and its margin, it is added to the mapping. No retry, no widened window. **Moves
+/// the head or the paper** and lights the lamp.
 ///
 /// Returns the offset applied: where the edge should be less where it was found.
 ///
@@ -77,13 +77,17 @@ pub(super) fn correct_row_offset<T: Transport, C: Clock>(
     let edge = mapping.to_chart(edge.trunc()?);
 
     let (axis, offset, limit, measured, expected) = match check {
-        RowCheck::Y { length, expected_y } => {
-            (AlignmentAxis::Y, expected_y - edge.y, (length - APERTURE) * 0.5, edge.y, expected_y)
-        }
+        RowCheck::Y { length, expected_y } => (
+            AlignmentAxis::Y,
+            expected_y - edge.y,
+            (length - (APERTURE + APERTURE_MARGIN)) * 0.5,
+            edge.y,
+            expected_y,
+        ),
         RowCheck::X { length, expected_x } => (
             AlignmentAxis::X,
             expected_x - edge.x,
-            (length.abs() - APERTURE) * 0.5,
+            (length.abs() - (APERTURE + APERTURE_MARGIN)) * 0.5,
             edge.x,
             expected_x,
         ),

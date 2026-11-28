@@ -385,18 +385,23 @@ pub enum ChartError {
     #[error(
         "DTP70 chart geometry invalid or doesn't fit the instrument: the patch width leaves \
          no window for readings with the HeadSlowdown and PatchExclusion tolerances (patch \
-         width - {} mm aperture - both must be above 0); a {:.2} mm patch leaves {:.2} mm",
+         width - {} mm spot - {} mm margin - both must be above 0); a {:.2} mm patch leaves \
+         {:.2} mm",
         .aperture.get(),
+        .margin.get(),
         .patch_width.get(),
         .window.get()
     )]
     NoPatchWindow {
         /// The patch width.
         patch_width: Millimetres,
-        /// What the aperture and the tolerances leave of it.
+        /// What the measuring spot, its margin and the tolerances leave of it.
         window: Millimetres,
-        /// The measuring aperture the window leaves out.
+        /// The diameter of the measuring spot, which the window leaves out.
         aperture: Millimetres,
+        /// The margin the driver adds to the measuring spot, which the window leaves out as
+        /// well.
+        margin: Millimetres,
     },
     /// A row, with its run-up, would take the head outside its X travel where the sheet
     /// lies (checked in the read, from the chart's position found on the sheet; nothing
@@ -619,7 +624,7 @@ pub enum AlignmentError {
         offset: Millimetres,
     },
     /// An edge checked before a row is further from where the chart puts it than half the
-    /// patch less the aperture. The mapping was not changed.
+    /// patch less the measuring spot and its margin. The mapping was not changed.
     #[error(
         "Maximum offset exceeded: the {axis} edge before a row is {:+.2} mm from where the \
          chart puts it (at most {:.2} mm) - did the sheet slip?",
@@ -877,11 +882,12 @@ mod tests {
                 ChartError::NoPatchWindow {
                     patch_width: mm(6.0),
                     window: mm(-0.4),
-                    aperture: mm(3.4),
+                    aperture: mm(3.2),
+                    margin: mm(0.2),
                 },
                 "the patch width leaves no window for readings with the HeadSlowdown and \
-                 PatchExclusion tolerances (patch width - 3.4 mm aperture - both must be above \
-                 0); a 6.00 mm patch leaves -0.40 mm",
+                 PatchExclusion tolerances (patch width - 3.2 mm spot - 0.2 mm margin - both \
+                 must be above 0); a 6.00 mm patch leaves -0.40 mm",
             ),
             (
                 ChartError::RowOutsideHeadTravel {

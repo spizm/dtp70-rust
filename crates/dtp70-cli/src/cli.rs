@@ -549,7 +549,7 @@ pub struct ChartArgs {
     /// The side of a patch, mm (6 to 20)
     ///
     /// Smaller patches put more on a sheet and leave less room for a sheet
-    /// that lies askew: a reading spot is 3.4 mm wide.
+    /// that lies askew: a reading spot is 3.2 mm wide.
     #[arg(
         long,
         value_name = "MM",
