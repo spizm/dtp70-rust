@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/dtp70", "crates/dtp70-cli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
@@ -14,7 +14,7 @@ keywords = ["dtp70", "x-rite", "spectrophotometer", "color-management", "argyllc
 categories = ["hardware-support", "command-line-utilities"]
 
 [workspace.dependencies]
-dtp70 = { path = "crates/dtp70", version = "0.1.0" }
+dtp70 = { path = "crates/dtp70", version = "1.0.0" }
 log = "0.4"
 thiserror = "2"
 
