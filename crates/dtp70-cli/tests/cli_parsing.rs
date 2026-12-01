@@ -271,7 +271,7 @@ fn help_and_version_are_not_errors_and_say_what_they_should() {
     let (kind, version) = refused(&["--version"]);
     assert_eq!(kind, ErrorKind::DisplayVersion);
     assert!(version.starts_with(&format!("dtp70 {}\n", env!("CARGO_PKG_VERSION"))), "{version}");
-    assert!(version.contains("GNU General Public License version 2 or later"), "{version}");
+    assert!(version.contains("GNU General Public License version 3 or later"), "{version}");
     assert!(version.contains("NO WARRANTY"), "{version}");
     // The short help is short.
     let (kind, short) = refused(&["-h"]);

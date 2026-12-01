@@ -714,7 +714,8 @@ already told in the dialogue (giving up, an incomplete chart) is not repeated.
 
 ## Licence
 
-GPL-2.0-or-later; see `LICENSE`. The `XRGA`/`GMDI` conversion is derived from
+GPL-3.0-or-later; see `LICENSE`. The `XRGA`/`GMDI` conversion is derived from
 ArgyllCMS `spectro/xrga.c`, Copyright 2016 Graeme W. Gill, GPL version 2 or
-later. The program may be run by a program of any licence as a separate process;
-it may not be linked into one that is not GPL-compatible.
+later, used here under version 3. The program may be run by a program of any
+licence as a separate process; it may not be linked into one that is not
+GPL-compatible.

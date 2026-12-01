@@ -1,7 +1,7 @@
 # dtp70
 
 [![ci](https://github.com/spizm/dtp70-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/spizm/dtp70-rust/actions/workflows/ci.yml)
-[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 Read printed color charts on an **X-Rite DTP70** (DTP-70) chart-reading
 spectrophotometer and build ICC printer profiles with
@@ -215,4 +215,4 @@ The output formats, exit statuses and every other detail are in
 
 ## Licence
 
-GPL-2.0-or-later; see `LICENSE`.
+GPL-3.0-or-later; see `LICENSE`.
