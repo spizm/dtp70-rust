@@ -1,13 +1,22 @@
 # dtp70
 
-Read printed color charts on an **X-Rite DTP70** and build ICC printer
-profiles with [ArgyllCMS](https://www.argyllcms.com/).
+[![ci](https://github.com/spizm/dtp70-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/spizm/dtp70-rust/actions/workflows/ci.yml)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
+
+Read printed color charts on an **X-Rite DTP70** (DTP-70) chart-reading
+spectrophotometer and build ICC printer profiles with
+[ArgyllCMS](https://www.argyllcms.com/), on macOS, Linux and Windows.
 
 ArgyllCMS does not support the DTP70 on its own, and `dtp70` fills that
 gap. It takes the place of `printtarg` and `chartread`: it lays out the
 patches `targen` makes as a PDF to print, reads the printed sheets on the
 instrument, and writes the `.ti3` file that `colprof` turns into a profile.
 It is a single program with nothing else to install (no libusb needed).
+
+The driver underneath is a Rust library, the `dtp70` crate in
+[`crates/dtp70`](crates/dtp70), for programs that want to talk to the
+instrument themselves; [`docs/architecture.md`](docs/architecture.md)
+describes it.
 
 > **Status:** used with a DTP70 on macOS. Linux and Windows builds are provided
 > but have not been tried on the instrument yet. Charts from `dtp70 chart` use
