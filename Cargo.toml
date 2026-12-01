@@ -6,9 +6,11 @@ members = ["crates/dtp70", "crates/dtp70-cli"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "GPL-2.0-or-later"
+license = "GPL-3.0-or-later"
 authors = ["Michael Spiz"]
-keywords = ["spectrophotometer", "color", "usb", "x-rite", "dtp70"]
+repository = "https://github.com/spizm/dtp70-rust"
+readme = "README.md"
+keywords = ["dtp70", "x-rite", "spectrophotometer", "color-management", "argyllcms"]
 categories = ["hardware-support", "command-line-utilities"]
 
 [workspace.dependencies]

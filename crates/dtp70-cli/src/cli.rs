@@ -26,7 +26,7 @@ use crate::target::{Mounting, TargetKind};
 const LONG_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "\nCopyright 2026, Michael Spiz.\n",
-    "Licence: GNU General Public License version 2 or later. There is NO WARRANTY.\n",
+    "Licence: GNU General Public License version 3 or later. There is NO WARRANTY.\n",
     "Used on macOS; Linux and Windows have not been tried."
 );
 
